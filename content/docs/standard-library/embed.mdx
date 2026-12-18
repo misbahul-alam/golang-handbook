@@ -1,0 +1,288 @@
+---
+title: "Embed"
+description: "Embed files and directory trees into the Go binary with //go:embed, then serve or parse them through embed.FS, io/fs, and net/http."
+---
+
+The `embed` package lets a Go program carry files inside its binary at build time. Templates, static web assets, SQL
+migrations, default configuration, and test fixtures stop being runtime deployment problems: there is no working
+directory to guess, no missing file in a container, and no separate asset archive to ship.
+
+## Overview
+
+| Form | Declaration | Used for |
+| --- | --- | --- |
+| String | `//go:embed version.txt` then `var version string` | Small text files |
+| Bytes | `//go:embed logo.bin` then `var logo []byte` | Binary assets loaded into memory |
+| File system | `//go:embed static/*` then `var content embed.FS` | Directories and multiple files |
+
+The `//go:embed` directive must sit directly before a variable declaration (only blank lines and line comments are
+allowed between them), the variable must be at package scope, and the variable's type must be `string`, `[]byte`, or
+`embed.FS`. Every source file that contains a `//go:embed` directive must import `"embed"`, using a blank import
+`_ "embed"` when the file only embeds plain strings or bytes.
+
+Patterns are relative to the directory of the source file, use forward slashes, and follow `path.Match` rules. A pattern
+that names a directory embeds its entire subtree except files whose names start with `.` or `_`. Prefix the pattern with
+`all:` to include those files too.
+
+## Embedding strings and bytes
+
+A `string` or `[]byte` variable can embed exactly one file, matched by a single pattern. This is the simplest form for
+version strings, default configs, and small assets.
+
+```go
+package main
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"fmt"
+)
+
+//go:embed assets/message.txt
+var message string
+
+//go:embed assets/logo.bin
+var logo []byte
+
+func main() {
+	fmt.Printf("message: %q\n", message)
+	fmt.Printf("logo: %d bytes, sha256=%x\n", len(logo), sha256.Sum256(logo))
+}
+```
+
+If you embed a string or bytes in a file that does not otherwise import `"embed"`, the program will not compile with an
+ordinary import. Use `import _ "embed"` to satisfy the directive without referencing the package.
+
+## Embedding directories with embed.FS
+
+Use `embed.FS` for anything more than one file. The variable points to a read-only file system rooted at the package
+directory. `embed.FS` implements `fs.FS`, `fs.ReadFileFS`, and `fs.ReadDirFS`, so it works with all `io/fs` helpers and any
+package that accepts an `fs.FS`.
+
+```go
+package main
+
+import (
+	"embed"
+	"fmt"
+	"io/fs"
+	"strings"
+)
+
+//go:embed templates/*.tmpl
+var templates embed.FS
+
+//go:embed version.txt
+var version string
+
+func main() {
+	fmt.Println("version:", strings.TrimSpace(version))
+
+	entries, err := fs.ReadDir(templates, "templates")
+	if err != nil {
+		fmt.Println("read dir:", err)
+		return
+	}
+	for _, e := range entries {
+		fmt.Println("template:", e.Name())
+	}
+
+	page, err := fs.ReadFile(templates, "templates/page.tmpl")
+	if err != nil {
+		fmt.Println("read:", err)
+		return
+	}
+	fmt.Printf("page.tmpl: %d bytes\n", len(page))
+
+	sub, err := fs.Sub(templates, "templates")
+	if err != nil {
+		fmt.Println("sub:", err)
+		return
+	}
+	data, err := fs.ReadFile(sub, "page.tmpl")
+	if err != nil {
+		fmt.Println("read sub:", err)
+		return
+	}
+	fmt.Println(strings.Split(string(data), "\n")[0])
+}
+```
+
+Paths passed to `ReadFile`, `ReadDir`, or `Open` on the embedded FS include the directory prefix from the pattern. Use
+`fs.Sub(fsys, "templates")` to strip it and work with names relative to the subtree.
+
+Useful pattern examples:
+
+| Pattern | Matches |
+| --- | --- |
+| `//go:embed static` | Everything under `static/`, excluding dotfiles and underscore files |
+| `//go:embed static/*` | The entries directly in `static/` and their subtrees |
+| `//go:embed all:static` | Everything under `static/`, including dotfiles and underscore files |
+| `//go:embed templates/*.tmpl config/*.yaml` | Multiple globs on one line |
+| `//go:embed "dir with spaces/file.txt"` | Quoted patterns for names with spaces |
+
+Multiple directive lines may precede the same variable. Patterns must not contain `..`, must not be absolute, must not
+match files outside the package directory, and must not match symlinks. Each pattern must match at least one file, or the
+build fails.
+
+## Serving embedded assets over HTTP
+
+`http.FS` adapts an `fs.FS` to `http.FileSystem`, and `http.FileServer` serves it. Combine it with `fs.Sub` and
+`http.StripPrefix` when the public URL path differs from the embed path.
+
+```go
+package main
+
+import (
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+)
+
+//go:embed static
+var static embed.FS
+
+func main() {
+	content, err := fs.Sub(static, "static")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "sub:", err)
+		os.Exit(1)
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(content))))
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, "home")
+	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	slog.Info("listening", "addr", srv.Addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Fprintln(os.Stderr, "server:", err)
+		os.Exit(1)
+	}
+}
+```
+
+For production static files, set `Cache-Control` headers and consider content-hashed file names so assets can be cached
+aggressively.
+
+## Parsing embedded templates
+
+`text/template` and `html/template` both provide `ParseFS`. It reads templates from any `fs.FS`, which makes an embedded
+template directory a one-liner.
+
+```go
+package main
+
+import (
+	"embed"
+	"fmt"
+	"html/template"
+	"os"
+	"strings"
+)
+
+//go:embed templates/*.tmpl
+var templateFS embed.FS
+
+type Page struct {
+	Title string
+	Items []string
+}
+
+func main() {
+	tmpl, err := template.New("page").ParseFS(templateFS, "templates/*.tmpl")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parse:", err)
+		os.Exit(1)
+	}
+
+	var out strings.Builder
+	data := Page{Title: "Home", Items: []string{"one", "two", "three"}}
+	if err := tmpl.ExecuteTemplate(&out, "page.tmpl", data); err != nil {
+		fmt.Fprintln(os.Stderr, "execute:", err)
+		os.Exit(1)
+	}
+	fmt.Print(out.String())
+}
+```
+
+The same approach works for SQL migration files, configuration defaults read with `encoding/json` or `encoding/xml`, and
+test fixtures. Tests can call the same embedded files, so test data is always present and cannot drift from the binary
+contents.
+
+<Callout type="warn" title="Files must exist at build time">
+Embedding happens during compilation. A missing file, an invalid pattern, or a pattern with no matches is a build error,
+not a runtime error. Run the build before committing new assets, and keep generated assets in the build pipeline. Also
+remember that embedded content is extractable from the binary; never embed secrets.
+</Callout>
+
+## Gotchas and requirements
+
+- The directive must immediately precede the `var` declaration; a blank line with a comment in between may be allowed,
+  but code or other declarations between them break it.
+- `//go:embed` is not valid on local variables or struct fields.
+- Importing `"embed"` without a directive is allowed only if the package identifier is used; use a blank import otherwise.
+- Directory embedding skips files beginning with `.` or `_` unless the `all:` prefix is used.
+- Symlinks are not followed, and `..` is rejected; embed files must live inside the package directory.
+- `embed.FS` is read-only. Use `fstest.MapFS` in tests when you need a synthetic file system.
+- The zero value of `embed.FS` is an empty file system; it does not panic.
+- Large embedded assets increase binary size and memory start-up cost; keep them out of hot reload paths in development.
+- During development, you can switch between `os.DirFS("static")` and the embedded FS behind the same `fs.FS` interface so
+  assets can be edited live without rebuilding.
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Missing import `"embed"` | Build error on the directive | `import _ "embed"` for strings and bytes |
+| Embedding with a local variable | Compile error | Declare at package scope |
+| Using `os.ReadFile` on embedded paths | Files do not exist on disk at runtime | Use `fs.ReadFile(content, ...)` |
+| Forgetting the pattern's directory prefix | "file does not exist" from `embed.FS` | Match the full path or use `fs.Sub` |
+| Expecting `static` to include `.well-known` | Dotfiles are skipped | Use `all:static` |
+| Embedding secrets or keys | They can be extracted from the binary | Load secrets at runtime |
+| Serving `embed.FS` root directly | URL paths expose internal folder names | `fs.Sub` and `http.StripPrefix` |
+
+## Best practices
+
+- Embed static assets, templates, migrations, and default configs; keep user data and secrets on disk or in a secret
+  store.
+- Keep one small `assets.go` or `embed.go` file per package that declares all directives and exported FS variables.
+- Expose an `fs.FS` (or a named wrapper) rather than the concrete `embed.FS` where possible; it keeps consumers testable.
+- Validate embedded templates and configs at startup so malformed files fail fast.
+- Use `fs.Glob` and `fs.WalkDir` to discover embedded files rather than hard-coding lists.
+- Add a build step or test that guards against stale embedded assets.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'OS', href: '/docs/standard-library/os', description: 'Reading files at runtime and the io/fs interface.' },
+    { title: 'IO', href: '/docs/standard-library/io', description: 'Readers and fs.FS adapters used with embedded data.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Serving embedded static files with FileServer.' },
+    { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where asset and template directories live.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Testing code that reads from an fs.FS.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `embed`](https://pkg.go.dev/embed)
+- [`embed.FS`](https://pkg.go.dev/embed#FS)
+- [Package `io/fs`](https://pkg.go.dev/io/fs)
+- [`http.FS`](https://pkg.go.dev/net/http#FS)
+- [Go 1.16 release notes: embed](https://go.dev/doc/go1.16#embed)

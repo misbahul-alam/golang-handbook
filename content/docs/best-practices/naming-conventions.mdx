@@ -1,0 +1,375 @@
+---
+title: "Naming Conventions"
+description: "Go naming rules and idioms for packages, identifiers, acronyms, interfaces, receivers, constructors, errors, and tests."
+---
+
+Names in Go carry meaning: whether an identifier is exported is decided by its first letter, and short names inside small scopes are idiomatic. The conventions below come from Effective Go, the standard library, and the Go community style guide. Consistent naming makes code read quickly and makes package APIs predictable.
+
+## Overview
+
+| Rule | Example |
+|---|---|
+| Package names: short, lowercase, no underscores | `user`, `httpx`, `store` |
+| Identifiers: MixedCaps, never snake_case | `maxRetryCount`, `HTTPServer` |
+| Acronyms keep their case | `URL`, `HTTP`, `ID`, `API`, `SQL` |
+| Exported starts with uppercase, unexported with lowercase | `Parse`, `parse` |
+| Single-method interfaces end in `-er` | `Reader`, `Notifier` |
+| Constructors: `New`, `NewX` | `NewServer`, `NewFromConfig` |
+| Getters have no `Get` prefix | `Name()`, not `GetName()` |
+| Receivers: short and consistent | `s`, `c`, `srv`, never `this` or `self` |
+| Errors: `ErrX` sentinels, `XError` types | `ErrNotFound`, `PathError` |
+
+## Package names
+
+Package names are part of every call site (`http.Get`, `json.Marshal`), so they should be short, lowercase, single words without underscores or mixed caps. Avoid generic names such as `util`, `common`, `base`, and `helpers`; they communicate nothing and invite dependency tangle.
+
+```go title="avoid.go"
+// Avoid: underscore, verbose, generic.
+package user_service
+
+type UserService struct{}
+
+func (this *UserService) GetUserName(userID string) string {
+	return ""
+}
+```
+
+```go title="prefer.go"
+// Prefer: short, lowercase, one word; the type carries the role.
+package user
+
+type Service struct{}
+
+func (s *Service) Name(id string) string {
+	return ""
+}
+```
+
+Some names in the standard library show the intended style: `bytes`, `strings`, `time`, `sync`, `net/http`, `encoding/json`. A package name often appears as a prefix at the call site, so `user.Name` reads better than `userservice.GetUserName`.
+
+### Avoid stutter
+
+Because call sites qualify identifiers with the package name, exported names must not repeat it:
+
+| Avoid | Prefer | Reason |
+|---|---|---|
+| `http.HTTPServer` | `http.Server` | Package already means HTTP |
+| `bytes.BytesBuffer` | `bytes.Buffer` | Repetition |
+| `strings.StringsJoin` | `strings.Join` | Repetition |
+| `user.UserProfile` | `user.Profile` | Context is clear from `user.` |
+| `config.ConfigManager` | `config.Manager` | Repetition |
+
+Internal (unexported) names are not qualified by the package, so they can be descriptive without worrying about repetition.
+
+## MixedCaps and acronyms
+
+Use `MixedCaps` or `mixedCaps`, never underscores, for multi-word identifiers. Acronyms and initialisms are written in the same case as the surrounding word: lowercase at the start of an unexported name, uppercase everywhere else.
+
+```go title="client.go"
+package api
+
+import "net/http"
+
+// HTTPServer wraps an HTTP client; acronyms stay uppercase.
+type HTTPServer struct {
+	client *http.Client
+}
+
+func NewHTTPServer(client *http.Client) *HTTPServer {
+	return &HTTPServer{client: client}
+}
+
+func (s *HTTPServer) ParseURL(rawURL string) error {
+	_, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	return err
+}
+
+func (s *HTTPServer) UserID() string {
+	return ""
+}
+```
+
+| Wrong | Right |
+|---|---|
+| `Url`, `HttpClient` | `URL`, `HTTPClient` |
+| `userId`, `userIDs` | `userID`, `userIDs` |
+| `parse_url`, `max_retries` | `parseURL`, `maxRetries` |
+| `HTTPSERVER` | `HTTPServer` |
+
+## Exported vs unexported
+
+The first letter is the visibility boundary. Export only what callers outside the package need; start unexported and promote when a real consumer appears. Doc comments are required on every exported identifier and should start with its name.
+
+```go title="cache.go"
+package cache
+
+type Cache struct {
+	items map[string][]byte
+	max   int
+}
+
+// New returns a Cache that holds at most max entries.
+func New(max int) *Cache {
+	return &Cache{items: make(map[string][]byte), max: max}
+}
+
+// Get returns the value stored under key.
+func (c *Cache) Get(key string) ([]byte, bool) {
+	v, ok := c.items[key]
+	return v, ok
+}
+
+func (c *Cache) evictOldest() {
+	for k := range c.items {
+		delete(c.items, k)
+		return
+	}
+}
+```
+
+## Interfaces
+
+A one-method interface is named after the method plus `-er`: `Reader`, `Writer`, `Closer`, `Stringer`, `Notifier`. Avoid the Java-style `IReader` prefix and the `ReaderInterface` suffix.
+
+```go title="notify.go"
+package notify
+
+// Notifier sends notifications.
+type Notifier interface {
+	Notify(recipient, message string) error
+}
+
+// NotifierFunc adapts a function to the Notifier interface.
+type NotifierFunc func(recipient, message string) error
+
+func (f NotifierFunc) Notify(recipient, message string) error {
+	return f(recipient, message)
+}
+```
+
+For interfaces with two or more methods, choose a noun describing the role (`Store`, `PaymentGateway`, `TokenSource`) rather than forcing `-er`. Keep names short and avoid a `Service` or `Manager` suffix that hides what the type actually does.
+
+## Constructors and getters
+
+Constructor functions are named `New` when the package returns one primary type, or `NewX` when it returns several. Pair them with `MustNewX` only if the function panics on invalid input.
+
+```go title="pool.go"
+package pool
+
+import "fmt"
+
+type Pool struct {
+	size int
+}
+
+// New creates a Pool with the given size.
+func New(size int) *Pool {
+	return &Pool{size: size}
+}
+
+// NewFromConfig validates size and builds a Pool.
+func NewFromConfig(size int) (*Pool, error) {
+	if size <= 0 {
+		return nil, fmt.Errorf("pool size must be positive, got %d", size)
+	}
+	return &Pool{size: size}, nil
+}
+
+// MustNew panics if size is not positive; use with constant sizes.
+func MustNew(size int) *Pool {
+	p, err := NewFromConfig(size)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+```
+
+Getters omit `Get`. A method that returns a field is simply the field's capitalized name. Setters can use `Set` when assignment is more than a field write.
+
+```go title="account.go"
+package account
+
+type Account struct {
+	owner   string
+	balance int
+}
+
+// Owner returns the account holder's name.
+func (a *Account) Owner() string {
+	return a.owner
+}
+
+// SetOwner updates the account holder's name.
+func (a *Account) SetOwner(name string) {
+	a.owner = name
+}
+
+// Balance returns the current balance.
+func (a *Account) Balance() int {
+	return a.balance
+}
+```
+
+## Receivers
+
+Receiver names are short (one or two letters), consistent across all methods of a type, and never `this` or `self`. Use the first letter of the type, or a short abbreviation: `s` for `Server`, `c` for `Counter`, `m` for `Monitor`. Value and pointer receivers should use the same name.
+
+```go title="counter.go"
+package counter
+
+import "fmt"
+
+type Counter struct {
+	n int
+}
+
+func (c *Counter) Inc() {
+	c.n++
+}
+
+func (c *Counter) Value() int {
+	return c.n
+}
+
+func (c *Counter) String() string {
+	return fmt.Sprintf("Counter(%d)", c.n)
+}
+```
+
+## Constants and errors
+
+Constants use MixedCaps too. Do not write `SCREAMING_SNAKE_CASE`; an exported constant is `DefaultTimeout`, an unexported one is `defaultTimeout`. Group related constants in a `const` block.
+
+```go title="retry.go"
+package retry
+
+import "time"
+
+const (
+	DefaultAttempts = 3
+	DefaultBackoff  = 100 * time.Millisecond
+	maxAttempts     = 10
+)
+```
+
+Sentinel errors are package-level variables named `ErrX` and documented: `ErrNotFound`, `ErrInvalidInput`. Error types are nouns ending in `Error`: `ValidationError`, `TimeoutError`. Avoid naming both `ErrNotFound` and `NotFoundError` for the same condition.
+
+```go title="errors.go"
+package store
+
+import "errors"
+
+// ErrNotFound is returned when a requested record does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ValidationError reports an invalid field on a request.
+type ValidationError struct {
+	Field string
+	Msg   string
+}
+
+func (e *ValidationError) Error() string {
+	return "invalid " + e.Field + ": " + e.Msg
+}
+```
+
+## Tests and examples
+
+Test functions must match `TestXxx` with an uppercase letter after `Test`. Name them after the behavior under test: `TestParseAgeRejectsNegative` is more useful than `TestParseAge2`. Subtests use lowercase descriptions, not identifiers with underscores.
+
+| Pattern | Example |
+|---|---|
+| Test function | `TestParseAge`, `TestCacheEvictsOldest` |
+| Subtest name | `t.Run("negative age", ...)` |
+| Benchmark | `BenchmarkParsePayload` |
+| Example | `ExampleParse`, `ExampleParse_invalid` |
+| Fuzz target | `FuzzParseAge` |
+
+`ExampleParse_invalid` uses an underscore suffix to attach an example with no assumed output to `Parse`; this naming convention is recognized by `go doc`.
+
+## A complete runnable example
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+)
+
+// ErrEmptyID is returned when an ID is blank.
+var ErrEmptyID = errors.New("empty id")
+
+// URLBuilder creates links for a service.
+type URLBuilder struct {
+	baseURL string
+}
+
+// NewURLBuilder returns a builder rooted at baseURL.
+func NewURLBuilder(baseURL string) *URLBuilder {
+	return &URLBuilder{baseURL: baseURL}
+}
+
+// UserURL returns the profile URL for userID.
+func (b *URLBuilder) UserURL(userID string) (string, error) {
+	if userID == "" {
+		return "", ErrEmptyID
+	}
+	return b.baseURL + "/users/" + userID, nil
+}
+
+func main() {
+	b := NewURLBuilder("https://example.com")
+	u, err := b.UserURL("u_42")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(http.MethodGet, u)
+	// Output: GET https://example.com/users/u_42
+}
+```
+
+## Common mistakes
+
+| Mistake | Example | Fix |
+|---|---|---|
+| Underscores in identifiers | `parse_config` | `parseConfig` |
+| Inconsistent acronym case | `HttpClient`, `userId` | `HTTPClient`, `userID` |
+| `this`/`self` receiver | `func (this *Server) Run()` | `func (s *Server) Run()` |
+| `Get` prefix on getters | `GetBalance()` | `Balance()` |
+| Java-style interfaces | `IUserStore` | `Store`, `UserStore` |
+| Generic package name | `utils`, `helpers` | Name by domain: `retry`, `slug` |
+| Stuttered names | `user.UserService` | `user.Service` |
+| Overly long local names | `userAccountIdentifier` in a 5-line func | `id` |
+| Inconsistent receiver names | `s` in one method, `srv` in another | Pick one and reuse it |
+
+## Best practices
+
+1. **Name by what a thing does, not how it is implemented.** `cache.Store` ages better than `cache.RedisWrapper`.
+2. **Keep names shorter as scope shrinks.** `i`, `n`, `ok` are fine in a two-line loop; exported names can afford clarity.
+3. **Do not encode types in names.** `userNameString` is redundant; `name` with a `string` type is clear.
+4. **Use the smallest exported surface.** Unexported by default, export when needed, document every export.
+5. **Rename during review when a name misleads.** Names are the most-read documentation in the codebase.
+6. **Match the standard library when wrapping it.** If your method wraps `io.Reader`, call it `Read` and use the same signature.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Idioms that shape naming decisions.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Packages named by domain.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'ErrX sentinels and error types.' },
+    { title: 'Code Review', href: '/docs/best-practices/code-review', description: 'Checklist for naming in review.' },
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Value and pointer receivers.' },
+  ]}
+/>
+
+## Official references
+
+- [Effective Go: Names](https://go.dev/doc/effective_go#names)
+- [Go blog: Package names](https://go.dev/blog/package-names)
+- [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
+- [Go Doc Comments](https://go.dev/doc/comment)

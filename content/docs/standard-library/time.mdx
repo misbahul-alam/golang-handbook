@@ -1,0 +1,305 @@
+---
+title: "Time"
+description: "Work with durations, wall-clock and monotonic time, timers, tickers, and timezone-aware formatting and parsing in Go."
+---
+
+The `time` package measures and represents instants and durations. It is used for timeouts, scheduling, timestamps,
+benchmarks, and almost every networked program. This page covers the types you will use daily, the parts of the API that
+are easy to get wrong, and the patterns that keep timer-driven code leak-free.
+
+## Overview
+
+Two types carry most of the weight:
+
+| Type | Meaning | Example |
+| --- | --- | --- |
+| `time.Duration` | Signed count of nanoseconds, an `int64` | `250 * time.Millisecond` |
+| `time.Time` | An instant, with wall clock, optional monotonic reading, and location | `time.Now()` |
+
+`Duration` is a plain integer type, so arithmetic is ordinary integer arithmetic. `Time` is a struct; it is not an
+integer and should not be treated as one. `time.Time` values are safe to copy and compare with methods, and they are
+safe for concurrent use because they are immutable.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	timeout := 1500 * time.Millisecond
+	fmt.Println(timeout)                 // 1.5s
+	fmt.Println(timeout.Milliseconds())  // 1500
+	fmt.Println(timeout.Seconds())       // 1.5
+	fmt.Println(timeout.Round(time.Second)) // 2s
+
+	start := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	elapsed := time.Since(start)
+	fmt.Println("elapsed at least 20ms:", elapsed >= 20*time.Millisecond)
+}
+```
+
+The `Duration` constants range from `time.Nanosecond` to `time.Hour`. There is no `Day` or `Week` constant; write
+`24 * time.Hour` explicitly. `time.ParseDuration` accepts strings such as `"1h30m"`, `"250ms"`, and `"1.5s"`.
+
+## Time, locations, and the monotonic clock
+
+A `time.Time` produced by `time.Now()` carries two readings:
+
+- a **wall clock** reading, used for display and calendar arithmetic;
+- a **monotonic** reading, used by `Sub`, `Since`, and `Until` so that elapsed measurements are not affected by system
+  clock adjustments.
+
+Monotonic readings are dropped by formatting, marshaling, or constructing a time from components, so a value read back
+from JSON has only wall-clock information. This is why comparing timestamps across process boundaries is
+wall-clock-based.
+
+A time also holds a location (`*time.Location`). The same instant can be rendered in `time.UTC`, `time.Local`, or any
+loaded zone. Use `t.In(loc)` to convert for display; the instant itself does not change.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	now := time.Now()
+	fmt.Println("local:", now.Format("2006-01-02 15:04:05 MST"))
+	fmt.Println("utc:  ", now.UTC().Format(time.RFC3339))
+
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		fmt.Println("load location:", err)
+		return
+	}
+	fmt.Println("new york:", now.In(loc).Format(time.RFC3339))
+
+	// Calendar arithmetic respects the location and daylight saving time.
+	next := now.In(loc).AddDate(0, 1, 0)
+	fmt.Println("one month later:", next.Format("2006-01-02 15:04 MST"))
+}
+```
+
+On minimal container images the IANA timezone database may be missing. Importing `time/tzdata` embeds a copy:
+
+```go
+import (
+	"time"
+	_ "time/tzdata"
+)
+```
+
+## Formatting and parsing
+
+Go does not use `strftime`-style layout strings. Instead, a reference time is formatted and that exact layout is used as
+the pattern. The canonical reference instant is:
+
+```text
+Mon Jan _2 15:04:05 MST 2006
+```
+
+The most useful components:
+
+| Layout token | Output |
+| --- | --- |
+| `2006` | Four-digit year |
+| `01` | Zero-padded month |
+| `02` | Zero-padded day |
+| `15` | 24-hour clock |
+| `04`, `05` | Minute, second |
+| `MST` | Zone abbreviation |
+| `-0700` | Numeric offset |
+| `.000` | Milliseconds |
+
+`time.RFC3339` is `"2006-01-02T15:04:05Z07:00"` and is the right default for machine-readable timestamps.
+`time.RFC3339Nano` adds fractional seconds. The common human-readable layout is `"2006-01-02 15:04:05"`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	const layout = "2006-01-02 15:04:05"
+
+	t, err := time.ParseInLocation(layout, "2024-03-15 09:30:00", time.UTC)
+	if err != nil {
+		fmt.Println("parse:", err)
+		return
+	}
+	fmt.Println("utc:     ", t.Format(time.RFC3339))
+	fmt.Println("readable:", t.Format(layout))
+
+	rfc, err := time.Parse(time.RFC3339, "2024-03-15T09:30:00+01:00")
+	if err != nil {
+		fmt.Println("parse rfc3339:", err)
+		return
+	}
+	fmt.Println("instant: ", rfc.UTC().Format(time.RFC3339Nano))
+
+	d, err := time.ParseDuration("2h45m")
+	if err != nil {
+		fmt.Println("parse duration:", err)
+		return
+	}
+	fmt.Println("duration:", d, "=", d.Minutes(), "minutes")
+}
+```
+
+Key rules for parsing:
+
+- `time.Parse` interprets a timestamp without a zone as UTC.
+- `time.ParseInLocation` interprets it in the location you pass, which is what you usually want for user input.
+- A layout that does not match the input exactly returns an error; layouts are not fuzzy.
+- Use `time.RFC3339` for API payloads and databases, and store UTC internally.
+
+## Timers, tickers, and sleep
+
+`time.Sleep` blocks the current goroutine. `time.After` returns a channel that receives one value after a duration.
+`time.NewTimer` gives you a timer you can stop or reset. `time.NewTicker` delivers values repeatedly at an interval.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+
+	deadline := time.After(650 * time.Millisecond)
+	ticks := 0
+	for {
+		select {
+		case t := <-ticker.C:
+			ticks++
+			fmt.Println("tick", ticks, "at", t.Format("15:04:05.000"))
+		case <-deadline:
+			fmt.Println("finished after", ticks, "ticks")
+			return
+		}
+	}
+}
+```
+
+Stopping and resetting a timer correctly requires draining the channel when `Stop` reports that the timer already
+fired. The modern `Timer.Reset` documentation recommends this sequence:
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
+
+	if !timer.Stop() {
+		<-timer.C
+	}
+	timer.Reset(20 * time.Millisecond)
+
+	start := time.Now()
+	<-timer.C
+	fmt.Println("fired after", time.Since(start).Round(time.Millisecond))
+}
+```
+
+Since Go 1.23 the runtime no longer requires draining an unreceived channel after `Stop` or `Reset` for timers created
+with `NewTimer` and tickers created with `NewTicker`, but the drain pattern above remains correct and is still required
+for code that must build with older toolchains. For periodic work prefer a ticker over a loop of `time.After` calls.
+
+## Comparing and measuring time
+
+Use `Before`, `After`, and `Equal` rather than `==`. Two `time.Time` values can represent the same instant yet compare
+unequal because they carry different locations or different monotonic readings.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	a := time.Date(2024, time.March, 15, 9, 30, 0, 0, time.UTC)
+	b := a.In(time.FixedZone("CET", 3600))
+
+	fmt.Println("same instant:", a.Equal(b))
+	fmt.Println("struct equal:", a == b)
+	fmt.Println("a before b:", a.Before(b))
+	fmt.Println("a after b: ", a.After(b))
+
+	fmt.Println("unix seconds:", a.Unix())
+	fmt.Println("unix millis: ", a.UnixMilli())
+	fmt.Println("truncated:   ", a.Truncate(time.Hour).Format(time.RFC3339))
+}
+```
+
+`Sub` returns a `Duration`. `Add` and `AddDate` move a time forward or backward; `AddDate` handles month lengths and
+daylight saving transitions in the location of the receiver. `Truncate` and `Round` operate on absolute time since the
+zero time, so truncating a local time can produce a surprising wall-clock value around DST changes.
+
+## Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| `time.After` inside a loop | Each call allocates a timer that lives until it fires; high-frequency loops leak memory and timers | Create one `time.Timer` or `Ticker` outside the loop and reset it |
+| Comparing times with `==` | Location pointer and monotonic reading take part in the comparison | Use `t1.Equal(t2)` |
+| Forgetting `ticker.Stop()` | The ticker and its goroutine keep running after the function returns | `defer ticker.Stop()` right after creation |
+| Using `time.Parse` for local input | Zone-less input is treated as UTC | Use `time.ParseInLocation` |
+| Assuming a day is always 24 hours | DST transitions create 23- and 25-hour days | Use `AddDate(0, 0, 1)` on a location-aware time |
+| Formatting with `"YYYY-MM-DD"` | Go layouts are reference-time based; those letters are literals | Use `"2006-01-02"` |
+| Sleeping to wait for a goroutine | Sleeps are guesses and slow down tests | Use channels, `sync.WaitGroup`, or `context` |
+
+<Callout type="warn" title="time.After in hot loops">
+A `select` with a fresh `time.After` on every iteration is a classic leak. The timer cannot be garbage collected before
+it fires, so a loop running thousands of times per second accumulates timers. Reuse a `Timer` and call `Reset` after
+draining, or use `context.WithTimeout` once per operation.
+</Callout>
+
+## Best practices
+
+- Store and transmit timestamps in UTC (`t.UTC()`), and convert to a local zone only for display.
+- Prefer `time.RFC3339Nano` or `time.RFC3339` at API boundaries; keep human layouts for logs and UI.
+- Pass `context.Context` with deadlines instead of ad-hoc timers when the wait guards I/O.
+- Measure elapsed time with `time.Since(start)`; it uses the monotonic clock when available.
+- Keep durations as `time.Duration` in APIs, not as bare integers, so units are explicit.
+- Use `time.NewTicker` for periodic work and always stop it.
+- In tests, avoid real sleeps; inject a clock or use short, generous timeouts.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Context', href: '/docs/standard-library/context', description: 'Deadlines and cancellation for time-bounded work.' },
+    { title: 'Sync', href: '/docs/standard-library/sync', description: 'Coordinate goroutines without sleeping.' },
+    { title: 'Concurrency: Context', href: '/docs/concurrency/context', description: 'Cancellation patterns in concurrent programs.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarking and measuring elapsed time.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Deterministic tests that avoid real sleeps.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `time`](https://pkg.go.dev/time)
+- [`time.Duration`](https://pkg.go.dev/time#Duration)
+- [`time.Time` methods](https://pkg.go.dev/time#Time)
+- [Package `time/tzdata`](https://pkg.go.dev/time/tzdata)
+- [Go by Example: Timeouts](https://gobyexample.com/timeouts)

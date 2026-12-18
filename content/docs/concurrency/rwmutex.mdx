@@ -1,0 +1,343 @@
+---
+title: "RWMutex"
+description: "Reader/writer locking with sync.RWMutex: when it helps, when it hurts, recursive RLock deadlocks, writer priority, and benchmarking."
+---
+
+`sync.RWMutex` is a reader/writer lock: any number of goroutines may hold the read lock (`RLock`) at once, while the
+write lock (`Lock`) is exclusive against both readers and other writers. It can reduce contention when reads dominate
+and critical sections are non-trivial, but it costs more than a plain `sync.Mutex` and is easy to misuse. Measure
+before adopting it.
+
+## Overview
+
+The zero value of `sync.RWMutex` is ready to use. Its API mirrors `sync.Mutex` with read-lock variants:
+
+| Method | Behavior |
+|---|---|
+| `RLock()` | Acquires a shared read lock; blocks while a writer holds or is waiting for the write lock |
+| `RUnlock()` | Releases a read lock; panics if no read lock is held |
+| `Lock()` | Acquires the exclusive write lock; waits for all readers and the current writer |
+| `Unlock()` | Releases the write lock |
+| `TryRLock()`, `TryLock()` | Non-blocking attempts (Go 1.18+) that report success |
+
+The compatibility matrix is simple:
+
+| Held by | Another `RLock` | Another `Lock` |
+|---|---|---|
+| No one | Succeeds | Succeeds |
+| Readers (`RLock`) | Succeeds immediately | Blocks until all readers release |
+| Writer (`Lock`) | Blocks until writer releases | Blocks until writer releases |
+
+The rules for correctness are the same as with a mutex: every access to guarded state must be made under the proper
+lock, read locks are for **read-only** access only, and the lock must not be copied after first use (use pointer
+receivers, as with any struct containing a `sync` type).
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Config struct {
+	mu     sync.RWMutex
+	values map[string]string
+}
+
+func NewConfig(initial map[string]string) *Config {
+	copied := make(map[string]string, len(initial))
+	for k, v := range initial {
+		copied[k] = v
+	}
+	return &Config{values: copied}
+}
+
+func (c *Config) Get(key string) (string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	v, ok := c.values[key]
+	return v, ok
+}
+
+func (c *Config) Set(key, value string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.values[key] = value
+}
+
+func (c *Config) Snapshot() map[string]string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make(map[string]string, len(c.values))
+	for k, v := range c.values {
+		out[k] = v
+	}
+	return out
+}
+
+func main() {
+	cfg := NewConfig(map[string]string{"timeout": "5s", "retries": "3"})
+
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for range 100 {
+				cfg.Get("timeout")
+				_ = cfg.Snapshot()
+			}
+		}(i)
+	}
+	for i := range 2 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := range 20 {
+				cfg.Set(fmt.Sprintf("k%d", id), fmt.Sprintf("v%d", j))
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	snap := cfg.Snapshot()
+	fmt.Println("keys:", len(snap), "timeout:", snap["timeout"])
+}
+```
+
+Readers proceed in parallel while no writer is active; writers wait for readers to drain, and `Set` excludes both
+`Get` and `Snapshot`. Because `Get` returns a copy of the string and `Snapshot` returns a freshly built map, no
+guarded memory escapes the lock. Under `go test -race`, this program is clean; every goroutine is joined by the
+`WaitGroup` before `main` reads the snapshot.
+
+## Read locks are not for mutation
+
+A read lock does not grant safety to writes. Two goroutines both holding `RLock` and modifying the same map produce a
+data race that the race detector will report — the lock is shared, so it excludes nothing among readers. The same
+applies to returning references into guarded state:
+
+```go
+// Wrong: RLock does not make the returned map safe.
+func (c *Config) Map() map[string]string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.values // caller can mutate it without any lock
+}
+
+// Right: copy under the read lock and return the copy.
+func (c *Config) Snapshot() map[string]string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make(map[string]string, len(c.values))
+	for k, v := range c.values {
+		out[k] = v
+	}
+	return out
+}
+```
+
+The rule: a read lock guarantees that *while it is held*, no writer modifies the protected state. It says nothing
+about data you return, and it says nothing about mutations you make yourself while holding it. Ownership ends at the
+lock boundary unless you copy.
+
+## When RWMutex helps and when it hurts
+
+`RWMutex` is a specialized optimization, not a default replacement for `Mutex`.
+
+| Workload | Better choice | Reason |
+|---|---|---|
+| Reads far outnumber writes, read critical sections are long enough to matter | `RWMutex` | Concurrent reads proceed in parallel instead of serializing |
+| Mixed or write-heavy access | `sync.Mutex` | Every write blocks all readers; RWMutex's bookkeeping adds cost for no gain |
+| Very short critical sections (a few instructions) | `sync.Mutex` or `sync/atomic` | RWMutex reader accounting costs more than the work protected |
+| Single integer counter or flag | `sync/atomic` | Lock-free and simpler |
+| Read-mostly data that is replaced wholesale and rarely updated | `atomic.Pointer[T]` snapshot | Readers load a pointer without any lock |
+
+The performance argument for `RWMutex` is subtle. It maintains a reader count with atomic operations and wakes
+waiters in a more complex way than `Mutex`; under contention both forms suffer cache-line bouncing. On a single core or
+when critical sections are tiny, the extra overhead usually makes `RWMutex` slower even for read-heavy mixes. Whether
+it helps depends on critical-section duration, read/write ratio, and core count — which is exactly what a benchmark
+measures.
+
+### Benchmarking the choice
+
+Do not guess: write benchmarks for the actual access pattern, with the real critical section, and compare with
+`-benchmem` and a statistics tool.
+
+```go title="rwmutex_test.go"
+package store
+
+import (
+	"sync"
+	"testing"
+)
+
+func BenchmarkReadHeavyMutex(b *testing.B) {
+	var mu sync.Mutex
+	data := map[string]string{"key": "value"}
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			mu.Lock()
+			_ = data["key"]
+			mu.Unlock()
+		}
+	})
+}
+
+func BenchmarkReadHeavyRWMutex(b *testing.B) {
+	var mu sync.RWMutex
+	data := map[string]string{"key": "value"}
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			mu.RLock()
+			_ = data["key"]
+			mu.RUnlock()
+		}
+	})
+}
+```
+
+```bash
+go test -bench=BenchmarkReadHeavy -benchmem -count=10 ./...
+```
+
+Run both with realistic read/write ratios and critical-section bodies. A benchmark of an empty critical section tells
+you about lock overhead, not about your workload. In Go, a `sync.Mutex` with sub-microsecond critical sections often
+matches or beats `RWMutex`; keep the simpler lock unless the benchmark shows a real difference.
+
+If the data is read-mostly and updated infrequently, an even better pattern than `RWMutex` is copy-on-write with
+immutable snapshots shared through `atomic.Pointer`: readers never block at all, and writers build a new value and
+swap the pointer.
+
+## Writer priority and starvation
+
+Go's `RWMutex` prevents writer starvation by giving a waiting writer priority: once a goroutine calls `Lock` while
+readers hold the lock, new `RLock` calls block until that writer has acquired and released the lock. This is what
+makes the lock fair to writers under a steady stream of readers.
+
+The flip side is that readers can be held up by writers. Under a continuous stream of writes, reader latency is
+bounded by write duration and the scheduler's wake-up order; new readers wait behind queued writers rather than
+sneaking in. Keep write critical sections short for both reasons — latency for readers and fairness for writers.
+
+The priority rule has a direct correctness consequence, documented on the `RWMutex` type: **recursive read locking is
+prohibited** because it can deadlock.
+
+## Deadlocks with RWMutex
+
+Two deadlock patterns are specific to reader/writer locks, beyond the general lock-ordering rules from
+[Mutex](/docs/concurrency/mutex).
+
+### Recursive RLock while a writer is waiting
+
+If a function holding `RLock` calls another function that also calls `RLock`, and a writer calls `Lock` between the two
+read locks, the writer blocks waiting for the first `RLock` to be released, and the second `RLock` blocks behind the
+writer. The goroutine holds a read lock while waiting for a read lock — nothing can progress.
+
+```go title="deadlock.go"
+package main
+
+import (
+	"sync"
+	"time"
+)
+
+func main() {
+	var mu sync.RWMutex
+
+	mu.RLock() // first read lock, held by main
+
+	go func() {
+		mu.Lock() // writer queues behind the active read lock
+		mu.Unlock()
+	}()
+	time.Sleep(10 * time.Millisecond) // let the writer block on Lock
+
+	mu.RLock() // blocks: new readers wait while a writer is queued
+	mu.RUnlock()
+	mu.RUnlock()
+}
+```
+
+The runtime reports `fatal error: all goroutines are asleep - deadlock!`. Without the waiting writer, the second
+`RLock` would succeed and the program would look fine — which is why recursive read locking is a latent bug that
+appears only under write load. Never call a method that takes `RLock` from inside an `RLock` region; use unexported
+helpers that assume the lock is already held.
+
+### Lock upgrade
+
+`RWMutex` cannot upgrade a read lock to a write lock. Calling `Lock` while the same goroutine holds `RLock` deadlocks
+immediately, because the write lock waits for all readers — including the caller:
+
+```go
+func (c *Config) setIfPresent(key, value string) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	c.mu.Lock() // deadlock: the write lock waits for this goroutine's RLock
+	defer c.mu.Unlock()
+	c.values[key] = value
+}
+```
+
+The fix is to release the read lock before acquiring the write lock, then re-check the condition under the write lock
+(the state may have changed in between). If the check must be atomic with the update, just take the write lock for the
+whole operation.
+
+## Cancellation and blocking
+
+`RWMutex` has no context-aware lock acquisition: `Lock` and `RLock` cannot be cancelled. `TryRLock` and `TryLock` can
+avoid blocking for optimistic reads or optional cache refreshes, but retry loops should back off rather than spin.
+
+Because lock waits are invisible to cancellation, never hold a read or write lock across network calls, database
+queries, sleeps, or channel operations. A goroutine holding a read lock during a slow call keeps every writer blocked,
+and a writer that is blocked cascades to new readers due to writer priority — one slow call can stall all access to
+the data. Copy what you need under the lock, release it, and perform blocking work outside.
+
+When shutting down, the owner of the data should stop accepting new work first, wait for in-flight readers and
+writers to finish (for example with a `sync.WaitGroup`), and only then discard state. Do not close channels or mutate
+guarded data from a goroutine that has not coordinated with lock holders.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Mutating state under `RLock` | Data race with other readers | Take `Lock` for any write |
+| Returning a map/slice/pointer from under `RLock` | Caller accesses state without lock | Copy before releasing |
+| Recursive `RLock` | Deadlock when a writer is queued | Unexported helpers that assume the lock is held |
+| Upgrading `RLock` to `Lock` | Immediate self-deadlock | Release read lock, re-check, acquire write lock |
+| Using RWMutex for write-heavy or tiny critical sections | Slower than `sync.Mutex` | Benchmark; default to `Mutex` |
+| Copying a struct containing `RWMutex` | Separate locks on copies | Pointer receivers; `go vet` copylocks |
+| Holding the lock during I/O | Blocks all writers and, via writer priority, new readers | Copy data, unlock, then do I/O |
+| Forgetting `RUnlock` on an error path | Readers (and writers) blocked forever | `defer c.mu.RUnlock()` immediately after `RLock` |
+
+## Best practices
+
+- Start with `sync.Mutex`; switch to `RWMutex` only when a benchmark of the real workload shows a benefit.
+- Keep guarded fields unexported and never return references to them.
+- Pair `RLock`/`RUnlock` and `Lock`/`Unlock` with `defer` on the line after acquisition.
+- Document the read/write distinction in comments on helper methods, and use `*Locked` suffixes for helpers that
+  require the caller to hold the lock.
+- Prefer an immutable snapshot swapped via `atomic.Pointer` when writes are rare and reads are frequent.
+- Run `go test -race` and `go vet ./...`; add concurrency tests that mix reads and writes, then run them with `-race`
+  to catch accesses that skipped the lock.
+- For shutdown tests, assert that goroutines exit by counting goroutines or using a `WaitGroup` with a timeout.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Exclusive locking and critical sections.' },
+    { title: 'Atomic operations', href: '/docs/concurrency/atomic', description: 'Lock-free counters and atomic pointers.' },
+    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Deadlocks and races from misuse of locks.' },
+    { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Measure lock overhead with Go benchmarks.' },
+    { title: 'sync package', href: '/docs/standard-library/sync', description: 'Reference for sync primitives.' },
+  ]}
+/>
+
+## Official references
+
+- [`sync` package: RWMutex](https://pkg.go.dev/sync#RWMutex)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Effective Go: Sharing memory](https://go.dev/doc/effective_go#sharing)
+- [Introducing the Go Race Detector (Go blog)](https://go.dev/blog/race-detector)
+- [Go blog: Share Memory By Communicating](https://go.dev/blog/codelab-share)

@@ -1,0 +1,242 @@
+---
+title: "Project Structure"
+description: "Practical guidance for organizing Go packages, commands, and internal code as a project grows."
+---
+
+Go does not mandate a project layout, and the Go team advises starting simple. This page shows how to
+organize a module from a single `main.go` to a multi-command service while keeping packages cohesive and
+imports predictable.
+
+## Overview
+
+The `go` command cares about three things:
+
+1. The module root contains `go.mod`.
+2. All `.go` files in a directory belong to one package.
+3. Packages are imported by their directory path under the module path.
+
+Everything else is convention. Start with a flat layout; split into folders when it improves clarity, not
+because a template says so.
+
+## Start simple
+
+A small program needs three files:
+
+```text
+hello/
+├── go.mod
+├── main.go
+└── main_test.go
+```
+
+As logic grows, extract it into a package in the same module:
+
+```text
+greeter/
+├── go.mod
+├── main.go
+└── internal/
+    └── greeting/
+        ├── greeting.go
+        └── greeting_test.go
+```
+
+`main.go` stays thin — it parses configuration, constructs dependencies, and calls into `internal/greeting`.
+
+## A common service layout
+
+For an HTTP service with a database and CLI entry point, a widely used layout looks like this:
+
+<Files>
+  <Folder name="orders" defaultOpen>
+    <File name="go.mod" />
+    <File name="go.sum" />
+    <File name="README.md" />
+    <Folder name="cmd" defaultOpen>
+      <Folder name="api" defaultOpen>
+        <File name="main.go" />
+      </Folder>
+      <Folder name="migrate" defaultOpen>
+        <File name="main.go" />
+      </Folder>
+    </Folder>
+    <Folder name="internal" defaultOpen>
+      <Folder name="orders" defaultOpen>
+        <File name="service.go" />
+        <File name="repository.go" />
+        <File name="service_test.go" />
+      </Folder>
+      <Folder name="httpapi" defaultOpen>
+        <File name="handler.go" />
+        <File name="routes.go" />
+      </Folder>
+      <Folder name="platform" defaultOpen>
+        <File name="database.go" />
+        <File name="logging.go" />
+      </Folder>
+    </Folder>
+    <Folder name="migrations" defaultOpen>
+      <File name="0001_init.sql" />
+    </Folder>
+    <Folder name="api" defaultOpen>
+      <File name="openapi.yaml" />
+    </Folder>
+  </Folder>
+</Files>
+
+Let's look at the role of each directory.
+
+### `cmd/`
+
+Each subdirectory of `cmd/` is a separate executable (`package main`). This allows one module to ship
+multiple binaries — an API server, a migration tool, an admin CLI — that share internal packages.
+
+```text title="cmd/api/main.go"
+package main
+
+import (
+    "log"
+    "net/http"
+
+    "example.com/orders/internal/httpapi"
+)
+
+func main() {
+    mux := httpapi.NewRouter()
+    log.Println("listening on :8080")
+    log.Fatal(http.ListenAndServe(":8080", mux))
+}
+```
+
+Keep `main` packages tiny. Business logic belongs in library packages so it can be tested.
+
+### `internal/`
+
+The Go toolchain enforces this convention: packages under a directory named `internal` can only be imported
+by code rooted at the parent of `internal`. For example, `example.com/orders/internal/orders` can be imported
+by packages inside `example.com/orders`, but not by other modules.
+
+Use `internal/` for application code that is not part of your public API. You do not need `internal/` for
+libraries whose packages are intentionally public.
+
+### `pkg/` (optional)
+
+Some teams put reusable, public packages under `pkg/`. This is a convention from early Go projects, not a
+standard. Go's documentation recommends starting without it and using descriptive top-level directories
+instead. If you do use it, keep it for code you genuinely want external users to import.
+
+## Organize by domain, not by layer
+
+A common anti-pattern is splitting a project into `models/`, `services/`, and `controllers/`. In Go, this
+tends to create packages that are tightly coupled and contain vague collections of types.
+
+Prefer packages named after what they provide:
+
+```text
+internal/
+├── orders/        order service, domain types, repository interface
+├── payments/      payment processing and gateway adapter
+├── users/         user accounts and authentication
+└── httpapi/       HTTP transport layer wiring handlers to services
+```
+
+Each package owns its types and exposes a focused API. Define interfaces where they are consumed, not next
+to the implementation.
+
+## Avoid import cycles
+
+Go forbids cyclic imports: package A cannot import B if B imports A. This constraint is a feature — it pushes
+you toward clear dependency directions. Typical layering:
+
+```text
+cmd/api  →  internal/httpapi  →  internal/orders  →  internal/platform
+```
+
+If you find a cycle, one of these often resolves it:
+
+- Move shared types into a lower-level package.
+- Define an interface in the consumer package that the provider satisfies.
+- Combine packages that are truly one concern.
+
+## Tests and test data
+
+- Tests live beside the code as `*_test.go` files in the same package.
+- External tests can use `package orders_test` to test only the exported API.
+- Fixtures go under `testdata/`, which the `go` tool ignores during builds.
+- Integration tests can use build tags (`//go:build integration`) to stay separate from unit tests.
+
+```go title="internal/orders/service_test.go"
+package orders_test
+
+import (
+	"testing"
+
+	"example.com/orders/internal/orders"
+)
+
+func TestNewOrderRequiresCustomer(t *testing.T) {
+	_, err := orders.New("", nil)
+	if err == nil {
+		t.Fatal("expected error when customer is empty")
+	}
+}
+```
+
+## Assets and embedded files
+
+Static templates, migrations, and configuration defaults can be embedded with `//go:embed` so the binary is
+self-contained:
+
+```text
+internal/httpapi/
+├── handler.go
+└── templates/
+    └── index.html
+```
+
+```go
+package httpapi
+
+import _ "embed"
+
+//go:embed templates/index.html
+var indexTemplate string
+```
+
+See [embed](/docs/standard-library/embed) for details.
+
+## Multi-module repositories
+
+If a repository contains multiple independent modules, place a `go.work` file at the root for local
+development. Otherwise keep one module at the repository root. Do not nest a module inside another module's
+directory unless you intend it to be separate.
+
+## Common mistakes
+
+- **Creating the full `cmd/internal/pkg` layout for a 200-line program.** Start flat and grow into a layout
+  when it helps.
+- **Putting everything in one giant `main` package.** Logic in `package main` cannot be imported or tested
+  from another package.
+- **A `utils` or `common` package.** These become unmaintainable dumping grounds; name packages by purpose.
+- **Exposing `internal` packages as the public API and then moving them.** Decide early what is public.
+- **Import cycles worked around with interfaces everywhere.** Fix the dependency direction instead of adding
+  unnecessary abstractions.
+
+## Best practices
+
+- Keep `main` packages to a few lines of wiring.
+- Use `internal/` for private application packages.
+- Name packages after the domain concept they implement, in lowercase, without underscores.
+- Write doc comments on every package: `// Package orders implements order management.`
+- Add a `Makefile` or task runner only when commands become repetitive; the `go` command covers most needs.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Modules', href: '/docs/getting-started/modules', description: 'Module paths, versions, and dependencies.' }, { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Multi-module development with go.work.' }, { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Deeper guidance on package design and boundaries.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Start with a single main.go file.' }]} />
+
+## Official references
+
+- [Organizing a Go module](https://go.dev/doc/modules/layout)
+- [How to Write Go Code](https://go.dev/doc/code)
+- [Package Names](https://go.dev/blog/package-names)
+- [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)

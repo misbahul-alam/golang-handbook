@@ -1,0 +1,272 @@
+---
+title: "Sort"
+description: "Sort slices with slices.SortFunc and cmp, use the classic sort.Interface and search helpers, and keep ordering stable when it matters."
+---
+
+`sort` is the original sorting package, built around the `sort.Interface` methods `Len`, `Less`, and `Swap`. Since Go
+1.21, the generic `slices` package offers `slices.Sort`, `slices.SortFunc`, and `slices.SortStableFunc`, which are
+type-safe, faster, and the preferred choice for new code. This page covers both and explains when the older API still
+makes sense.
+
+## Overview
+
+| Task | Modern API (`slices` and `cmp`) | Classic API (`sort`) |
+| --- | --- | --- |
+| Sort ordered values | `slices.Sort(x)` | `sort.Ints`, `sort.Strings`, `sort.Float64s` |
+| Sort with a comparator | `slices.SortFunc(x, cmpFn)` | `sort.Slice(x, lessFn)` |
+| Stable sort | `slices.SortStableFunc(x, cmpFn)` | `sort.SliceStable`, `sort.Stable` |
+| Check order | `slices.IsSorted`, `slices.IsSortedFunc` | `sort.IsSorted`, `sort.IntsAreSorted` |
+| Binary search | `slices.BinarySearch`, `slices.BinarySearchFunc` | `sort.Search`, `sort.SearchInts` |
+| Reversed order | `slices.Reverse`, negate the comparator | `sort.Reverse` |
+
+`slices.Sort` handles `[]int`, `[]string`, `[]float64`, and any slice whose element type is ordered. It is not stable.
+`slices.SortFunc` takes a comparator that returns a negative number, zero, or a positive number, which matches
+`cmp.Compare`.
+
+## Sorting ordered slices
+
+For basic types, `slices.Sort` and `slices.SortFunc` are the shortest paths. Both sort in place. Use `slices.Clone` first
+if the caller's slice must not be mutated.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type User struct {
+	First string
+	Last  string
+	Age   int
+}
+
+func main() {
+	nums := []int{5, 2, 9, 1, 5}
+	slices.Sort(nums)
+	fmt.Println("numbers:", nums)
+	fmt.Println("sorted:", slices.IsSorted(nums))
+
+	users := []User{
+		{First: "Grace", Last: "Hopper", Age: 85},
+		{First: "Ada", Last: "Lovelace", Age: 36},
+		{First: "Alan", Last: "Turing", Age: 41},
+		{First: "Ada", Last: "Byron", Age: 36},
+	}
+
+	slices.SortFunc(users, func(a, b User) int {
+		return cmp.Or(
+			cmp.Compare(a.Last, b.Last),
+			cmp.Compare(a.First, b.First),
+			cmp.Compare(a.Age, b.Age),
+		)
+	})
+
+	for _, u := range users {
+		fmt.Printf("%s %s (%d)\n", u.First, u.Last, u.Age)
+	}
+}
+```
+
+`cmp.Compare` returns `-1`, `0`, or `+1` for ordered types. For floats, `cmp.Compare` orders NaN before all other values
+and treats NaN as equal to NaN, which keeps the comparator consistent. `cmp.Or` returns its first non-zero argument, which
+makes multi-key comparators concise: sort by last name, then first name, then age.
+
+To sort in descending order, reverse the argument order in `cmp.Compare(b.X, a.X)` rather than negating a boolean or
+writing custom branches. For a simple reversal of an ordered slice, `slices.Reverse` reverses in place; it does not sort.
+
+## Stable versus unstable sorting
+
+An unstable sort may reorder elements that compare equal. A stable sort preserves their original relative order. The
+distinction matters when data is already ordered by a secondary key, or when the output is shown to users.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Task struct {
+	Title    string
+	Priority int
+}
+
+func main() {
+	tasks := []Task{
+		{Title: "write docs", Priority: 2},
+		{Title: "fix bug", Priority: 1},
+		{Title: "review PR", Priority: 2},
+		{Title: "deploy", Priority: 1},
+	}
+
+	byPriority := func(a, b Task) int {
+		return cmp.Compare(a.Priority, b.Priority)
+	}
+
+	fast := slices.Clone(tasks)
+	slices.SortFunc(fast, byPriority)
+	fmt.Println("SortFunc:")
+	for _, t := range fast {
+		fmt.Printf("  %d %s\n", t.Priority, t.Title)
+	}
+
+	stable := slices.Clone(tasks)
+	slices.SortStableFunc(stable, byPriority)
+	fmt.Println("SortStableFunc:")
+	for _, t := range stable {
+		fmt.Printf("  %d %s\n", t.Priority, t.Title)
+	}
+}
+```
+
+The stable version keeps `write docs` before `review PR`, and `fix bug` before `deploy`, because those pairs compare
+equal. `slices.SortFunc` uses pattern-defeating quicksort and is usually faster; `slices.SortStableFunc` uses a
+merge-based algorithm and allocates a temporary buffer for larger inputs.
+
+## The classic sort.Interface
+
+Before generics, custom sorting meant implementing `sort.Interface` on a named slice type. That API is still useful for
+existing code and for types that want to expose multiple sort orders. `sort.Reverse` wraps an `Interface` and inverts
+`Less`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+type byLength []string
+
+func (s byLength) Len() int           { return len(s) }
+func (s byLength) Less(i, j int) bool { return len(s[i]) < len(s[j]) }
+func (s byLength) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
+
+func main() {
+	words := []string{"pear", "fig", "banana", "kiwi"}
+	sort.Sort(byLength(words))
+	fmt.Println("by length:", words)
+
+	sort.Sort(sort.Reverse(byLength(words)))
+	fmt.Println("longest first:", words)
+	fmt.Println("descending is sorted:", sort.IsSorted(sort.Reverse(byLength(words))))
+
+	nums := []int{10, 20, 30, 40, 50}
+	fmt.Println("insert 35 at index:", sort.SearchInts(nums, 35))
+	fmt.Println("first index with value >= 30:", sort.Search(len(nums), func(i int) bool {
+		return nums[i] >= 30
+	}))
+}
+```
+
+The `sort.Slice`, `sort.SliceStable`, and `sort.SliceIsSorted` helpers avoid defining a type by accepting a `less(i, j
+int) bool` closure. They use reflection, panic if the argument is not a slice, and are easy to get wrong when the closure
+captures the wrong variable. Prefer `slices.SortFunc` in new code; reach for `sort.Slice` only when maintaining older
+code or when a quick, local sort is clearer.
+
+## Searching sorted data
+
+Binary search requires the slice to be sorted according to the same comparison used for the search. `sort.Search` takes a
+predicate that reports whether index `i` is at or past the target position and returns the first index where it is true.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+func main() {
+	scores := []int{12, 45, 45, 70, 88}
+	slices.Sort(scores)
+
+	idx, exact := slices.BinarySearch(scores, 45)
+	fmt.Println("found 45 at:", idx, "exact:", exact)
+
+	pos, exact := slices.BinarySearchFunc(scores, 50, func(score, target int) int {
+		return cmp.Compare(score, target)
+	})
+	fmt.Println("insert 50 at:", pos, "exact:", exact)
+
+	words := []string{"apple", "banana", "cherry"}
+	i, found := slices.BinarySearch(words, "blueberry")
+	fmt.Println("blueberry would go at:", i, "found:", found)
+
+	slices.Reverse(scores)
+	fmt.Println("reversed:", scores)
+}
+```
+
+Searching an unsorted slice returns an arbitrary position without an error. If the data changes often, consider keeping
+it sorted on insertion or switching to a map. For small slices, a linear scan is often faster than sorting plus
+searching.
+
+## Choosing between sort and slices
+
+| Consideration | `slices` | `sort` |
+| --- | --- | --- |
+| Type safety | Generic, compile-time checked | `sort.Slice` uses `any` and reflection |
+| Performance | Faster, fewer allocations | Reflection overhead in `Slice` helpers |
+| Go version | 1.21+ | All versions |
+| Stability | `SortStableFunc` | `Stable`, `SliceStable` |
+| Interface requirement | None | `sort.Interface` or closure |
+
+If your module targets Go 1.21 or newer, use `slices` unless you need `sort.Interface` for compatibility with an
+existing API. Both packages sort in place and both document that the ordering must be a strict weak ordering; a
+comparator that is inconsistent (for example, `Less` returning true for equal elements) produces unspecified results.
+
+<Callout type="info" title="Sorting map keys">
+Maps have no order. To sort a map's keys, collect them into a slice, sort the slice, and index the map in that order. In
+Go 1.23 and later, `slices.Sorted(maps.Keys(m))` returns a sorted slice of keys in one call.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Using `sort.Slice` on a non-slice | Panics at runtime | Use `slices.SortFunc` or pass a slice |
+| Searching before sorting | Wrong index, no error | Sort with the same comparison first |
+| Unstable sort with equal keys | Secondary order is lost | Use `SortStableFunc` or include the key |
+| Sorting strings as numbers | `"10"` sorts before `"9"` | Parse to numbers or zero-pad |
+| Returning a `bool` to `slices.SortFunc` | Does not compile | Return an `int` from `cmp.Compare` |
+| Mutating a slice while comparing | Undefined behavior | Compute keys before sorting |
+| Sorting a map directly | Maps are not slices | Sort a slice of keys |
+| Forgetting that sorting is in place | Caller data changes | `slices.Clone` before sorting |
+
+## Best practices
+
+- Use `slices.Sort` for ordered types and `slices.SortFunc` with `cmp.Compare` and `cmp.Or` for structs.
+- Use `slices.SortStableFunc` when equal elements must keep their existing order.
+- Precompute expensive sort keys instead of recomputing them in the comparator.
+- Validate comparator consistency in tests with mixed and equal values.
+- Use `slices.BinarySearchFunc` on sorted data and document the ordering requirement.
+- Do not sort inside request handlers repeatedly for static data; sort once at initialization.
+- Prefer maps or indexed structures when lookups dominate and ordering is incidental.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Slices', href: '/docs/standard-library/slices', description: 'The generic slice utilities that replaced much of sort.' },
+    { title: 'Maps', href: '/docs/standard-library/maps', description: 'Collect and sort map keys.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'Comparisons and parsing before numeric sorting.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarking sort comparisons and allocations.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Table-driven tests for comparators.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `slices`](https://pkg.go.dev/slices)
+- [`slices.SortFunc`](https://pkg.go.dev/slices#SortFunc)
+- [Package `sort`](https://pkg.go.dev/sort)
+- [Package `cmp`](https://pkg.go.dev/cmp)
+- [`cmp.Or`](https://pkg.go.dev/cmp#Or)

@@ -1,0 +1,320 @@
+---
+title: "Gin"
+description: "Build HTTP APIs with Gin, from routing and middleware to JSON binding, validation, and graceful production configuration."
+---
+
+Gin is a high-performance HTTP web framework for Go built on top of `net/http`. It provides a radix-tree router, a request-scoped `*gin.Context`, middleware chaining, JSON binding with struct-tag validation, and a large ecosystem of community middleware. This page covers the APIs you need for a typical JSON API service and the trade-offs you accept by using a custom context type.
+
+<PackageCard
+  name="Gin"
+  description="Fast HTTP web framework with a radix-tree router, middleware, JSON binding and validation."
+  repo="https://github.com/gin-gonic/gin"
+  docs="https://gin-gonic.com/docs/"
+  install="go get github.com/gin-gonic/gin"
+  importPath="github.com/gin-gonic/gin"
+  tags={['HTTP', 'Router', 'API']}
+/>
+
+## Overview
+
+Gin wraps `net/http` with three ideas:
+
+1. A router that matches paths by segment and supports `:name` parameters and `*wildcard` catch-alls.
+2. A `*gin.Context` that carries the request, the response writer, path parameters, query values, and a per-request key/value store.
+3. A middleware chain where each handler calls `c.Next()` to run the remaining handlers and then may inspect the result on the way back out.
+
+Because the handler signature is `func(*gin.Context)` rather than `func(http.ResponseWriter, *http.Request)`, Gin can offer convenience methods such as `c.JSON`, `c.ShouldBindJSON`, and `c.AbortWithStatusJSON`. The cost is that Gin handlers are not directly usable as standard `http.Handler` values; you adapt them with `gin.WrapH` / `gin.WrapF` when you need to mount stdlib handlers.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/books-api
+go get github.com/gin-gonic/gin
+```
+
+Then import `github.com/gin-gonic/gin` in your code. Run `go mod tidy` after adding imports so that indirect dependencies are recorded.
+
+### Go version support
+
+Gin's minimum Go version changes over time as the project adopts new language and standard-library features. Check the `go.mod` file in the Gin repository and the release notes for the current minimum; do not assume a version based on this page. If you need a feature from a recent Go release, verify it against the `go` directive in Gin's `go.mod` before upgrading.
+
+### Modes
+
+Gin runs in debug mode by default, printing route registrations and warnings to stdout. In production, switch to release mode before creating the engine:
+
+```go title="main.go"
+gin.SetMode(gin.ReleaseMode)
+```
+
+Valid modes are `gin.DebugMode`, `gin.ReleaseMode`, and `gin.TestMode`. `gin.TestMode` suppresses debug output and is useful in tests.
+
+## Core features
+
+- **Radix-tree routing** with path parameters, wildcards, and per-method registration.
+- **Route groups** for shared prefixes and middleware.
+- **Middleware** as a slice of `gin.HandlerFunc`, with `c.Next()`, `c.Abort()`, and `c.AbortWithStatusJSON()`.
+- **Binding** of JSON, XML, form, query, and URI data into structs.
+- **Validation** through `binding:"..."` tags backed by `go-playground/validator`.
+- **Rendering** helpers: `c.JSON`, `c.XML`, `c.String`, `c.Data`, `c.File`, `c.Redirect`.
+- **Recovery** middleware that converts panics into 500 responses.
+- **Trusted proxy configuration** via `SetTrustedProxies` for correct `c.ClientIP()` behaviour.
+
+## Main APIs
+
+| API | Purpose |
+| --- | --- |
+| `gin.Default()` | Engine with `Logger()` and `Recovery()` already attached |
+| `gin.New()` | Engine with no middleware; add your own |
+| `r.GET/POST/PUT/PATCH/DELETE(path, handlers...)` | Register routes |
+| `r.Group(prefix, handlers...)` | Create a route group |
+| `g.Use(middleware...)` | Attach middleware to a group or the engine |
+| `r.Run(addr)` | Call `http.ListenAndServe` with the engine as handler |
+| `r.NoRoute(handlers...)` | Custom 404 handler |
+| `c.Param("id")` | Read a path parameter |
+| `c.Query("q")` / `c.DefaultQuery("q", "x")` | Read query parameters |
+| `c.ShouldBindJSON(&dst)` | Decode and validate a JSON body |
+| `c.ShouldBindUri(&dst)` | Bind path parameters into a struct |
+| `c.JSON(status, obj)` | Write a JSON response |
+| `c.AbortWithStatusJSON(status, obj)` | Stop the chain and write JSON |
+| `c.Next()` | Run the remaining handlers in the chain |
+| `c.Request.Context()` | Access the request context for cancellation and deadlines |
+
+`ShouldBindJSON` returns an error instead of writing a response, which lets you decide the error shape. `BindJSON` aborts with a 400 automatically but couples your handler to Gin's default error format.
+
+## Practical examples
+
+### Minimal JSON server
+
+```go title="main.go"
+package main
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+func main() {
+	gin.SetMode(gin.ReleaseMode)
+
+	r := gin.New()
+	r.Use(gin.Recovery())
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	if err := r.Run(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`r.Run("")` listens on `:8080` by default; passing an address explicitly is clearer. The engine implements `http.Handler`, so you can also build an `*http.Server` yourself to configure timeouts.
+
+### CRUD API with groups, middleware, binding, and a custom logger
+
+```go title="main.go"
+package main
+
+import (
+	"log"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+type Book struct {
+	ID     int    `json:"id"`
+	Title  string `json:"title" binding:"required"`
+	Author string `json:"author" binding:"required"`
+}
+
+type BookStore struct {
+	mu     sync.RWMutex
+	nextID int
+	books  map[int]Book
+}
+
+func NewBookStore() *BookStore {
+	return &BookStore{nextID: 1, books: make(map[int]Book)}
+}
+
+func (s *BookStore) Create(b Book) Book {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b.ID = s.nextID
+	s.nextID++
+	s.books[b.ID] = b
+	return b
+}
+
+func (s *BookStore) Get(id int) (Book, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	b, ok := s.books[id]
+	return b, ok
+}
+
+func (s *BookStore) List() []Book {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Book, 0, len(s.books))
+	for _, b := range s.books {
+		out = append(out, b)
+	}
+	return out
+}
+
+func RequestLogger() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		log.Printf(
+			"method=%s route=%s status=%d latency=%s",
+			c.Request.Method,
+			c.FullPath(),
+			c.Writer.Status(),
+			time.Since(start),
+		)
+	}
+}
+
+func main() {
+	gin.SetMode(gin.ReleaseMode)
+
+	store := NewBookStore()
+	r := gin.New()
+	r.Use(gin.Recovery(), RequestLogger())
+
+	api := r.Group("/api/v1")
+	{
+		api.GET("/books", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"items": store.List()})
+		})
+
+		api.POST("/books", func(c *gin.Context) {
+			var in Book
+			if err := c.ShouldBindJSON(&in); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			created := store.Create(in)
+			c.JSON(http.StatusCreated, created)
+		})
+
+		api.GET("/books/:id", func(c *gin.Context) {
+			id, err := strconv.Atoi(c.Param("id"))
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+				return
+			}
+			book, ok := store.Get(id)
+			if !ok {
+				c.JSON(http.StatusNotFound, gin.H{"error": "book not found"})
+				return
+			}
+			c.JSON(http.StatusOK, book)
+		})
+	}
+
+	if err := r.Run(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+The group keeps the version prefix in one place, and the middleware applies to every route registered on it. `c.FullPath()` returns the matched route pattern such as `/api/v1/books/:id`, which produces low-cardinality log fields suitable for metrics.
+
+### Middleware that aborts the chain
+
+```go title="auth.go"
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+func RequireToken(token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		header := c.GetHeader("Authorization")
+		if !strings.HasPrefix(header, "Bearer ") || strings.TrimPrefix(header, "Bearer ") != token {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		c.Next()
+	}
+}
+```
+
+Register it with `r.Group("/admin", RequireToken(secret))`. Calling `c.AbortWithStatusJSON` stops subsequent handlers; returning without `c.Next()` is not enough on its own in every composition, so use `Abort`.
+
+### Timeouts and graceful shutdown
+
+`r.Run` calls `http.ListenAndServe` with no timeouts. For production, assign the engine to an `*http.Server` (`Handler: r`) with `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`, then coordinate shutdown with `signal.NotifyContext` and `srv.Shutdown(ctx)` so in-flight requests finish before the process exits.
+
+## Production use cases
+
+- JSON REST APIs and internal services where development speed matters.
+- Services that need middleware for authentication, request IDs, CORS, and rate limiting from the Gin ecosystem.
+- Small teams migrating from Express-style frameworks who want familiar route groups and binding.
+- Public APIs that rely on struct-tag validation for request payloads.
+
+## Best practices
+
+- Call `gin.SetMode(gin.ReleaseMode)` in production and configure `SetTrustedProxies` when running behind a load balancer.
+- Build the server with `http.Server` timeouts instead of `r.Run` for anything internet-facing.
+- Use `ShouldBindJSON` and return your own error envelope; keep error responses consistent across handlers.
+- Validate path parameters (`strconv.Atoi`, UUID parsing) before hitting the database.
+- Keep middleware order intentional: recovery first, then logging, then auth, then handlers.
+- Prefer `c.Request.Context()` for downstream calls so client disconnects cancel work.
+- Avoid storing large objects in the context; pass dependencies through closures or a struct.
+- Write table-driven tests with `httptest` and `gin.SetMode(gin.TestMode)`.
+
+## Limitations
+
+- Handlers are Gin-specific; `*gin.Context` does not implement `context.Context`, so you must call `c.Request.Context()`.
+- The framework owns response writing through `c.Writer`; mixing it with direct `http.ResponseWriter` writes can produce inconsistent status codes.
+- `gin.Default()` hides the middleware stack, which makes debugging order-dependent bugs harder.
+- Validation error messages come from `go-playground/validator` and are not user-friendly by default.
+- Binding tags live on transport structs; for complex domains you usually need separate request DTOs.
+- The ecosystem is large but uneven in maintenance quality; audit middleware dependencies.
+
+## Comparison with Echo, chi, and net/http
+
+| Aspect | Gin | Echo | chi | net/http |
+| --- | --- | --- | --- | --- |
+| Handler signature | `func(*gin.Context)` | `func(echo.Context) error` | `http.HandlerFunc` | `http.HandlerFunc` |
+| Path parameters | `:id` | `:id` | `{id}` | `{id}` with `r.PathValue` (Go 1.22+) |
+| Middleware type | `gin.HandlerFunc` | `echo.MiddlewareFunc` | `func(http.Handler) http.Handler` | same as chi |
+| Binding and validation | Built in | Built in, pluggable validator | None | None |
+| Stdlib compatibility | Adapters required | Adapters required | Native | Native |
+| Dependencies | Several | Several | Zero | None |
+
+Choose chi or `net/http` when you want minimal abstractions and maximum compatibility. Choose Gin or Echo when binding, validation, and rendering helpers save meaningful work.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Echo', href: '/docs/essential-packages/echo', description: 'Alternative framework with an error-returning handler signature.' },
+    { title: 'chi', href: '/docs/essential-packages/chi', description: 'Idiomatic router built directly on net/http.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The standard library server and client APIs.' },
+    { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'JSON encoding rules that binding relies on.' },
+    { title: 'Validator', href: '/docs/essential-packages/validator', description: 'The validation engine behind binding tags.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/gin-gonic/gin
+- Documentation: https://gin-gonic.com/docs/
+- Package reference: https://pkg.go.dev/github.com/gin-gonic/gin
+- Gin examples: https://github.com/gin-gonic/examples

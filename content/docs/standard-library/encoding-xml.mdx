@@ -1,0 +1,375 @@
+---
+title: "Encoding/XML"
+description: "Marshal and unmarshal XML with attributes, nested elements, namespaces, and raw inner markup, and know how it differs from JSON."
+---
+
+`encoding/xml` maps Go structs to XML documents. XML still appears in SOAP and enterprise integrations, RSS and Atom
+feeds, sitemaps, Maven-style configuration, and many government APIs. The package is smaller than `encoding/json` and has
+different rules: attributes and elements are distinguished by tags, maps are not supported, and a root element name comes
+from `XMLName` or the struct type.
+
+## Overview
+
+| API | Use |
+| --- | --- |
+| `xml.Marshal` / `xml.Unmarshal` | In-memory conversion |
+| `xml.MarshalIndent` | Indented output |
+| `xml.NewEncoder` / `xml.NewDecoder` | Streaming with `io.Writer` / `io.Reader` |
+| `xml.Header` | Standard XML declaration |
+| `xml.Name` | Namespace and local element name |
+| `xml.CharData`, `xml.StartElement` | Token-level processing |
+
+Only exported fields are considered. Field order determines element order when marshaling, and unmarshaling matches
+elements by name rather than position.
+
+## Struct tags
+
+XML tags have their own grammar:
+
+| Tag | Meaning |
+| --- | --- |
+| `xml:"name"` | Element named `name` |
+| `xml:"id,attr"` | Attribute named `id` |
+| `xml:"contact>email"` | Nested element path |
+| `xml:",chardata"` | Direct text content |
+| `xml:",innerxml"` | Raw inner XML, emitted verbatim |
+| `xml:",any"` | Catch-all for unmatched elements |
+| `xml:"name,omitempty"` | Omit empty values |
+| `xml:"-"` | Ignore the field |
+
+The `XMLName` field of type `xml.Name` sets the element name and optional namespace. Without it, the struct type name is
+used, which is rarely what an external schema expects.
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+)
+
+type Person struct {
+	XMLName xml.Name `xml:"person"`
+	ID      int      `xml:"id,attr"`
+	Name    string   `xml:"name"`
+	Email   string   `xml:"contact>email"`
+	Active  bool     `xml:"active,attr"`
+}
+
+func main() {
+	p := Person{ID: 7, Name: "Ada", Email: "ada@example.com", Active: true}
+
+	data, err := xml.MarshalIndent(p, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(xml.Header + string(data))
+
+	var decoded Person
+	if err := xml.Unmarshal(data, &decoded); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%+v\n", decoded)
+}
+```
+
+Attributes must be scalar types: strings, numbers, booleans, or types implementing `encoding.TextMarshaler`. A nested
+path such as `contact>email` is shorthand for a wrapper element containing the named child. For repeated nesting, define
+an explicit struct.
+
+## Nested elements and slices
+
+Slices produce repeated elements with the same name. Nested structs produce child elements. Pointers are useful for
+optional sections because a nil pointer is omitted.
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+)
+
+type Catalog struct {
+	XMLName xml.Name `xml:"catalog"`
+	Books   []Book   `xml:"book"`
+}
+
+type Book struct {
+	ID     string  `xml:"id,attr"`
+	Title  string  `xml:"title"`
+	Author string  `xml:"author"`
+	Price  float64 `xml:"price"`
+}
+
+func main() {
+	c := Catalog{
+		Books: []Book{
+			{ID: "b1", Title: "The Go Programming Language", Author: "Donovan and Kernighan", Price: 39.99},
+			{ID: "b2", Title: "Concurrency in Go", Author: "Katherine Cox-Buday", Price: 29.99},
+		},
+	}
+
+	data, err := xml.MarshalIndent(c, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(string(data))
+
+	var decoded Catalog
+	if err := xml.Unmarshal(data, &decoded); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	for _, b := range decoded.Books {
+		fmt.Printf("%s: %s (%.2f)\n", b.ID, b.Title, b.Price)
+	}
+}
+```
+
+`omitempty` applies to elements and attributes but follows XML rules: empty strings, zero numbers, false booleans, nil
+pointers, and empty slices are omitted. Unlike JSON, XML has no `null`; absence is the only representation of an optional
+value.
+
+## Text, raw markup, and namespaces
+
+`chardata` captures text directly inside the current element. `innerxml` captures the raw bytes of all children, which is
+useful when you need to forward a fragment without modeling it.
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+)
+
+type Description struct {
+	XMLName xml.Name `xml:"description"`
+	Text    string   `xml:",chardata"`
+}
+
+type Envelope struct {
+	XMLName xml.Name `xml:"envelope"`
+	Body    string   `xml:",innerxml"`
+}
+
+func main() {
+	desc := Description{Text: "A short note"}
+	data, err := xml.Marshal(desc)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(string(data))
+
+	const raw = `<envelope><body><item id="1">first</item></body></envelope>`
+	var env Envelope
+	if err := xml.Unmarshal([]byte(raw), &env); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println("inner:", env.Body)
+}
+```
+
+Namespaces are declared in the tag as a URL followed by the local name:
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+)
+
+type Feed struct {
+	XMLName xml.Name `xml:"http://www.w3.org/2005/Atom feed"`
+	Title   string   `xml:"title"`
+	Entries []Entry  `xml:"entry"`
+}
+
+type Entry struct {
+	Title string `xml:"title"`
+	Link  string `xml:"link"`
+}
+
+func main() {
+	feed := Feed{
+		Title:   "Go releases",
+		Entries: []Entry{{Title: "Go 1.22", Link: "https://go.dev/dl/"}},
+	}
+
+	data, err := xml.MarshalIndent(feed, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(string(data))
+}
+```
+
+The encoder emits a default namespace (`xmlns="..."`) rather than inventing prefixes. When unmarshaling, matching is
+namespace-aware; a document using a prefix bound to the same URL still matches.
+
+## Streaming
+
+For large documents, use `Decoder.Token` to walk the token stream, or `Decoder.DecodeElement` to decode one element at a
+time. This avoids holding the entire document in memory.
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	const doc = `<items><item>one</item><item>two</item></items>`
+	dec := xml.NewDecoder(strings.NewReader(doc))
+
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "token:", err)
+			os.Exit(1)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			fmt.Println("start:", t.Name.Local)
+		case xml.CharData:
+			if text := strings.TrimSpace(string(t)); text != "" {
+				fmt.Println("text:", text)
+			}
+		case xml.EndElement:
+			fmt.Println("end:", t.Name.Local)
+		}
+	}
+}
+```
+
+Writing a document with an encoder:
+
+```go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+)
+
+type Config struct {
+	XMLName xml.Name `xml:"config"`
+	Debug   bool     `xml:"debug,attr"`
+	Host    string   `xml:"server>host"`
+	Port    int      `xml:"server>port"`
+}
+
+func main() {
+	f, err := os.Create("config.xml")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "create:", err)
+		os.Exit(1)
+	}
+	defer f.Close()
+
+	if _, err := f.WriteString(xml.Header); err != nil {
+		fmt.Fprintln(os.Stderr, "header:", err)
+		os.Exit(1)
+	}
+
+	enc := xml.NewEncoder(f)
+	enc.Indent("", "  ")
+	if err := enc.Encode(Config{Debug: true, Host: "localhost", Port: 8080}); err != nil {
+		fmt.Fprintln(os.Stderr, "encode:", err)
+		os.Exit(1)
+	}
+	if err := enc.Flush(); err != nil {
+		fmt.Fprintln(os.Stderr, "flush:", err)
+		os.Exit(1)
+	}
+	fmt.Println("wrote config.xml")
+}
+```
+
+`xml.Header` is `<?xml version="1.0" encoding="UTF-8"?>` followed by a newline. `Encoder.Flush` must be called before
+the underlying writer is closed.
+
+## Differences from JSON
+
+| Aspect | JSON | XML |
+| --- | --- | --- |
+| Attributes | None | `,attr` tag |
+| Maps | Supported with string keys | Not supported |
+| Root name | Implicit object | `XMLName` or struct type |
+| Text content | Strings and numbers | `,chardata` |
+| Raw fragments | `json.RawMessage` | `,innerxml` |
+| Null | `null` | No null; omit the element |
+| Unknown fields | Ignored by default | Ignored by default |
+| Strict mode | `DisallowUnknownFields` | No equivalent |
+| Namespaces | Not applicable | URL-based tag names |
+
+Go's decoder does not process DTDs or expand external entities, which avoids the classic XXE class of vulnerabilities.
+It also does not validate against a schema; use a dedicated validator if you need XSD compliance.
+
+<Callout type="info" title="XML is a schema language, not a data model">
+XML mixes structure and presentation. Model only the elements you need, keep `,innerxml` for pass-through fragments,
+and prefer token streaming for documents that can be large.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Missing `XMLName` | Root element takes the struct type name | Add `XMLName xml.Name` with the schema name |
+| Using JSON tags | XML ignores `json:"..."` | Use `xml:"..."` tags |
+| Expecting maps to marshal | `xml.Marshal` returns an error | Use a slice of structs |
+| Combining `,chardata` with child fields | Text placement is ambiguous | Separate text and structured content |
+| Forgetting `Flush` | Trailing bytes never reach the writer | Call `enc.Flush()` and check it |
+| Assuming prefixes are preserved | Go emits default namespaces | Match on namespace URL |
+| Treating XML as validated | No schema checks are performed | Validate separately |
+
+## Best practices
+
+- Define structs from the schema, including namespaces and attribute names, before writing code.
+- Use `xml.Decoder` for feeds and large documents; decode one record at a time.
+- Keep `,innerxml` only for fragments you intentionally forward.
+- Check both `Encode` and `Flush` errors when writing files.
+- Set `Content-Type: application/xml` (or the vendor type) in HTTP responses.
+- Do not hand-build XML with string concatenation; escaping bugs are easy to introduce.
+- Use `xml.Header` for documents that require a declaration.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'The more common wire format and its tag rules.' },
+    { title: 'IO', href: '/docs/standard-library/io', description: 'Streaming documents with readers and writers.' },
+    { title: 'OS', href: '/docs/standard-library/os', description: 'Reading and writing XML configuration files.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Serving and consuming XML over HTTP.' },
+    { title: 'Embed', href: '/docs/standard-library/embed', description: 'Shipping XML templates and fixtures in the binary.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `encoding/xml`](https://pkg.go.dev/encoding/xml)
+- [`xml.Marshal`](https://pkg.go.dev/encoding/xml#Marshal)
+- [`xml.Decoder`](https://pkg.go.dev/encoding/xml#Decoder)
+- [`xml.Header`](https://pkg.go.dev/encoding/xml#pkg-constants)
+- [Go by Example: XML](https://gobyexample.com/xml)

@@ -1,0 +1,310 @@
+---
+title: "Structured Logging with zap"
+description: "Use Uber's zap for fast structured logging in Go: cores, encoders, typed fields, sugared logging, sampling and HTTP middleware."
+---
+
+`go.uber.org/zap` is a structured, leveled logging library designed for low allocation overhead on hot paths. Its central idea is a `zapcore.Core`: an encoder, an output sink and a level filter. Everything else — the production presets, the sugared API, sampling — is built on top of that.
+
+<PackageCard
+  name="zap"
+  description="Fast, structured, leveled logging for Go with a strongly typed field API and pluggable cores."
+  repo="https://github.com/uber-go/zap"
+  docs="https://pkg.go.dev/go.uber.org/zap"
+  install="go get go.uber.org/zap"
+  importPath="go.uber.org/zap"
+  tags={['Logging', 'Observability', 'Structured']}
+/>
+
+## Installation
+
+```bash
+go get go.uber.org/zap
+```
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. zap has supported generics-era toolchains for years, but the authoritative minimum is the one declared in the module file.
+
+## Overview
+
+A zap logger is three pieces wired together:
+
+1. **Encoder** — turns a log entry into bytes. `zapcore.NewJSONEncoder` for machines, `zapcore.NewConsoleEncoder` for humans.
+2. **WriteSyncer** — where the bytes go. Files, `os.Stdout`, or a network writer wrapped with `zapcore.AddSync`.
+3. **LevelEnabler** — which levels pass. Usually a `zap.AtomicLevel`, which can be changed at runtime.
+
+`zapcore.NewCore(encoder, sink, level)` combines them, and `zap.New(core, options...)` returns a `*zap.Logger`.
+
+The presets are shortcuts:
+
+| Constructor | Behaviour |
+| --- | --- |
+| `zap.NewProduction()` | JSON to stderr, info level, sampling on, caller and stacktrace at error. |
+| `zap.NewDevelopment()` | Console encoder to stderr, debug level, caller, stacktrace at warn. |
+| `zap.NewExample()` | Minimal JSON intended for tests and examples. |
+| `zap.New(core, opts...)` | Full control; combine with `zap.AddCaller()`, `zap.AddStacktrace(level)`, `zap.Fields(...)`. |
+| `zap.Must(logger, err)` | Panics on constructor error, useful in `main`. |
+
+## Levels
+
+zap defines `DebugLevel`, `InfoLevel`, `WarnLevel`, `ErrorLevel`, `DPanicLevel` (panics in development, logs in production), `PanicLevel` and `FatalLevel`. `FatalLevel` calls `os.Exit(1)`, so it belongs in `main`, never in a library.
+
+Levels can be compared and parsed: `zapcore.Level` implements `UnmarshalText`, and `zapcore.ParseLevel("warn")` returns a level and an error.
+
+```go
+atom := zap.NewAtomicLevelAt(zapcore.InfoLevel)
+core := zapcore.NewCore(encoder, sink, atom)
+atom.SetLevel(zapcore.DebugLevel) // safe to call while logging
+```
+
+Exposing `atom` through an HTTP handler is a common way to raise verbosity in production without a restart.
+
+## Typed fields
+
+Fields are constructed with `zap.String`, `zap.Int`, `zap.Int64`, `zap.Float64`, `zap.Bool`, `zap.Duration`, `zap.Time`, `zap.Error`, `zap.Strings`, `zap.Stringer`, `zap.Any` and friends. `zap.Any` falls back to reflection and is slower; prefer a typed constructor when one exists.
+
+```go
+logger.Info("request completed",
+	zap.String("method", "GET"),
+	zap.Int("status", 200),
+	zap.Duration("latency", 12*time.Millisecond),
+	zap.Error(nil),
+	zap.Any("payload", map[string]int{"items": 3}),
+)
+```
+
+Contextual fields are attached once with `With` and inherited by child loggers:
+
+```go
+requestLogger := logger.Named("http").With(
+	zap.String("request_id", "req-123"),
+	zap.String("tenant", "acme"),
+)
+requestLogger.Info("handling request")
+```
+
+`Named` adds a dotted logger name that appears in the `logger` key, which is useful for filtering in log aggregators.
+
+## Practical examples
+
+### Production logger
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"time"
+
+	"go.uber.org/zap"
+)
+
+func main() {
+	logger, err := zap.NewProduction()
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = logger.Sync() }()
+
+	logger.Info("server starting",
+		zap.String("addr", ":8080"),
+		zap.Duration("startup_timeout", 5*time.Second),
+	)
+
+	pingErr := errors.New("connection refused")
+	logger.Error("database ping failed",
+		zap.Error(pingErr),
+		zap.Int("attempt", 3),
+		zap.Bool("retryable", true),
+	)
+}
+```
+
+`logger.Sync()` flushes buffered output. On stdout and stderr it commonly returns `EINVAL` or `ENOTTY`; ignoring that error with `_ =` is the normal pattern, not a bug.
+
+### Custom core and encoder
+
+```go title="logger.go"
+package main
+
+import (
+	"os"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+)
+
+func newLogger(level zapcore.Level) *zap.Logger {
+	encCfg := zapcore.EncoderConfig{
+		TimeKey:        "ts",
+		LevelKey:       "level",
+		NameKey:        "logger",
+		CallerKey:      "caller",
+		MessageKey:     "msg",
+		StacktraceKey:  "stack",
+		LineEnding:     zapcore.DefaultLineEnding,
+		EncodeLevel:    zapcore.LowercaseLevelEncoder,
+		EncodeTime:     zapcore.ISO8601TimeEncoder,
+		EncodeDuration: zapcore.MillisDurationEncoder,
+		EncodeCaller:   zapcore.ShortCallerEncoder,
+	}
+
+	core := zapcore.NewCore(
+		zapcore.NewJSONEncoder(encCfg),
+		zapcore.AddSync(os.Stdout),
+		zap.NewAtomicLevelAt(level),
+	)
+
+	return zap.New(core,
+		zap.AddCaller(),
+		zap.AddStacktrace(zapcore.ErrorLevel),
+	)
+}
+
+func main() {
+	logger := newLogger(zapcore.DebugLevel)
+	defer func() { _ = logger.Sync() }()
+
+	logger.Debug("debug logging enabled")
+	logger.Info("custom logger ready", zap.String("encoder", "json"))
+}
+```
+
+To write to several sinks, fan out with `zapcore.NewTee(core1, core2)`. A common setup is JSON to stdout for the aggregator and a console encoder to stderr for local development.
+
+### HTTP middleware
+
+```go title="middleware.go"
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"go.uber.org/zap"
+)
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func LoggingMiddleware(logger *zap.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
+		next.ServeHTTP(rec, r)
+
+		logger.Info("http request",
+			zap.String("method", r.Method),
+			zap.String("path", r.URL.Path),
+			zap.Int("status", rec.status),
+			zap.Duration("duration", time.Since(start)),
+			zap.String("remote_addr", r.RemoteAddr),
+		)
+	})
+}
+```
+
+Derive a per-request logger with `logger.With(zap.String("request_id", id))` and pass it through the request context so handlers do not need a global.
+
+### Sugared logging
+
+```go title="sugar.go"
+package main
+
+import "go.uber.org/zap"
+
+func main() {
+	logger := zap.Must(zap.NewProduction())
+	defer func() { _ = logger.Sync() }()
+
+	sugar := logger.Sugar()
+	sugar.Infow("user logged in", "user_id", 42, "plan", "pro")
+	sugar.Infof("processed %d records", 128)
+
+	// Desugar when you want the typed, allocation-friendly API again.
+	logger = sugar.Desugar()
+	logger.Warn("falling back to structured fields", zap.Int("records", 128))
+}
+```
+
+`SugaredLogger` offers `Debugw/Infow/Warnw/Errorw` with loosely typed key-value pairs and `Debugf/Infof/...` formatting. It is ergonomic for application code but allocates more and cannot verify key/value pairing at compile time. Library code should expose `*zap.Logger` and let callers decide.
+
+## Global logger
+
+`zap.L()` returns a no-op logger until you call `zap.ReplaceGlobals(logger)`. `zap.RedirectStdLog(logger)` routes the standard library `log` package output through zap, which is handy when a dependency still uses `log.Printf`.
+
+Globals are convenient in `main` but make tests order-dependent. Prefer injecting `*zap.Logger` into constructors.
+
+## Sampling and stacktraces
+
+Production config enables sampling by default: it drops repeated identical messages beyond a threshold per second. Build it explicitly with `zapcore.NewSamplerWithOptions(core, time.Second, 100, 100)`, which logs the first 100 entries per second and then 1 in 100.
+
+Stacktraces are controlled per core with `zap.AddStacktrace(zapcore.ErrorLevel)`. Attaching stacktraces to every info line inflates log volume and cost.
+
+## Production use cases
+
+- HTTP and gRPC middleware logging method, route, status, duration and trace identifiers.
+- Domain events such as `order.paid` with typed business fields for downstream analytics.
+- Startup and shutdown logs that record configuration provenance and dependency health.
+- Security-relevant audit trails, usually to a separate core with a stricter level and retention.
+
+## Best practices
+
+- **Log at boundaries.** Handlers, consumers and jobs log; pure functions return errors instead of logging them.
+- **Log an error once.** Either wrap and return, or log and handle — not both, or you get duplicate entries at every layer.
+- **Use typed fields, not formatted strings.** `zap.String("user_id", id)` is queryable; `zap.String("msg", fmt.Sprintf(...))` is not.
+- **Keep a stable field vocabulary.** Consistent keys like `request_id`, `user_id`, `trace_id` make dashboards possible.
+- **Never log secrets or full request bodies.** Redact tokens, cookies, passwords and personal data.
+- **Add `zap.AddCaller()` in services**, skip it in extremely hot loops where the cost matters.
+- **Sync before exit.** Call `logger.Sync()` in `main`'s defer or in your shutdown path.
+- **Prefer one logger per process**, derived with `Named`/`With`, instead of many independent cores.
+
+## Limitations
+
+- The typed API is verbose for ad-hoc debugging; `SugaredLogger` trades safety for brevity.
+- `zap.Any` uses reflection and is measurably slower than typed fields.
+- No built-in log rotation. Use a rotating writer such as `lumberjack` or let the platform handle rotation.
+- No built-in context-aware API; you must carry fields in `context.Context` yourself.
+- `FatalLevel` exits immediately, skipping defers. Use it only at the top level.
+- Error messages are not wrapped for you; zap logs what you pass.
+
+## Comparison with zerolog and log/slog
+
+| Aspect | zap | zerolog | log/slog |
+| --- | --- | --- | --- |
+| API style | Typed fields, `zapcore` primitives | Chained builder on `Event` | `slog.Attr`, `Logger`, handlers |
+| Allocation profile | Very low with typed fields | Very low; zero-allocation JSON path | Low, handler dependent |
+| Ecosystem | Mature, many integrations | Mature, small API | Standard library since Go 1.21 |
+| Custom output | Cores and encoders | `io.Writer`, `LevelWriter`, hooks | Handlers |
+| Learning curve | Steeper (cores, encoders) | Gentle | Gentle |
+| Best fit | Large services needing control | Services wanting terse chains | New code that values stdlib |
+
+If you are starting fresh and do not need zap-specific features, `log/slog` avoids a dependency. If you already run zap, its performance and ecosystem are still strong reasons to stay.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'log and slog', href: '/docs/standard-library/log-slog', description: 'The standard library logging packages.' },
+    { title: 'zerolog', href: '/docs/essential-packages/zerolog', description: 'A chained, zero-allocation alternative to zap.' },
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Correlating logs with traces and metrics.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Where to wrap errors and where to log them.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Measuring allocation costs on hot paths.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/uber-go/zap](https://github.com/uber-go/zap)
+- Package documentation: [pkg.go.dev/go.uber.org/zap](https://pkg.go.dev/go.uber.org/zap)
+- Core package: [pkg.go.dev/go.uber.org/zap/zapcore](https://pkg.go.dev/go.uber.org/zap/zapcore)
+- zap documentation site: [pkg.go.dev/go.uber.org/zap#readme](https://pkg.go.dev/go.uber.org/zap#readme)
+- Standard library `log/slog`: [pkg.go.dev/log/slog](https://pkg.go.dev/log/slog)

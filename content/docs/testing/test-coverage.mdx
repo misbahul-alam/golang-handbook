@@ -1,0 +1,260 @@
+---
+title: "Test Coverage"
+description: "Measure which statements your Go tests execute, generate HTML reports, merge coverage across packages, and use coverage honestly."
+---
+
+Coverage reports which statements your tests executed. It is a useful map of untested code and a poor measure of test quality: a line can be executed by a test that asserts nothing. Go's tooling makes coverage easy to collect, so the important skill is interpreting it correctly.
+
+## Overview
+
+| Task | Command |
+|---|---|
+| Coverage summary | `go test -cover ./...` |
+| Write a profile | `go test -coverprofile=coverage.out ./...` |
+| Per-function report | `go tool cover -func=coverage.out` |
+| HTML report | `go tool cover -html=coverage.out` |
+| Cross-package coverage | `go test -coverpkg=./... -coverprofile=coverage.out ./...` |
+| Race-safe counting | `go test -race -covermode=atomic ./...` |
+
+Coverage is measured per statement, not per condition. A compound condition such as `if a && b` is a single instrumented block, so a test that exercises only one combination still marks it covered.
+
+## A complete example
+
+```go title="discount.go"
+package pricing
+
+import "errors"
+
+var ErrInvalidPercent = errors.New("invalid discount percent")
+
+// ApplyDiscount returns price reduced by percent, which must be in 0-100.
+func ApplyDiscount(price float64, percent int) (float64, error) {
+	if percent < 0 || percent > 100 {
+		return 0, ErrInvalidPercent
+	}
+	if price < 0 {
+		return 0, errors.New("negative price")
+	}
+	return price * (1 - float64(percent)/100), nil
+}
+```
+
+```go title="discount_test.go"
+package pricing
+
+import (
+	"errors"
+	"math"
+	"testing"
+)
+
+func TestApplyDiscount(t *testing.T) {
+	got, err := ApplyDiscount(200, 25)
+	if err != nil {
+		t.Fatalf("ApplyDiscount: %v", err)
+	}
+	if math.Abs(got-150) > 1e-9 {
+		t.Errorf("got %v, want 150", got)
+	}
+
+	if _, err := ApplyDiscount(100, 101); !errors.Is(err, ErrInvalidPercent) {
+		t.Errorf("error = %v, want ErrInvalidPercent", err)
+	}
+}
+```
+
+```bash
+go test -cover ./...
+```
+
+```text
+ok  	example.com/pricing	0.004s	coverage: 83.3% of statements
+```
+
+The negative-price branch is not exercised, so coverage is below 100%. Adding a case raises it, but only if the case also asserts the result.
+
+## Generating reports
+
+```bash
+# Write a profile for the current package.
+go test -coverprofile=coverage.out
+
+# Summarize per function.
+go tool cover -func=coverage.out
+
+# Open an annotated HTML report in the browser.
+go tool cover -html=coverage.out
+```
+
+The `-func` output ends with a total, which is convenient for CI:
+
+```text
+example.com/pricing/discount.go:8:	ApplyDiscount	83.3%
+total:							(statements)	83.3%
+```
+
+The profile itself is plain text:
+
+```text title="coverage.out"
+mode: set
+example.com/pricing/discount.go:8.52,10.13 1 1
+example.com/pricing/discount.go:11.20,13.12 1 0
+example.com/pricing/discount.go:14.2,14.44 1 1
+```
+
+Each line is `file:startLine.startCol,endLine.endCol numStatements count`. A count of zero means the statement never ran.
+
+## Coverage modes
+
+| Mode | Behavior | Use |
+|---|---|---|
+| `set` | Records whether a statement ran | Default, fastest |
+| `count` | Counts executions per statement | Hot-path analysis |
+| `atomic` | Counts with atomic operations | Required for concurrent tests |
+
+```bash
+# Count executions rather than just presence.
+go test -covermode=count -coverprofile=count.out
+
+# Safe with parallel tests and the race detector.
+go test -race -covermode=atomic -coverprofile=atomic.out
+```
+
+When `-race` is set, the tool forces `atomic` mode automatically. Using `set` with parallel tests can produce incorrect counts because writes are not synchronized.
+
+## Coverage across packages
+
+By default, each package's tests measure only that package. Code exercised indirectly (for example, a handler calling a service) is not counted. `-coverpkg` widens the instrumentation:
+
+```bash
+# Instrument every package in the module, then run all tests.
+go test -coverpkg=./... -coverprofile=coverage.out ./...
+```
+
+This produces a single merged profile. Two caveats:
+
+- Every package listed in `-coverpkg` is compiled with instrumentation for every test binary, so the run is slower.
+- The resulting total reflects the union of all tests; a package with no tests can still show partial coverage from another package's tests.
+
+For larger repositories, keep one profile per test tier and combine them with a dedicated tool. The `go` command does not merge `go test` profiles; `go tool covdata` merges the binary coverage directories produced by `go build -cover`, described below.
+
+```bash
+# One profile for the unit tier.
+go test -coverprofile=unit.out ./internal/...
+
+# One profile for the integration tier.
+go test -tags=integration -coverprofile=integration.out ./internal/store
+```
+
+## End-to-end coverage with go build -cover
+
+Since Go 1.20 you can instrument a real binary and collect coverage from a running process:
+
+```bash
+go build -cover -o bin/server ./cmd/server
+mkdir -p coverage-data
+GOCOVERDIR=coverage-data ./bin/server
+go tool covdata percent -i=coverage-data
+go tool covdata textfmt -i=coverage-data -o e2e.out
+go tool cover -html=e2e.out
+```
+
+This measures coverage of an actual run, including code paths reached only through configuration, background jobs, or manual testing. It is slower and requires writing profile data at exit, but it exposes dead code that unit tests never touch.
+
+## Coverage in CI
+
+```yaml title=".github/workflows/coverage.yml"
+name: coverage
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+      - name: Enforce minimum coverage
+        run: |
+          total=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+          echo "total coverage: ${total}%"
+          awk -v total="$total" 'BEGIN { exit (total < 70) }'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.out
+```
+
+A threshold is a ratchet, not a goal. Set it slightly below the current level so it prevents regressions, and raise it deliberately. Do not fail builds on a one-line drop caused by deleting a test fixture.
+
+## Interpreting coverage
+
+Coverage answers "was this statement executed?", not "is this behavior verified?". Common gaps:
+
+- **Assertion-free tests.** Calling a function marks lines covered even if the test checks nothing.
+- **Partial conditions.** `if a && b` is one block; covering it with `a == false` says nothing about the `b` path.
+- **Table cases that all hit the same path.** Ten cases with valid input do not cover validation.
+- **Generated code.** Protobuf and mock files inflate the denominator and are rarely worth testing directly.
+- **Concurrency.** A covered line may never run under contention; coverage says nothing about races.
+
+Use coverage to find **uncovered code**, then read that code and decide whether a test is warranted. A package at 60% with meaningful assertions is often healthier than one at 95% that only checks that calls do not panic.
+
+## Excluding code from coverage
+
+The Go toolchain has no `//coverage:ignore` directive. Options, in order of preference:
+
+1. **Move generated code into its own package.** Exclude it from the `-coverpkg` list instead of excluding files.
+2. **Use build tags for platform-specific files.** Files excluded by build constraints are not instrumented in that build.
+3. **Filter the profile.** Post-process `coverage.out` to drop paths matching `*.pb.go`, `mock_*.go`, or `zz_generated*`.
+4. **Accept it.** Generated code usually has high coverage from its own tests; do not spend effort on it.
+
+```bash
+# Keep only non-generated files in the profile.
+grep -v -E '(\.pb\.go|mock_.*\.go|zz_generated)' coverage.out > filtered.out
+go tool cover -func=filtered.out | tail -1
+```
+
+Filtering changes the denominator, so report it consistently and document the rule.
+
+## Common mistakes
+
+| Mistake | Effect | Fix |
+|---|---|---|
+| Treating 100% as "fully tested" | False confidence | Review assertions, not just the number |
+| Measuring only the package under test | Indirect code looks untested | Use `-coverpkg=./...` where appropriate |
+| Using `set` mode with parallel tests | Lost counts | Use `atomic` |
+| Chasing coverage on generated code | Wasted effort | Exclude generated paths |
+| Adding tests without assertions | Coverage rises, quality does not | Assert on results and errors |
+| A hard 100% gate | Tests written for the metric | Ratchet from the current baseline |
+
+## Best practices
+
+1. **Track coverage over time, not as an absolute target.** A falling trend signals untested new code.
+2. **Read the HTML report during review.** Red blocks are a prompt to ask "should this be tested?", not an automatic failure.
+3. **Cover error paths explicitly.** They are where production incidents live.
+4. **Keep the profile out of version control.** Add `coverage.out` and `*.coverprofile` to `.gitignore`.
+5. **Run coverage with `-race` in CI.** One job gives you correctness and coverage data.
+6. **Prefer integration coverage for wiring.** Unit coverage of a handler with a fake store says nothing about the SQL behind it.
+7. **Document exclusions.** If you filter generated files, record the pattern in the repository so reports stay comparable.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Write tests that actually assert.' },
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Cover branches with structured cases.' },
+    { title: 'Integration Testing', href: '/docs/testing/integration-testing', description: 'Cover the wiring between components.' },
+    { title: 'Code Review', href: '/docs/best-practices/code-review', description: 'Review tests along with production code.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`: coverage](https://pkg.go.dev/testing#hdr-Coverage)
+- [`go tool cover`](https://pkg.go.dev/cmd/cover)
+- [`go tool covdata`](https://pkg.go.dev/cmd/covdata)
+- [Go blog: Code coverage for Go integration tests](https://go.dev/blog/integration-test-coverage)
+- [`go test` flags](https://pkg.go.dev/cmd/go#hdr-Testing_flags)

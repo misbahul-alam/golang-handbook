@@ -1,0 +1,306 @@
+---
+title: "Testing"
+description: "Write unit tests, subtests, benchmarks, examples, fuzz targets, and TestMain setup with the standard testing package."
+---
+
+The `testing` package drives `go test`. Tests are ordinary Go functions in files ending in `_test.go`, compiled into the
+package under test but excluded from normal builds. The package provides the `T`, `B`, and `F` types for tests, benchmarks,
+and fuzz targets, plus `testing.M` for suite-level setup and teardown.
+
+## Overview
+
+| Type | Used by | Entry point |
+| --- | --- | --- |
+| `*testing.T` | Tests and fuzz targets | `func TestXxx(t *testing.T)` |
+| `*testing.B` | Benchmarks | `func BenchmarkXxx(b *testing.B)` |
+| `*testing.F` | Fuzz targets | `func FuzzXxx(f *testing.F)` |
+| `*testing.M` | Test binary | `func TestMain(m *testing.M)` |
+
+Rules for test files:
+
+- File names end in `_test.go`.
+- Test functions are named `TestXxx`, benchmarks `BenchmarkXxx`, fuzz targets `FuzzXxx`, and examples `ExampleXxx`.
+- `Xxx` must not start with a lowercase letter.
+- Tests in `package foo` can access unexported identifiers; tests in `package foo_test` test only the public API.
+- `go test ./...` runs the tests for every package in the module.
+
+Useful flags:
+
+```bash
+go test ./...
+go test -run TestParse -v ./internal/parser
+go test -race -count=1 ./...
+go test -coverprofile=coverage.out ./... && go tool cover -html=coverage.out
+go test -bench . -benchmem
+go test -fuzz FuzzParse -fuzztime 30s ./internal/parser
+```
+
+## Writing tests
+
+A test fails with `t.Error`, `t.Errorf`, `t.Fatal`, or `t.Fatalf`. `Error` marks the test failed and continues; `Fatal`
+calls `runtime.Goexit` and stops the current test goroutine immediately. Use `Fatal` when continuing would be pointless,
+such as a failed setup step, and `Error` when reporting all mismatches in a table is more useful.
+
+Table-driven tests with subtests are the standard structure. Subtests keep failures labeled, allow `-run` filtering down
+to a case, and can run in parallel.
+
+```go
+package calc
+
+import "testing"
+
+func Add(a, b int) int { return a + b }
+
+func TestAdd(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b int
+		want int
+	}{
+		{name: "positive", a: 2, b: 3, want: 5},
+		{name: "negative", a: -2, b: -3, want: -5},
+		{name: "zero", a: 0, b: 0, want: 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Add(tc.a, tc.b); got != tc.want {
+				t.Errorf("Add(%d, %d) = %d, want %d", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+```
+
+Since Go 1.22, each iteration of a `for` loop has its own variables, so capturing `tc` in a `t.Parallel` closure is safe.
+On older toolchains, add `tc := tc` inside the loop before starting the subtest.
+
+`t.Log` and `t.Logf` write to the test output, shown only when the test fails or `-v` is used. `t.Name()` returns the
+current test or subtest name. `t.Skip` and `t.Skipf` mark the test skipped, often guarded by `testing.Short()`.
+
+### Helpers and test lifecycle
+
+| Method | Purpose |
+| --- | --- |
+| `t.Helper()` | Exclude the calling function from failure line reports |
+| `t.Cleanup(fn)` | Run `fn` after the test and its subtests finish, last registered first |
+| `t.TempDir()` | Create a temporary directory removed automatically during cleanup |
+| `t.Setenv(key, value)` | Set an environment variable and restore it afterward |
+| `t.Chdir(dir)` | Change working directory and restore it (Go 1.24+) |
+| `t.Context()` | Context canceled just before cleanup functions run (Go 1.24+) |
+| `t.Parallel()` | Pause the test until parallel tests run, then resume |
+
+```go
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeConfig(t *testing.T, dir, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, "config.txt")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return path
+}
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfig(t, dir, "mode=dev\n")
+
+	t.Setenv("APP_MODE", "test")
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if got := strings.TrimSpace(string(data)); got != "mode=dev" {
+		t.Errorf("config = %q, want %q", got, "mode=dev")
+	}
+	if got := os.Getenv("APP_MODE"); got != "test" {
+		t.Errorf("APP_MODE = %q, want %q", got, "test")
+	}
+
+	t.Cleanup(func() {
+		t.Log("test cleanup complete")
+	})
+}
+```
+
+`t.Setenv` cannot be combined with `t.Parallel` in the same test or any parent test; the testing package panics to avoid
+process-wide environment races. `t.TempDir` and `t.Cleanup` work everywhere.
+
+Helpers accept `t *testing.T` or the `testing.TB` interface when the same function is used by tests and benchmarks.
+`t.Helper` only affects the reported call site, not control flow.
+
+## Benchmarks
+
+Benchmark functions run the body repeatedly, measure elapsed time per operation, and report allocations with `-benchmem`.
+Go 1.24 introduced `b.Loop()`, which resets the timer on entry and stops it when the loop returns. Setup before the loop
+is excluded, and the compiler cannot optimize away the loop body.
+
+```go
+package calc
+
+import (
+	"strings"
+	"testing"
+)
+
+func BenchmarkJoin(b *testing.B) {
+	parts := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+
+	for b.Loop() {
+		var sb strings.Builder
+		for _, p := range parts {
+			sb.WriteString(p)
+			sb.WriteByte('-')
+		}
+		_ = sb.String()
+	}
+}
+
+func BenchmarkJoinOldStyle(b *testing.B) {
+	parts := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+
+	for i := 0; i < b.N; i++ {
+		_ = strings.Join(parts, "-")
+	}
+}
+```
+
+`b.ReportAllocs()` enables allocation reporting for one benchmark. `b.SetBytes(n)` reports throughput for fixed-size
+inputs. `b.Run(name, fn)` creates sub-benchmarks. Do not include slow setup inside `b.Loop`; perform it before the loop.
+If you call `b.ResetTimer` in old-style benchmarks, remember that every call resets the accumulated measurement.
+
+Benchmarks are regular tests for correctness purposes: they must be deterministic and must not depend on wall-clock
+timing or external services. Run with `-benchtime=100ms` for quick checks and longer for final measurements.
+
+## Examples
+
+Example functions are compiled and their output is compared during `go test`. They serve as executable documentation.
+
+```go
+package calc
+
+import "fmt"
+
+func ExampleAdd() {
+	fmt.Println(Add(2, 3))
+	// Output: 5
+}
+```
+
+An example without an `Output:` comment is compiled but not executed as a check. Use `// Unordered output:` when the order
+of lines is not guaranteed. Examples named `Example`, `ExampleType`, or `ExampleType_Method` associate with the
+corresponding identifier and appear in `go doc`.
+
+## Fuzzing
+
+Fuzz targets exercise a function with generated inputs and keep failing inputs in the corpus under `testdata/fuzz`. Seed
+the corpus with `f.Add` and write a property that must always hold.
+
+```go
+package calc
+
+import "testing"
+
+func FuzzAddCommutative(f *testing.F) {
+	f.Add(1, 2)
+	f.Add(-5, 5)
+
+	f.Fuzz(func(t *testing.T, a, b int) {
+		if Add(a, b) != Add(b, a) {
+			t.Fatalf("Add(%d, %d) != Add(%d, %d)", a, b, b, a)
+		}
+	})
+}
+```
+
+Running `go test` without `-fuzz` executes only the seed corpus. `go test -fuzz=FuzzAddCommutative -fuzztime=30s` explores
+mutations until the time limit or a failure. Fuzzing works best on pure functions: parsers, decoders, validators, and
+normalizers. Keep targets fast and avoid filesystem or network access inside `f.Fuzz`.
+
+## TestMain and shared setup
+
+`TestMain` gives one test binary a single entry point. Call `m.Run()` to execute the tests, then exit with its status.
+
+```go
+package calc
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	fmt.Println("setting up test suite")
+
+	code := m.Run()
+
+	fmt.Println("tearing down test suite")
+	os.Exit(code)
+}
+```
+
+A few details: `TestMain` runs once per package test binary, not per test; flags are parsed before it is called; and
+`os.Exit` skips defers in `TestMain`, so perform teardown explicitly before exiting. Prefer `t.Cleanup` over `TestMain`
+for per-test resources.
+
+<Callout type="warn" title="Fatal calls must run on the test goroutine">
+`t.Fatal`, `t.Fatalf`, and `t.FailNow` call `runtime.Goexit`. Calling them from a helper goroutine stops only that
+goroutine and does not mark the test as failed correctly. Use `t.Error` from other goroutines, then return an error to
+the test goroutine.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Expecting execution order | Tests run in source order but should be independent | Each test sets up its own state |
+| `t.Fatal` inside a goroutine | Failure is not recorded properly | Send the error back to the test goroutine |
+| `t.Setenv` with `t.Parallel` | Panics | Keep env-mutating tests serial |
+| Shared mutable globals | Flaky under `-race` and `-shuffle` | Isolate state with `t.TempDir` or fakes |
+| Comparing floats with `==` | Rounding differs | Compare with a tolerance |
+| Using `time.Sleep` in tests | Slow and flaky | Synchronize on channels or poll with a deadline |
+| Forgetting `// Output:` | Example is not checked | Add the exact expected output |
+| Ignoring `b.ReportAllocs` | Allocation regressions stay invisible | Track allocations for hot paths |
+
+## Best practices
+
+- Use table-driven tests with `t.Run` and descriptive names, and add `t.Parallel` where tests are independent.
+- Call `t.Helper` at the start of assertion and setup helpers.
+- Prefer real dependencies with small fixtures over excessive mocking; the standard library is fast.
+- Test package public APIs from `package foo_test` and keep internal tests for unexported logic.
+- Run `go test -race ./...` in CI and `go test -shuffle=on ./...` to catch order dependencies.
+- Use `t.TempDir` instead of hard-coded temporary paths and clean up with `t.Cleanup`.
+- Use fuzzing for parsers and decoders, and seed it with realistic edge cases.
+- Keep benchmarks focused on one operation and record before/after numbers in performance changes.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Structuring cases, subtests, and helpers.' },
+    { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Measuring performance and allocations accurately.' },
+    { title: 'Fuzz Testing', href: '/docs/testing/fuzz-testing', description: 'Corpus management and fuzzing workflows.' },
+    { title: 'Test Coverage', href: '/docs/testing/test-coverage', description: 'Reading coverage profiles and setting targets.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Testing handlers with httptest.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`](https://pkg.go.dev/testing)
+- [`testing.T`](https://pkg.go.dev/testing#T)
+- [`testing.B`](https://pkg.go.dev/testing#B)
+- [`testing.F`](https://pkg.go.dev/testing#F)
+- [Go tutorial: Add a test](https://go.dev/doc/tutorial/add-a-test)
+- [Go documentation: Fuzzing](https://go.dev/doc/fuzz/)

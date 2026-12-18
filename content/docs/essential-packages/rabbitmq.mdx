@@ -1,0 +1,329 @@
+---
+title: "RabbitMQ with amqp091-go"
+description: "Publish and consume AMQP 0-9-1 messages from Go with exchanges, queues, manual acknowledgements, publisher confirms and reconnects."
+---
+
+RabbitMQ is a message broker that speaks AMQP 0-9-1. In Go the official client is `github.com/rabbitmq/amqp091-go`, a fork of the original `streadway/amqp` maintained by the RabbitMQ team. You get a small, synchronous API: open a connection, open a channel, declare topology, then publish or consume.
+
+<PackageCard
+  name="amqp091-go"
+  description="Official RabbitMQ AMQP 0-9-1 client for Go, maintained by the RabbitMQ team."
+  repo="https://github.com/rabbitmq/amqp091-go"
+  docs="https://pkg.go.dev/github.com/rabbitmq/amqp091-go"
+  install="go get github.com/rabbitmq/amqp091-go"
+  importPath="github.com/rabbitmq/amqp091-go"
+  tags={['Messaging', 'AMQP', 'RabbitMQ']}
+/>
+
+## Installation
+
+```bash
+go get github.com/rabbitmq/amqp091-go
+```
+
+You also need a broker. The quickest local option is the official container image:
+
+```bash
+docker run --rm -p 5672:5672 -p 15672:15672 rabbitmq:management
+```
+
+The management UI then listens on `http://localhost:15672` with the default `guest` / `guest` credentials. Those credentials only work from `localhost` by default.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The client tracks supported Go releases but does not promise compatibility with ancient toolchains.
+
+## AMQP concepts you must know
+
+| Concept | Meaning |
+| --- | --- |
+| Connection | A single TCP connection to the broker, authenticated with a URL such as `amqp://user:pass@host:5672/vhost`. |
+| Channel | A lightweight multiplexed session inside a connection. Almost every operation happens on a channel. |
+| Exchange | Receives published messages and routes them to queues based on bindings. |
+| Queue | Durable buffer that stores messages until a consumer acknowledges them. |
+| Binding | Rule that connects an exchange to a queue, optionally with a routing key or header match. |
+| Routing key | String attached to a published message that exchanges use for routing. |
+| Acknowledgement | Consumer confirms a delivery so the broker can delete it. Unacked messages are redelivered. |
+
+The broker ships four exchange types:
+
+- `direct` routes to queues whose binding key equals the routing key; `fanout` ignores the key and copies to every bound queue.
+- `topic` matches dot-separated keys with `*` (one word) and `#` (zero or more words), e.g. `order.*.created`; `headers` matches on message headers instead.
+
+The default exchange (empty name `""`) is a direct exchange that routes to the queue whose name equals the routing key. It is convenient for quick tests but hides topology.
+
+## Core API
+
+| Call | Purpose |
+| --- | --- |
+| `amqp.Dial(url)` | Open a connection. `amqp.DialConfig` accepts a config with `Heartbeat`, `Locale`, `TLSClientConfig`. |
+| `conn.Channel()` | Open a channel. |
+| `ch.ExchangeDeclare(name, kind, durable, autoDelete, internal, noWait, args)` | Idempotently declare an exchange. |
+| `ch.QueueDeclare(name, durable, autoDelete, exclusive, noWait, args)` | Declare a queue and return its name, message count and consumer count. |
+| `ch.QueueBind(queue, key, exchange, noWait, args)` | Bind a queue to an exchange. |
+| `ch.PublishWithContext(ctx, exchange, key, mandatory, immediate, msg)` | Publish an `amqp.Publishing`. |
+| `ch.Consume(queue, consumer, autoAck, exclusive, noLocal, noWait, args)` | Start a consumer and return a receive-only channel of `amqp.Delivery`. |
+| `ch.Qos(prefetchCount, prefetchSize, global)` | Limit unacknowledged deliveries per consumer. |
+| `d.Ack(false)` / `d.Nack(false, requeue)` / `d.Reject(requeue)` | Settle a delivery. |
+| `ch.Confirm(false)` + `ch.NotifyPublish(ch)` | Enable publisher confirms. |
+| `conn.NotifyClose(ch)` / `ch.NotifyClose(ch)` | Observe asynchronous connection or channel closure. |
+
+`amqp.Publishing` carries `ContentType`, `ContentEncoding`, `DeliveryMode` (`amqp.Persistent` for durable messages), `Priority`, `CorrelationId`, `ReplyTo`, `MessageId`, `Timestamp`, `Type`, `Headers` and `Body`.
+
+## Practical examples
+
+### Publishing with confirms
+
+```go title="publisher/main.go"
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+type OrderCreated struct {
+	OrderID string    `json:"order_id"`
+	Total   int64     `json:"total_cents"`
+	At      time.Time `json:"at"`
+}
+
+func main() {
+	conn, err := amqp.Dial("amqp://guest:guest@localhost:5672/")
+	if err != nil {
+		log.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		log.Fatalf("channel: %v", err)
+	}
+	defer ch.Close()
+
+	if err := ch.ExchangeDeclare("orders", "topic", true, false, false, false, nil); err != nil {
+		log.Fatalf("exchange declare: %v", err)
+	}
+
+	// Publisher confirms turn a fire-and-forget publish into an acknowledged write.
+	if err := ch.Confirm(false); err != nil {
+		log.Fatalf("confirm mode: %v", err)
+	}
+	confirms := ch.NotifyPublish(make(chan amqp.Confirmation, 1))
+
+	evt := OrderCreated{OrderID: "ord-1", Total: 4999, At: time.Now().UTC()}
+	body, err := json.Marshal(evt)
+	if err != nil {
+		log.Fatalf("marshal: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err = ch.PublishWithContext(ctx, "orders", "order.created", false, false, amqp.Publishing{
+		ContentType:  "application/json",
+		DeliveryMode: amqp.Persistent,
+		MessageId:    evt.OrderID,
+		Timestamp:    evt.At,
+		Body:         body,
+	})
+	if err != nil {
+		log.Fatalf("publish: %v", err)
+	}
+
+	select {
+	case c := <-confirms:
+		if !c.Ack {
+			log.Fatalf("broker rejected message %d", c.DeliveryTag)
+		}
+		fmt.Println("published and confirmed:", evt.OrderID)
+	case <-ctx.Done():
+		log.Fatalf("waiting for confirm: %v", ctx.Err())
+	}
+}
+```
+
+### Consuming with manual acknowledgements
+
+```go title="consumer/main.go"
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+type OrderCreated struct {
+	OrderID string    `json:"order_id"`
+	Total   int64     `json:"total_cents"`
+	At      time.Time `json:"at"`
+}
+
+func handle(evt OrderCreated) error {
+	log.Printf("reserve stock for order %s (%d cents)", evt.OrderID, evt.Total)
+	return nil
+}
+
+func main() {
+	conn, err := amqp.Dial("amqp://guest:guest@localhost:5672/")
+	if err != nil {
+		log.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		log.Fatalf("channel: %v", err)
+	}
+	defer ch.Close()
+
+	if err := ch.ExchangeDeclare("orders", "topic", true, false, false, false, nil); err != nil {
+		log.Fatalf("exchange declare: %v", err)
+	}
+
+	// The dead-letter exchange named here must exist, otherwise rejected
+	// messages are dropped when the broker tries to route them.
+	if _, err := ch.QueueDeclare("orders.created", true, false, false, false, amqp.Table{
+		"x-dead-letter-exchange": "orders.dlx",
+	}); err != nil {
+		log.Fatalf("queue declare: %v", err)
+	}
+	if err := ch.QueueBind("orders.created", "order.created", "orders", false, nil); err != nil {
+		log.Fatalf("queue bind: %v", err)
+	}
+
+	// Prefetch keeps one consumer from hoarding the whole queue.
+	if err := ch.Qos(20, 0, false); err != nil {
+		log.Fatalf("qos: %v", err)
+	}
+
+	msgs, err := ch.Consume("orders.created", "stock-service", false, false, false, false, nil)
+	if err != nil {
+		log.Fatalf("consume: %v", err)
+	}
+
+	for d := range msgs {
+		var evt OrderCreated
+		if err := json.Unmarshal(d.Body, &evt); err != nil {
+			log.Printf("poison message %d: %v", d.DeliveryTag, err)
+			_ = d.Nack(false, false) // do not requeue malformed payloads
+			continue
+		}
+		if err := handle(evt); err != nil {
+			log.Printf("transient failure: %v", err)
+			_ = d.Nack(false, true) // requeue for another attempt
+			continue
+		}
+		if err := d.Ack(false); err != nil {
+			log.Printf("ack failed: %v", err)
+		}
+	}
+}
+```
+
+### Declaring a fanout topology
+
+```go title="topology.go"
+func declareTopology(ch *amqp.Channel) error {
+	if err := ch.ExchangeDeclare("events", "fanout", true, false, false, false, nil); err != nil {
+		return fmt.Errorf("declare exchange: %w", err)
+	}
+	for _, name := range []string{"audit", "billing"} {
+		if _, err := ch.QueueDeclare(name, true, false, false, false, nil); err != nil {
+			return fmt.Errorf("declare queue %s: %w", name, err)
+		}
+		// Fanout exchanges ignore the routing key, so it can be empty.
+		if err := ch.QueueBind(name, "", "events", false, nil); err != nil {
+			return fmt.Errorf("bind %s: %w", name, err)
+		}
+	}
+	return nil
+}
+```
+
+### Reconnecting with backoff
+
+```go title="reconnect.go"
+func connect(url string) (*amqp.Connection, error) {
+	var lastErr error
+	for attempt := 1; attempt <= 5; attempt++ {
+		conn, err := amqp.DialConfig(url, amqp.Config{Heartbeat: 10 * time.Second})
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		time.Sleep(time.Duration(attempt) * time.Second)
+	}
+	return nil, fmt.Errorf("connect after retries: %w", lastErr)
+}
+```
+
+The client does not reconnect for you. Topology, consumers and confirms all live on a channel and must be rebuilt after a reconnect, so keep declaration code in a function that takes a fresh `*amqp.Channel`. Watch `conn.NotifyClose` in a supervisor loop so a lost connection tears down the dead channel and calls `connect` again after a short delay.
+
+## Production use cases
+
+- Work queues that distribute jobs across a pool of workers, with `Qos` prefetch for fair dispatch.
+- Event fan-out to independent services (audit, billing, notifications) using `fanout` or `topic` exchanges.
+- Request/reply over AMQP using `CorrelationId` and `ReplyTo` on a private reply queue.
+- Delayed retries by publishing to a queue with a message TTL and a dead-letter exchange pointing back to the original queue.
+
+## Best practices
+
+- **One channel per goroutine.** Channels are not safe for concurrent publishing from multiple goroutines; the client serialises frames and interleaved publishes can corrupt expectations. Share the connection, not the channel.
+- **Consume with `autoAck=false`.** Ack only after the side effect is durable, otherwise a crash loses messages.
+- **Enable publisher confirms** for anything you cannot afford to lose, and combine them with `DeliveryMode: amqp.Persistent` on a durable queue.
+- **Make consumers idempotent.** Redelivery after a network blip is normal; deduplicate on `MessageId` or a business key.
+- **Bound the prefetch window.** A large prefetch increases throughput but also memory use and the blast radius of a slow consumer.
+- **Separate poison-message handling from transient failures.** `Nack(false, false)` to a dead-letter queue for malformed payloads, `Nack(false, true)` for retryable errors, and cap retries with a retry counter in headers.
+- **Close channels before connections** and always drain `NotifyClose` so shutdown is observable.
+- **Declare topology idempotently at startup** and keep arguments identical across services, because mismatched arguments make `QueueDeclare` fail with `PRECONDITION_FAILED`.
+
+## Limitations
+
+- No built-in reconnection, topology recovery, or consumer restart. Libraries such as `amqp091-go` wrappers exist, but you can also write a small supervisor.
+- Delivery is at-least-once; exactly-once is not provided by AMQP 0-9-1.
+- A channel is a single serialisation point. High-throughput publishers need multiple channels or batching.
+- `Consume` returns a channel that is closed on channel/connection failure, so range loops exit silently unless you also watch `NotifyClose`.
+- Management, clustering and quorum queues are broker features; the client only exposes them through arguments and policies.
+
+## RabbitMQ vs Kafka
+
+| Aspect | RabbitMQ (AMQP 0-9-1) | Kafka |
+| --- | --- | --- |
+| Model | Smart broker, dumb consumer; messages are deleted after ack | Dumb broker, smart consumer; append-only log with retention |
+| Routing | Rich: direct, fanout, topic, headers, dead-lettering | Partition + key; consumers manage offsets |
+| Ordering | Per queue | Per partition |
+| Replay | Not supported (messages are removed) | Native, by resetting offsets |
+| Throughput | High, but lower than Kafka at large scale | Very high, sequential disk I/O |
+| Typical use | Task queues, RPC, complex routing | Event streaming, log aggregation, event sourcing |
+
+Choose RabbitMQ when you need flexible routing and per-message acknowledgement semantics; choose Kafka when you need a durable, replayable log at scale.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'kafka-go', href: '/docs/essential-packages/kafka-go', description: 'Kafka client for Go and how it differs from AMQP.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'The Go primitive behind the consumer delivery channel.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for publish and consume loops.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Wrapping broker errors and deciding what to retry.' },
+    { title: 'Integration Testing', href: '/docs/testing/integration-testing', description: 'Testing against a real broker in CI.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/rabbitmq/amqp091-go](https://github.com/rabbitmq/amqp091-go)
+- Package documentation: [pkg.go.dev/github.com/rabbitmq/amqp091-go](https://pkg.go.dev/github.com/rabbitmq/amqp091-go)
+- RabbitMQ documentation: [rabbitmq.com/docs](https://www.rabbitmq.com/docs)
+- AMQP 0-9-1 model explained: [rabbitmq.com/tutorials/amqp-concepts](https://www.rabbitmq.com/tutorials/amqp-concepts)
+- Publisher confirms: [rabbitmq.com/docs/confirms](https://www.rabbitmq.com/docs/confirms)
+- Consumer prefetch: [rabbitmq.com/docs/consumer-prefetch](https://www.rabbitmq.com/docs/consumer-prefetch)

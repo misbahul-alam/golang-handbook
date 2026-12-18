@@ -1,0 +1,423 @@
+---
+title: "Switch"
+description: "Use Go switch statements for expression and tagless branching, multiple values, fallthrough, initialization statements, and type switches."
+---
+
+`switch` is Go's multi-way branch statement. Unlike C, cases do not fall through by default, cases can list multiple values, and a switch without a tag behaves like a cleaner `else if` chain. Go also has a dedicated type switch for interfaces.
+
+## Overview
+
+A switch evaluates an expression and compares it against case values. The first matching case runs, and the switch exits automatically.
+
+```go
+package main
+
+import "fmt"
+
+func dayType(day string) string {
+	switch day {
+	case "Saturday", "Sunday":
+		return "weekend"
+	case "Monday", "Tuesday", "Wednesday", "Thursday", "Friday":
+		return "weekday"
+	default:
+		return "unknown"
+	}
+}
+
+func main() {
+	for _, d := range []string{"Sunday", "Tuesday", "Funday"} {
+		fmt.Println(d, dayType(d))
+	}
+}
+```
+
+The switch expression and all case expressions must have comparable types. Case expressions do not need to be constants; they are evaluated in order until one matches.
+
+## Multiple values per case
+
+Separate values with commas. A case matches if the switch expression equals any of them.
+
+```go
+package main
+
+import "fmt"
+
+func isVowel(r rune) bool {
+	switch r {
+	case 'a', 'e', 'i', 'o', 'u':
+		return true
+	default:
+		return false
+	}
+}
+
+func main() {
+	for _, r := range "golang" {
+		fmt.Printf("%c: %t\n", r, isVowel(r))
+	}
+}
+```
+
+Duplicate constant values across cases are a compile error, which catches copy-paste mistakes.
+
+## No implicit fallthrough
+
+Each case ends automatically. There is no need for `break`, and writing one only exits the switch early.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	n := 2
+	switch n {
+	case 1:
+		fmt.Println("one")
+	case 2:
+		fmt.Println("two")
+	case 3:
+		fmt.Println("three")
+	}
+}
+```
+
+C programmers sometimes add `break` out of habit; it is harmless but unnecessary. More importantly, forgetting that Go does *not* fall through prevents accidental execution of later cases.
+
+## Explicit fallthrough
+
+The `fallthrough` keyword transfers control to the next case body without evaluating its expression. It must be the final statement in a case and cannot be used in the last case or in a type switch.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	n := 1
+	switch n {
+	case 1:
+		fmt.Println("one")
+		fallthrough
+	case 2:
+		fmt.Println("two (via fallthrough)")
+	case 3:
+		fmt.Println("three")
+	}
+}
+```
+
+Use `fallthrough` rarely. If several cases share behavior, list their values in one case instead.
+
+## Initialization statement
+
+Like `if`, `switch` accepts an init statement before the tag. Variables declared there are scoped to the switch.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	switch n, err := strconv.Atoi("42"); {
+	case err != nil:
+		fmt.Println("error:", err)
+	case n > 10:
+		fmt.Println("large:", n)
+	default:
+		fmt.Println("small:", n)
+	}
+}
+```
+
+The tag can also be an expression computed in the init statement:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	switch x := 2 * 3; x {
+	case 6:
+		fmt.Println("six")
+	default:
+		fmt.Println("other")
+	}
+}
+```
+
+## Tagless switch
+
+Omitting the tag is equivalent to `switch true`. Cases are evaluated as boolean expressions, which makes tagless switches ideal for range checks.
+
+```go
+package main
+
+import "fmt"
+
+func bucket(n int) string {
+	switch {
+	case n < 0:
+		return "negative"
+	case n == 0:
+		return "zero"
+	case n < 10:
+		return "small"
+	case n < 100:
+		return "medium"
+	default:
+		return "large"
+	}
+}
+
+func main() {
+	for _, n := range []int{-5, 0, 7, 42, 1000} {
+		fmt.Println(n, bucket(n))
+	}
+}
+```
+
+Order matters: the first true case wins, so put the most specific conditions first.
+
+## Type switch
+
+A type switch compares the dynamic type of an interface value against a list of types. It is the idiomatic way to handle several concrete types behind `any`.
+
+```go
+package main
+
+import "fmt"
+
+func kind(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "nil"
+	case int:
+		return fmt.Sprintf("int %d", x)
+	case string:
+		return fmt.Sprintf("string of length %d", len(x))
+	case []int:
+		return fmt.Sprintf("[]int with %d elements", len(x))
+	default:
+		return fmt.Sprintf("other %T", x)
+	}
+}
+
+func main() {
+	fmt.Println(kind(1))
+	fmt.Println(kind("go"))
+	fmt.Println(kind([]int{1, 2}))
+	fmt.Println(kind(nil))
+	fmt.Println(kind(3.14))
+}
+```
+
+Inside a single-type case, the bound variable has that concrete type. When a case lists several types, the variable keeps the interface type.
+
+```go
+package main
+
+import "fmt"
+
+func describe(v any) string {
+	switch v.(type) {
+	case int, int64:
+		return "integer"
+	case float32, float64:
+		return "float"
+	case string:
+		return "string"
+	default:
+		return "other"
+	}
+}
+
+func main() {
+	fmt.Println(describe(1), describe(int64(2)), describe(3.5), describe("x"), describe(true))
+}
+```
+
+A type switch with `nil` in a case matches a nil interface, not a typed nil pointer. See [Interfaces](/docs/fundamentals/interfaces) for the distinction.
+
+## break and labels
+
+`break` exits the switch immediately. Inside a loop, `break` still exits only the switch; use a label to leave the loop.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	for i := 0; i < 3; i++ {
+		switch i {
+		case 1:
+			break // exits the switch, not the loop
+		}
+		fmt.Println("iteration", i)
+	}
+
+loop:
+	for i := 0; i < 3; i++ {
+		switch i {
+		case 2:
+			break loop
+		}
+		fmt.Println("labeled iteration", i)
+	}
+}
+```
+
+`continue` inside a switch inside a loop applies to the loop, not the switch.
+
+## Practical examples
+
+### Command dispatch
+
+```go
+package main
+
+import (
+	"fmt"
+)
+
+func run(command string) error {
+	switch command {
+	case "start":
+		fmt.Println("starting")
+	case "stop":
+		fmt.Println("stopping")
+	case "status":
+		fmt.Println("running")
+	default:
+		return fmt.Errorf("unknown command %q", command)
+	}
+	return nil
+}
+
+func main() {
+	for _, cmd := range []string{"start", "status", "restart"} {
+		if err := run(cmd); err != nil {
+			fmt.Println("error:", err)
+		}
+	}
+}
+```
+
+The default case turns an unexpected value into an explicit error instead of silently doing nothing.
+
+### Parsing a small protocol
+
+```go
+package main
+
+import "fmt"
+
+type Message struct {
+	Kind string
+	Body string
+}
+
+func handle(m Message) string {
+	switch m.Kind {
+	case "text":
+		return "text: " + m.Body
+	case "ping", "pong":
+		return "control: " + m.Kind
+	case "":
+		return "empty message"
+	default:
+		return fmt.Sprintf("unsupported kind %q", m.Kind)
+	}
+}
+
+func main() {
+	messages := []Message{
+		{Kind: "text", Body: "hello"},
+		{Kind: "ping"},
+		{Kind: ""},
+		{Kind: "binary", Body: "0x01"},
+	}
+
+	for _, m := range messages {
+		fmt.Println(handle(m))
+	}
+}
+```
+
+### Fallthrough for cumulative levels
+
+```go
+package main
+
+import "fmt"
+
+func levelName(level int) string {
+	name := ""
+	switch level {
+	case 3:
+		name = "gold"
+		fallthrough
+	case 2:
+		name += " silver"
+		fallthrough
+	case 1:
+		name += " bronze"
+	}
+	return name
+}
+
+func main() {
+	for _, l := range []int{1, 2, 3} {
+		fmt.Printf("%d:%s\n", l, levelName(l))
+	}
+}
+```
+
+This is one of the few legitimate uses of `fallthrough`: accumulating behavior across levels. Even here, a table or a loop is often clearer.
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+| --- | --- | --- |
+| Expecting C-style fallthrough | Later cases do not run | Use `fallthrough` explicitly |
+| `fallthrough` in a type switch | Compile error | Use separate cases |
+| `fallthrough` not last in a case | Compile error | Move it to the end |
+| Duplicate constant cases | Compile error | Merge or remove duplicates |
+| Switching on a slice or map | Compile error: not comparable | Switch on a derived value |
+| `break` expecting to leave a loop | Only the switch exits | Use a labeled break |
+| Omitting `default` | Unexpected values silently ignored | Add a default, often returning an error |
+
+## Best practices
+
+- Use `switch` for three or more branches on the same value.
+- Use tagless switches for range checks instead of long `else if` chains.
+- List multiple values in one case rather than duplicating bodies.
+- Avoid `fallthrough`; shared behavior is clearer with combined cases or helper functions.
+- Include a `default` that handles invalid input explicitly.
+- Use type switches at interface boundaries, and keep each case small.
+- Keep case bodies short; call named functions for real work.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Conditionals', href: '/docs/fundamentals/conditionals', description: 'If and else as the simpler alternative.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Dynamic types and type switches.' },
+    { title: 'Type Conversion', href: '/docs/fundamentals/type-conversion', description: 'Assertions that complement type switches.' },
+    { title: 'Loops', href: '/docs/fundamentals/loops', description: 'break, continue, and labels inside loops.' },
+    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Extract case bodies into functions.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Switch statements](https://go.dev/ref/spec#Switch_statements)
+- [The Go Programming Language Specification: Type switches](https://go.dev/ref/spec#Type_switches)
+- [Effective Go: Switch](https://go.dev/doc/effective_go#switch)
+- [Go by Example: Switch](https://gobyexample.com/switch)

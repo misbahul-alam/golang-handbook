@@ -1,0 +1,223 @@
+---
+title: "Why Go?"
+description: "Understand Go's design goals, strengths, trade-offs, and when it is the right language for your project."
+---
+
+Choosing a language is a design decision. Go optimizes for **engineering productivity at scale**: simple
+syntax, fast builds, built-in concurrency, strong standard library, and a deployment story that fits modern
+cloud-native infrastructure. This page explains what Go is good at — and where other languages may fit better.
+
+## Overview
+
+Go was designed to solve problems Google engineers faced building large distributed systems: slow builds,
+complex dependency management, and hard-to-reason-about concurrency. The result is a language with a small
+feature set, opinionated tooling, and a strict emphasis on readability and maintainability.
+
+## Design goals
+
+- **Clarity.** There is usually one idiomatic way to write something. Formatting is standardized with `gofmt`.
+- **Fast iteration.** Compilation is fast enough to feel interactive, even in large repositories.
+- **Concurrency as a first-class feature.** Goroutines and channels make concurrent code approachable.
+- **Batteries included.** Testing, formatting, profiling, HTTP, JSON, and cryptography ship with Go.
+- **Long-term compatibility.** The Go 1 compatibility promise protects existing code.
+
+## Strengths
+
+### Simplicity and readability
+
+Go's syntax is intentionally small. There are no classes, no inheritance, no ternary operator, no exceptions,
+and no method overloading. Instead you get structs, interfaces, multiple return values, and explicit error
+handling. The payoff is code that looks familiar across teams.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Greeter is a small interface satisfied implicitly by any type with Greet.
+type Greeter interface {
+	Greet(name string) string
+}
+
+type englishGreeter struct{}
+
+func (englishGreeter) Greet(name string) string {
+	return "Hello, " + strings.TrimSpace(name)
+}
+
+func main() {
+	var g Greeter = englishGreeter{}
+	fmt.Println(g.Greet(" Gopher "))
+}
+```
+
+### Fast builds and fast binaries
+
+Go compiles to native machine code. Build times are measured in seconds even for large services, and the
+resulting binary starts instantly compared to JVM or Python runtimes.
+
+### Concurrency built into the language
+
+Starting a concurrent task is as simple as `go doWork()`. Channels let goroutines communicate safely without
+shared mutable state, while `sync` and `context` provide lower-level and cancellation primitives.
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		fmt.Println("from goroutine A")
+	}()
+	go func() {
+		defer wg.Done()
+		fmt.Println("from goroutine B")
+	}()
+
+	wg.Wait()
+}
+```
+
+### A serious standard library
+
+An HTTP server with routing, JSON encoding, timeouts, and graceful shutdown requires **zero** third-party
+packages:
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	})
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Println("listening on :8080")
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("graceful shutdown failed: %v", err)
+	}
+}
+```
+
+### Tooling and deployment
+
+The `go` command provides building, testing, benchmarking, fuzzing, coverage, profiling, dependency
+management, documentation, and code generation. Deployment is a static binary, which makes container images
+tiny (often based on `scratch` or `distroless`) and eliminates runtime version mismatches.
+
+### A healthy ecosystem
+
+Go's ecosystem favors small, composable libraries. Projects like Docker, Kubernetes, Prometheus, Terraform,
+etcd, and Caddy are written in Go, and many of their libraries are reusable in your own services.
+
+## Trade-offs and limitations
+
+No language is perfect. Be aware of these considerations:
+
+| Area | Trade-off |
+| --- | --- |
+| Generics | Supported since Go 1.18, but deliberately simpler than in Rust or C++ |
+| Error handling | Explicit `if err != nil` checks are verbose, though predictable |
+| GUI / mobile | Not a primary strength; desktop and mobile UI ecosystems are limited |
+| Data science / ML | Smaller ecosystem than Python's; libraries are less mature |
+| Metaprogramming | No macros or annotations; relies on code generation (`go generate`) |
+| Memory control | Garbage-collected; manual memory layout tuning is limited compared to Rust or C++ |
+| Runtime panics | Nil map writes, nil pointer dereferences, and slice bounds errors remain possible |
+
+## When to choose Go
+
+Go is an excellent fit when you need:
+
+- Networked services and APIs with predictable latency and easy deployment.
+- CLI tools distributed as a single binary.
+- Infrastructure, DevOps, and platform engineering tooling.
+- Concurrent data or message processing pipelines.
+- A codebase many engineers will read and maintain over years.
+
+Consider another language when you need:
+
+- Heavy numerical computing or machine learning (Python, C++, Rust).
+- Fine-grained memory control without a garbage collector (Rust, C++).
+- Rich cross-platform desktop or mobile UIs (TypeScript/Swift/Kotlin/Dart ecosystems).
+- Very high-level metaprogramming or expressive type-level programming (Rust, Haskell, TypeScript).
+
+## A quick comparison
+
+| Language | Compilation | Concurrency model | Memory | Typical strength |
+| --- | --- | --- | --- | --- |
+| Go | Fast, native | Goroutines + channels | Garbage collected | Services, CLIs, infrastructure |
+| Java | JVM bytecode | Threads, virtual threads | Garbage collected | Large enterprise systems |
+| Rust | Slower, native | Async/threads, ownership | Manual, no GC | Systems, safety-critical performance |
+| Node.js | JIT via V8 | Event loop, async/await | Garbage collected | I/O-heavy web apps, full-stack JS |
+| Python | Interpreted | GIL, async, multiprocessing | Garbage collected | Scripting, data science, ML |
+
+The comparison is about defaults and trade-offs, not superiority: each language has domains where it shines.
+
+## Common mistakes when adopting Go
+
+- **Bringing OOP patterns wholesale.** Avoid deep hierarchies and unnecessary interfaces; write small,
+  concrete types and introduce interfaces where behavior varies.
+- **Treating goroutines as free.** Goroutines are cheap, not free — always manage their lifecycle and avoid
+  leaks. See [Goroutines](/docs/concurrency/goroutines).
+- **Ignoring the standard library.** Adding a framework for something `net/http` already does well increases
+  maintenance cost.
+- **Skipping error checks.** Handle, wrap, or return errors — never discard them silently.
+
+## Best practices
+
+- Start with the standard library and add dependencies only when they provide clear value.
+- Use `gofmt`, `go vet`, and `go test -race` in CI from day one.
+- Keep interfaces small and define them where they are consumed.
+- Design packages around domain responsibilities, not technical layers.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Introduction to Go', href: '/docs/getting-started/introduction', description: 'What Go is and how to use this handbook.' }, { title: 'Installation', href: '/docs/getting-started/installation', description: 'Set up the Go toolchain.' }, { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'The idioms that make Go code feel like Go.' }, { title: 'Concurrency', href: '/docs/concurrency/introduction', description: 'Why concurrency is central to Go.' }]} />
+
+## Official references
+
+- [Go Documentation](https://go.dev/doc/)
+- [Go FAQ](https://go.dev/doc/faq)
+- [Effective Go](https://go.dev/doc/effective_go)
+- [Go Use Case Studies](https://go.dev/solutions/case-studies)
+- [Go 1 Compatibility Promise](https://go.dev/doc/go1compat)

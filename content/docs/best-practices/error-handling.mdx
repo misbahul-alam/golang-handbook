@@ -1,0 +1,444 @@
+---
+title: "Error Handling Best Practices"
+description: "Design Go error strategies with wrapping, sentinel and typed errors, single-point logging, HTTP mapping, and clear messages."
+---
+
+This page is about error design, not syntax. Good Go error handling answers three questions: who is responsible for handling each failure, how much context travels with the error, and how callers can tell failure modes apart without parsing strings. The goal is an error that is handled once, logged once, and is actionable when it reaches an operator.
+
+## Overview
+
+| Principle | Practice |
+|---|---|
+| Handle errors once | Either return or handle; do not log and return |
+| Add context while wrapping | `fmt.Errorf("load config: %w", err)` |
+| Match by identity, not text | `errors.Is`, `errors.As` |
+| Keep sentinels stable | Package-level `var ErrX = errors.New(...)` |
+| Use typed errors for data | Custom struct implementing `error` |
+| Libraries return errors | `panic` only for programmer errors |
+| Log at the boundary | Handlers, workers, `main` |
+| Messages are lowercase, no punctuation | `open config: permission denied` |
+
+## Handle errors once
+
+An error should be logged or returned, not both. Logging inside a helper and returning the error duplicates the log line at every layer and hides where the failure actually occurred.
+
+```go title="before.go"
+package user
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+)
+
+func LoadUser(id string) (User, error) {
+	data, err := os.ReadFile("users/" + id + ".json")
+	if err != nil {
+		log.Printf("failed to read user %s: %v", id, err)
+		return User{}, err
+	}
+	var u User
+	if err := json.Unmarshal(data, &u); err != nil {
+		log.Printf("failed to decode user %s: %v", id, err)
+		return User{}, err
+	}
+	return u, nil
+}
+```
+
+```go title="after.go"
+package user
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+func LoadUser(id string) (User, error) {
+	data, err := os.ReadFile("users/" + id + ".json")
+	if err != nil {
+		return User{}, fmt.Errorf("load user %s: read file: %w", id, err)
+	}
+	var u User
+	if err := json.Unmarshal(data, &u); err != nil {
+		return User{}, fmt.Errorf("load user %s: decode json: %w", id, err)
+	}
+	return u, nil
+}
+```
+
+The caller at the top of the call stack decides whether to log, translate to a response, retry, or ignore. Adding context with `%w` keeps the original error reachable while building a readable chain:
+
+```text title="resulting error string"
+load user 42: read file: open users/42.json: no such file or directory
+```
+
+Wrap once per layer with the operation that failed. The message should make sense without reading the source.
+
+## Log at boundaries only
+
+A boundary is where an error stops propagating: an HTTP handler, a gRPC interceptor, a queue consumer, a background job, or `main`. Log there with structured context and return a safe message to the caller.
+
+```go title="handler.go"
+package userapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+)
+
+type User struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func handleGetUser(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	u, err := LoadUser(id)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+		slog.ErrorContext(r.Context(), "get user failed", "error", err, "user_id", id)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(u)
+}
+```
+
+Do not leak internal error strings to clients: they can expose filesystem paths, SQL, and library versions. Log the full wrapped error; send a stable, generic message.
+
+## Sentinel errors
+
+A sentinel is a package-level error value used to signal a specific condition. Callers match it with `errors.Is`, which follows wrapping chains.
+
+```go title="errors.go"
+package user
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Sentinel errors are part of the package API; document each one.
+var (
+	ErrNotFound   = errors.New("user not found")
+	ErrConflict   = errors.New("user already exists")
+	ErrValidation = errors.New("invalid user")
+)
+
+type User struct {
+	ID    string
+	Name  string
+	Email string
+	Age   int
+}
+
+func Find(id string) (User, error) {
+	if id == "" {
+		return User{}, ErrNotFound
+	}
+	if id == "missing" {
+		return User{}, fmt.Errorf("find user %q: %w", id, ErrNotFound)
+	}
+	return User{ID: id}, nil
+}
+```
+
+Rules for sentinels:
+
+- Export them only if callers outside the package must distinguish the condition.
+- Give them lowercase messages without the package name: `errors.New("not found")` reads as `user: not found` in the chain.
+- Never recreate the value inline (`errors.New("not found")` in a return statement); callers cannot match it.
+- Wrap them with `%w` to add context while keeping `errors.Is` working.
+
+```go title="caller.go"
+package profile
+
+import (
+	"errors"
+	"fmt"
+
+	"example.com/user"
+)
+
+func profileName(id string) (string, error) {
+	u, err := user.Find(id)
+	switch {
+	case errors.Is(err, user.ErrNotFound):
+		return "anonymous", nil
+	case err != nil:
+		return "", fmt.Errorf("load profile page: %w", err)
+	}
+	return u.Name, nil
+}
+```
+
+<Callout type="info" title="Sentinel vs typed error">
+Use a sentinel when callers need only the condition. Use a typed error when they need structured details such as the invalid field, the retry delay, or the conflicting resource.
+</Callout>
+
+## Typed errors
+
+When an error carries data, define a struct that implements `error`. Use a pointer receiver when the type has fields and is returned as `*ValidationError`; match it with `errors.As`.
+
+```go title="validation.go"
+package user
+
+import "fmt"
+
+// ValidationError describes which field failed validation.
+type ValidationError struct {
+	Field string
+	Value any
+}
+
+func (e *ValidationError) Error() string {
+	return fmt.Sprintf("invalid %s: %v", e.Field, e.Value)
+}
+
+// Unwrap lets errors.Is(err, ErrValidation) match wrapped validation errors.
+func (e *ValidationError) Unwrap() error {
+	return ErrValidation
+}
+
+func Validate(name string) error {
+	if name == "" {
+		return &ValidationError{Field: "name", Value: name}
+	}
+	return nil
+}
+```
+
+```go title="signup.go"
+package signup
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"example.com/user"
+)
+
+func HandleSignup(name string) error {
+	if err := user.Validate(strings.TrimSpace(name)); err != nil {
+		var ve *user.ValidationError
+		if errors.As(err, &ve) {
+			return fmt.Errorf("signup rejected: field %q is invalid", ve.Field)
+		}
+		return err
+	}
+	return nil
+}
+```
+
+`errors.As` takes a pointer to the target variable (`&ve` where `ve` is `*ValidationError`). It panics if the target is not a pointer to a type implementing `error` or an interface, so declare the variable with the concrete type.
+
+| Need | Use |
+|---|---|
+| Compare a fixed condition | Sentinel + `errors.Is` |
+| Extract fields from an error | Struct + `errors.As` |
+| Add operation context | `fmt.Errorf("...: %w", err)` |
+| Combine independent failures | `errors.Join` |
+| Fixed condition plus data | Typed error with `Unwrap` to a sentinel |
+
+## Error messages
+
+Error strings are read by humans and, in logs, by operators. Keep them consistent:
+
+- **Lowercase unless starting with a proper noun or identifier.** `open config: permission denied`, not `Open config: Permission denied`.
+- **No trailing punctuation.** Errors are often concatenated with `: ` separators; periods clutter the chain.
+- **Describe the action and the object.** `parse port 8080: invalid syntax` tells the reader what was attempted.
+- **Do not prefix with "error" or "failed to".** The caller already knows it is an error; `read config` is enough.
+- **Include identifying values, not secrets.** IDs, paths, and keys are useful; passwords and tokens are not.
+
+| Avoid | Prefer |
+|---|---|
+| `Error: Failed to open config file!` | `open config: permission denied` |
+| `invalid` | `invalid port: 70000 out of range 1-65535` |
+| `sql: Scan error on column index 0` | `load order 123: scan total: converting NULL to int64` |
+| `user 42 not found, please try again` | `find user 42: not found` |
+
+## Do not panic in libraries
+
+A library must return errors, not panic, for conditions caused by input, I/O, or environment. Recovery is expensive and callers cannot reasonably guard every call.
+
+```go title="avoid_parse.go"
+package port
+
+import "strconv"
+
+// Avoid: crashing the caller's process for bad input.
+func ParsePort(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		panic("invalid port") // callers cannot recover safely
+	}
+	return n
+}
+```
+
+```go title="parse.go"
+package port
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+var ErrOutOfRange = errors.New("port out of range")
+
+// Prefer: return a descriptive error.
+func ParsePort(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("parse port %q: %w", s, strconv.ErrSyntax)
+	}
+	if n < 1 || n > 65535 {
+		return 0, fmt.Errorf("parse port %q: %w", s, ErrOutOfRange)
+	}
+	return n, nil
+}
+```
+
+Panics are appropriate for programmer errors that should never happen (`index out of range`, nil map write, broken invariants) and for `MustX` constructors used with compile-time constants. Even then, document the panic in the function comment.
+
+## Batch errors
+
+Validating several fields at once should report all failures, not just the first. `errors.Join` (Go 1.20+) combines multiple errors into one value whose `Error()` lists each line; `errors.Is` and `errors.As` match any joined error.
+
+```go title="batch.go"
+package user
+
+import (
+	"errors"
+	"strings"
+)
+
+func ValidateUser(u User) error {
+	var errs []error
+
+	if u.Name == "" {
+		errs = append(errs, &ValidationError{Field: "name", Value: u.Name})
+	}
+	if !strings.Contains(u.Email, "@") {
+		errs = append(errs, &ValidationError{Field: "email", Value: u.Email})
+	}
+	if u.Age < 0 {
+		errs = append(errs, &ValidationError{Field: "age", Value: u.Age})
+	}
+
+	return errors.Join(errs...) // returns nil when every check passes
+}
+```
+
+`errors.Join` returns `nil` if every argument is `nil`, so callers keep the usual `if err != nil` check. The third-party `hashicorp/go-multierror` package offers formatted multi-error output; use it only when you need its specific representation, since `errors.Join` integrates with the standard matching functions.
+
+Multiple `%w` verbs in `fmt.Errorf` also produce a joined error and are supported since Go 1.20:
+
+```go
+return fmt.Errorf("sync %s: %w (cleanup: %w)", name, syncErr, cleanupErr)
+```
+
+## Mapping errors to HTTP responses
+
+Translate domain errors to status codes in one place, usually middleware or a helper called by handlers.
+
+```go title="httperr.go"
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"example.com/user"
+)
+
+func writeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, user.ErrNotFound):
+		http.Error(w, "not found", http.StatusNotFound)
+	case errors.Is(err, user.ErrConflict):
+		http.Error(w, "already exists", http.StatusConflict)
+	case errors.Is(err, user.ErrValidation):
+		var ve *user.ValidationError
+		if errors.As(err, &ve) {
+			http.Error(w, "invalid field: "+ve.Field, http.StatusUnprocessableEntity)
+			return
+		}
+		http.Error(w, "invalid request", http.StatusBadRequest)
+	case errors.Is(err, context.DeadlineExceeded):
+		http.Error(w, "request timed out", http.StatusGatewayTimeout)
+	default:
+		slog.Error("unhandled request error", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+```
+
+Order specific cases before general ones. A `context.Canceled` error usually means the client disconnected; logging it as a server failure creates noise, and writing a response may be pointless.
+
+| Condition | Status |
+|---|---|
+| Validation failure | 400 or 422 |
+| Missing credentials | 401 |
+| Insufficient permissions | 403 |
+| Not found | 404 |
+| Conflict or duplicate | 409 |
+| Rate limited | 429 |
+| Context deadline exceeded | 504 |
+| Anything unexpected | 500, logged with full context |
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Log and return the same error | Duplicate, noisy logs | Return wrapped; log at the boundary |
+| `fmt.Errorf("...: %v", err)` | Breaks `errors.Is` / `errors.As` | Use `%w` |
+| Comparing `err.Error()` | Fragile, breaks on message changes | Use sentinels and `Is` / `As` |
+| Inline `errors.New` per call | Caller cannot match it | Export a sentinel |
+| `panic` for bad input | Crashes the caller | Return an error |
+| Returning a bare error from deep code | No context on failure | Wrap with the operation |
+| Exposing internal errors to users | Information leak | Log details, return a generic message |
+| Ignoring errors with `_` | Silent data loss | Handle, return, or document why it is safe |
+
+## Best practices
+
+1. **Decide who handles each error at design time.** If the caller can act, return it; if not, handle and log it there.
+2. **Wrap with context at every layer, once.** Each layer adds the operation it attempted.
+3. **Keep sentinels few and meaningful.** A long list of error values usually means callers should use typed errors or behave differently.
+4. **Test error paths with `errors.Is` and `errors.As`.** Never assert on exact strings.
+5. **Return early on errors.** Keep the happy path at the lowest indentation level.
+6. **Never discard errors silently.** At minimum, log at debug level with the reason it is safe to ignore.
+7. **Make errors actionable.** An operator reading the log should know what failed, with which input, and what to check next.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Error Handling (fundamentals)', href: '/docs/fundamentals/error-handling', description: 'Error types, wrapping syntax, and semantics.' },
+    { title: 'errors (standard library)', href: '/docs/standard-library/errors', description: 'errors.New, Is, As, Join, and Unwrap.' },
+    { title: 'log/slog', href: '/docs/standard-library/log-slog', description: 'Structured logging at service boundaries.' },
+    { title: 'Code Review', href: '/docs/best-practices/code-review', description: 'Error-handling items for reviewers.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Errors are values and early returns.' },
+  ]}
+/>
+
+## Official references
+
+- [Go blog: Errors are values](https://go.dev/blog/errors-are-values)
+- [Go blog: Working with Errors in Go 1.13](https://go.dev/blog/go1.13-errors)
+- [Package `errors`](https://pkg.go.dev/errors)
+- [Effective Go: Errors](https://go.dev/doc/effective_go#errors)
+- [Go Code Review Comments: Error Strings](https://go.dev/wiki/CodeReviewComments#error-strings)

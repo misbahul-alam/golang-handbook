@@ -1,0 +1,286 @@
+---
+title: "strings"
+description: "Search, split, join and build Go strings efficiently with strings.Builder, strings.Reader and the core string functions."
+---
+
+The `strings` package is the workhorse for text processing in Go. It provides searching, splitting, trimming, case conversion, and two types — `Builder` and `Reader` — that connect strings to the `io` interfaces without copying.
+
+## Overview
+
+A Go `string` is an immutable sequence of bytes, conventionally UTF-8. Because it is immutable, every "modifying" operation returns a new string; the original is never changed. This has two consequences:
+
+- Concatenation with `+=` in a loop allocates a new string each time — quadratic work.
+- Functions such as `strings.ToUpper` always allocate, even when the input is already upper case.
+
+The package operates on bytes for searching and splitting (`strings.Index`, `strings.Split`), but case conversion and trimming are Unicode-aware.
+
+## Core functions
+
+| Group | Functions |
+| --- | --- |
+| Search | `Contains`, `ContainsAny`, `ContainsRune`, `HasPrefix`, `HasSuffix`, `Index`, `IndexByte`, `LastIndex`, `Count` |
+| Split | `Split`, `SplitN`, `SplitAfter`, `Fields`, `FieldsFunc`, `Cut`, `CutPrefix`, `CutSuffix` |
+| Join and repeat | `Join`, `Repeat`, `Clone` |
+| Modify | `Replace`, `ReplaceAll`, `Map`, `ToUpper`, `ToLower`, `Title` (deprecated) |
+| Trim | `Trim`, `TrimSpace`, `TrimPrefix`, `TrimSuffix`, `TrimLeft`, `TrimRight`, `TrimFunc` |
+| Compare | `EqualFold`, `Compare` |
+
+Two naming rules matter:
+
+- `Cut`, `CutPrefix` and `CutSuffix` return the two halves plus a `bool`, avoiding an `Index` call followed by slicing.
+- `TrimPrefix` and `TrimSuffix` remove a fixed prefix or suffix; `Trim` and `TrimSpace` remove any run of characters from a cutset.
+
+## strings.Cut: the modern idiom
+
+Before Go 1.18 splitting on a separator took three lines: find the index, check for `-1`, slice twice. `strings.Cut` does it in one call and returns the original string and an empty remainder when the separator is absent.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	header, body, ok := strings.Cut("Host: example.com", ": ")
+	fmt.Printf("%q %q %t\n", header, body, ok)
+
+	// Absent separator: before is the whole string, after is empty.
+	before, after, ok := strings.Cut("no-separator-here", "=")
+	fmt.Printf("%q %q %t\n", before, after, ok)
+
+	kv := "a=1,b=2,c=3"
+	for _, pair := range strings.Split(kv, ",") {
+		key, value, _ := strings.Cut(pair, "=")
+		fmt.Printf("%s -> %s\n", key, value)
+	}
+}
+```
+
+`CutPrefix` and `CutSuffix` (Go 1.20) are the safe replacements for `TrimPrefix` when you need to know whether the prefix was actually present.
+
+## strings.Builder
+
+`strings.Builder` accumulates text with amortized linear cost. Its zero value is ready to use, and `String()` returns the accumulated bytes without copying.
+
+| Method | Purpose |
+| --- | --- |
+| `WriteString(s)` | append a string |
+| `WriteByte(b)` | append one byte |
+| `WriteRune(r)` | append a rune as UTF-8 |
+| `Write(p)` | satisfy `io.Writer` |
+| `Grow(n)` | reserve capacity for `n` more bytes |
+| `Len()` | current length in bytes |
+| `Reset()` | clear, keeping the buffer for reuse |
+| `String()` | return the accumulated string |
+
+A `Builder` must not be copied after first use. Pass it by pointer, and do not store it in a struct that gets copied.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func joinPath(parts ...string) string {
+	var b strings.Builder
+	total := 0
+	for _, p := range parts {
+		total += len(p) + 1
+	}
+	b.Grow(total)
+
+	for _, p := range parts {
+		p = strings.Trim(p, "/")
+		if p == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte('/')
+		}
+		b.WriteString(p)
+	}
+	return "/" + b.String()
+}
+
+func main() {
+	fmt.Println(joinPath("api/", "/v1", "users"))
+	fmt.Println(joinPath("", "/", "health/"))
+
+	var b strings.Builder
+	b.WriteString("id=")
+	fmt.Fprintf(&b, "%d", 42)
+	fmt.Println(b.String())
+}
+```
+
+The `Grow` call is an optimization, not a requirement: it avoids repeated reallocation when the final size is easy to estimate.
+
+## strings.Reader
+
+`strings.Reader` adapts a string to `io.Reader`, `io.ByteReader`, `io.RuneReader`, `io.Seeker`, and `io.WriterTo`. It is the standard way to feed in-memory text to anything that expects a reader — `bufio.Scanner`, `json.Decoder`, `http.NewRequest`, `io.Copy`.
+
+```go title="main.go"
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+)
+
+func main() {
+	sc := bufio.NewScanner(strings.NewReader("line one\nline two\nline three\n"))
+	for sc.Scan() {
+		fmt.Println("scan:", sc.Text())
+	}
+	if err := sc.Err(); err != nil {
+		fmt.Println("error:", err)
+	}
+
+	data, err := io.ReadAll(strings.NewReader("hello, 世界"))
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Printf("%s (%d bytes)\n", data, len(data))
+
+	// Reader also implements io.WriterTo, so Copy can use WriteTo directly.
+	if _, err := io.Copy(io.Discard, strings.NewReader(strings.Repeat("x", 1024))); err != nil {
+		fmt.Println("copy:", err)
+	}
+}
+```
+
+## UTF-8 versus bytes
+
+`len(s)` counts bytes; `utf8.RuneCountInString(s)` counts code points. Indexing `s[i]` yields a byte, while `for _, r := range s` yields runes. Slicing at an arbitrary byte offset can split a multi-byte rune and produce invalid UTF-8.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+func main() {
+	s := "héllo, 世界"
+	fmt.Println("bytes:", len(s), "runes:", utf8.RuneCountInString(s))
+
+	for i, r := range s {
+		fmt.Printf("byte %2d: %q U+%04X\n", i, r, r)
+	}
+
+	fmt.Println(strings.ToUpper(s))
+
+	cut := s[:2] // "h" plus the first byte of "é"
+	fmt.Printf("%q valid=%t\n", cut, utf8.ValidString(cut))
+}
+```
+
+The `range` loop reports the byte offset of each rune, not its ordinal position. If you need the rune index, keep a counter.
+
+## Practical examples
+
+### Splitting and joining fields
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	csv := "alice,30,admin"
+	fields := strings.Split(csv, ",")
+	fmt.Printf("%q (%d fields)\n", fields, len(fields))
+
+	line := "  the quick   brown fox  "
+	fmt.Printf("%q\n", strings.Fields(line))
+	fmt.Printf("%q\n", strings.Split(line, " "))
+
+	words := strings.Fields(line)
+	fmt.Println(strings.Join(words, "-"))
+
+	fmt.Printf("%q\n", strings.SplitN("a:b:c", ":", 2))
+	fmt.Printf("%q\n", strings.Split("a:b:c", ":"))
+}
+```
+
+`Fields` collapses runs of whitespace and ignores leading and trailing space; `Split` does not. That difference is the source of many empty-field bugs.
+
+### Replacing, counting and comparing
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	r := strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&quot;")
+	fmt.Println(r.Replace(`<a href="x">link</a>`))
+
+	fmt.Println(strings.Count("banana", "a"))
+	fmt.Println(strings.Index("banana", "na"), strings.LastIndex("banana", "na"))
+	fmt.Println(strings.EqualFold("GoLang", "golang"))
+
+	fmt.Println(strings.HasPrefix("main.go", "main"))
+	fmt.Println(strings.TrimSuffix("file_test.go", "_test.go"))
+	fmt.Println(strings.TrimPrefix("v1.2.3", "v"))
+	fmt.Printf("%q %q\n", strings.Trim("  x  ", " "), strings.TrimSpace("  x  "))
+}
+```
+
+`NewReplacer` compiles the patterns once and applies all of them in a single pass, which makes it the right tool for escaping and templating loops. For a single replacement, `strings.ReplaceAll` is simpler.
+
+## Common mistakes
+
+| Mistake | Effect | Fix |
+| --- | --- | --- |
+| `s += part` inside a loop | O(n²) copying | `strings.Builder` |
+| Copying a `strings.Builder` | Panic or corrupted output | Use `*strings.Builder` |
+| `strings.Split` then indexing `[0]` | Panic on empty input | Check `len` or use `Cut` |
+| Trimming with `strings.Trim(s, "abc")` | Removes any of `a`, `b`, `c` | Use `TrimPrefix` or `TrimSuffix` |
+| `strings.Title` | Deprecated, wrong for many languages | Capitalize the first rune manually or use `golang.org/x/text/cases` |
+| Slicing strings by byte index | Invalid UTF-8 | Convert to `[]rune` or use `utf8.DecodeRuneInString` |
+| Using `==` for case-insensitive compare | Misses case folding rules | `strings.EqualFold` |
+
+## Best practices
+
+- Reach for `strings.Cut` before `Index` + slicing.
+- Preallocate with `Builder.Grow` when the output size is known or easy to bound.
+- Prefer `strings.Builder` for building strings and `bytes.Buffer` when you also need to read or want `io.Reader`.
+- Use `strings.Clone` before keeping a small substring of a very large string alive.
+- Remember that trimming functions return a slice of the original string; the backing array stays alive.
+- Use `strings.Map` for rune-by-rune transformations and `strings.NewReplacer` for many literal substitutions.
+- Go 1.24 added iterator variants such as `strings.SplitSeq`, `FieldsSeq`, and `Lines`; use them to avoid allocating intermediate slices when ranging over large text.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'bytes', href: '/docs/standard-library/bytes', description: 'The same operations on byte slices, plus Buffer.' },
+    { title: 'strconv', href: '/docs/standard-library/strconv', description: 'Convert between strings and numbers.' },
+    { title: 'fmt', href: '/docs/standard-library/fmt', description: 'Format values into strings and writers.' },
+    { title: 'Strings and runes', href: '/docs/fundamentals/data-types', description: 'How Go represents text at the language level.' },
+    { title: 'bufio', href: '/docs/standard-library/bufio', description: 'Buffered reading of line-oriented text.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/strings](https://pkg.go.dev/strings)
+- [Go blog: Strings, bytes, runes and characters in Go](https://go.dev/blog/strings)
+- [Go by Example: String Functions](https://gobyexample.com/string-functions)
+- [Go by Example: String Formatting](https://gobyexample.com/string-formatting)

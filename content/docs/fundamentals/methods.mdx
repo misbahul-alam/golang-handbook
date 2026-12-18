@@ -1,0 +1,244 @@
+---
+title: "Methods"
+description: "Value and pointer receivers, method sets, interface satisfaction, methods on named types, and method values and expressions."
+---
+
+A method is a function with a receiver: an extra parameter declared before the function name that binds the function to a type. Methods let you attach behavior to any named type you define in your package, not just structs.
+
+## Overview
+
+```go
+type Counter struct {
+	n int
+}
+
+func (c Counter) Value() int { // value receiver: operates on a copy
+	return c.n
+}
+
+func (c *Counter) Inc() { // pointer receiver: can mutate the receiver
+	c.n++
+}
+```
+
+The receiver is written in parentheses between `func` and the method name. Its type must be a defined type in the same package, and cannot itself be a pointer or an interface type. A method's name must be unique for the receiver type: Go has no method overloading and no default arguments.
+
+## Value versus pointer receivers
+
+A value receiver gets a copy of the receiver; changes are lost and large structs are copied on every call. A pointer receiver gets the address and can mutate the original. Pointer receivers also avoid copying and are the usual choice for structs that hold state.
+
+```go
+package main
+
+import "fmt"
+
+type Wallet struct {
+	balance int
+}
+
+func (w Wallet) AddCopy(amount int) {
+	w.balance += amount // modifies the copy only
+}
+
+func (w *Wallet) Add(amount int) {
+	w.balance += amount // modifies the original
+}
+
+func main() {
+	w := Wallet{balance: 100}
+	w.AddCopy(50)
+	fmt.Println(w.balance) // 100
+
+	w.Add(50)
+	fmt.Println(w.balance) // 150
+}
+```
+
+Go automatically rewrites calls for convenience: calling a pointer method on an addressable value takes its address (`w.Add(50)` means `(&w).Add(50)`), and calling a value method on a pointer dereferences it. The rewrite only works when the value is addressable, so a map element or a function return value cannot be used to call a pointer method directly.
+
+## Method sets
+
+The method set of a type determines which interfaces it satisfies:
+
+| Receiver declaration | In method set of `T` | In method set of `*T` |
+|---|---|---|
+| `func (T) M()` | yes | yes |
+| `func (*T) M()` | no | yes |
+
+This is the rule that surprises newcomers: a method with a pointer receiver is part of the method set of `*T` only. A value of type `T` does not implement an interface that requires that method, even though `&t` does.
+
+```go
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() float64
+}
+
+type Square struct{ Side float64 }
+
+func (s Square) Area() float64 { return s.Side * s.Side }
+
+type Rect struct{ W, H float64 }
+
+func (r *Rect) Area() float64 { return r.W * r.H }
+
+func main() {
+	var s Shape = Square{Side: 3}
+	fmt.Println(s.Area()) // 9
+
+	var r Shape = &Rect{W: 2, H: 4}
+	fmt.Println(r.Area()) // 8
+
+	// var bad Shape = Rect{W: 2, H: 4}
+	// compile error: Rect does not implement Shape (Area method has pointer receiver)
+}
+```
+
+If any method on a type needs a pointer receiver, the common convention is to give every method on that type a pointer receiver, so the method set is consistent and `*T` is the type that satisfies interfaces.
+
+## Choosing a receiver
+
+- **Use a pointer receiver** when the method mutates state, when the struct is large enough that copying matters, or when other methods on the type already use pointers.
+- **Use a value receiver** when the method treats the receiver as immutable, when the type is small (a few words), or when the type is a map, slice, or function — those already contain references, so copying is cheap.
+- **Do not mix** value and pointer receivers on the same type without a reason; it makes interface satisfaction confusing.
+- **Receiver names** should be short and consistent (`c`, `s`, `srv`), not `self` or `this`.
+
+## Methods on named non-struct types
+
+Any type defined in your package can have methods, including named numeric types, slices, maps, and functions. This is how you add domain behavior to primitives.
+
+```go
+package main
+
+import "fmt"
+
+type Celsius float64
+
+func (c Celsius) Fahrenheit() float64 {
+	return float64(c)*9/5 + 32
+}
+
+type IntList []int
+
+func (l IntList) Sum() int {
+	total := 0
+	for _, v := range l {
+		total += v
+	}
+	return total
+}
+
+func (l *IntList) Push(v int) {
+	*l = append(*l, v)
+}
+
+func main() {
+	fmt.Println(Celsius(100).Fahrenheit()) // 212
+
+	var nums IntList
+	nums.Push(1)
+	nums.Push(2)
+	fmt.Println(nums.Sum()) // 3
+}
+```
+
+You cannot define methods on a type from another package or on an unnamed type such as `[]int` directly. Declare a named type in your own package instead.
+
+## Method values and method expressions
+
+A method value binds a receiver to a method and produces a function value. A method expression uses the type as the receiver and takes the receiver as the first argument.
+
+```go
+package main
+
+import "fmt"
+
+type Greeter struct {
+	Name string
+}
+
+func (g Greeter) Greet() string {
+	return "hello, " + g.Name
+}
+
+func main() {
+	g := Greeter{Name: "ada"}
+
+	greet := g.Greet            // method value: receiver bound
+	fmt.Println(greet())        // hello, ada
+
+	expr := Greeter.Greet       // method expression: func(Greeter) string
+	fmt.Println(expr(g))        // hello, ada
+
+	ptrExpr := (*Greeter).Greet // func(*Greeter) string
+	fmt.Println(ptrExpr(&g))    // hello, ada
+}
+```
+
+Method values are handy for callbacks and `http.HandlerFunc`-style registration. Method expressions are rarer; they appear in code generation and generic helpers that need to call a method on a type.
+
+## Implementing standard interfaces
+
+Methods are the only way to satisfy Go interfaces, and standard interfaces such as `fmt.Stringer` are small enough to implement in a few lines:
+
+```go
+package main
+
+import "fmt"
+
+type Point struct {
+	X, Y int
+}
+
+func (p Point) String() string {
+	return fmt.Sprintf("(%d, %d)", p.X, p.Y)
+}
+
+func main() {
+	p := Point{X: 3, Y: 4}
+	fmt.Println(p)             // (3, 4) via Stringer
+	fmt.Printf("%v %s\n", p, p) // (3, 4) (3, 4)
+}
+```
+
+Because `String` has a value receiver, both `Point` and `*Point` implement `fmt.Stringer`.
+
+## Common mistakes
+
+- **Trying to mutate with a value receiver.** `func (w Wallet) Add(n int)` changes the copy. Use `*Wallet`.
+- **Mixing receiver kinds and breaking interface satisfaction.** Giving a struct one pointer method removes `T` from the method set of interfaces requiring it.
+- **Calling a pointer method on a non-addressable value.** `Wallet{}.Add(1)` does not compile; assign to a variable first.
+- **Using value receivers for large structs in hot loops.** Each call copies the whole struct.
+- **Defining a method on a type from another package.** Not allowed; define a local named type or a helper function.
+- **Trying to overload.** Two methods with the same name on one receiver type do not compile. Use distinct names or variadic parameters.
+- **Naming a receiver `this` or `self`.** Idiomatic Go uses a short type-derived name and uses it consistently.
+- **Calling a method on a nil pointer without a nil check.** Valid only if the method body handles nil before dereferencing.
+
+## Best practices
+
+- Pick pointer receivers by default for structs with state; use value receivers for small immutable values.
+- Keep receiver names consistent across all methods of a type.
+- Implement `String()` on domain types that are printed often; keep it side-effect free.
+- Define methods next to the type they belong to in the same file when possible.
+- Keep interfaces consumer-defined and small so method sets stay easy to satisfy.
+- Use `var _ Interface = (*Type)(nil)` to assert satisfaction at compile time when the assignment is not obvious.
+
+<RelatedTopics
+  links={[
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'How method sets determine interface satisfaction.' },
+    { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Pointer semantics behind pointer receivers.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'The types most methods are attached to.' },
+    { title: 'Embedding', href: '/docs/fundamentals/embedding', description: 'Promoted methods from embedded types.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Receiver naming and API conventions.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Method declarations](https://go.dev/ref/spec#Method_declarations)
+- [Go language spec: Method sets](https://go.dev/ref/spec#Method_sets)
+- [Effective Go: Methods](https://go.dev/doc/effective_go#methods)
+- [Go FAQ: Should I define methods on values or pointers?](https://go.dev/doc/faq#methods_on_values_or_pointers)
+- [Package `fmt` (Stringer)](https://pkg.go.dev/fmt#Stringer)

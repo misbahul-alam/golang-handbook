@@ -1,0 +1,225 @@
+---
+title: "Variadic Functions"
+description: "Learn how Go variadic functions accept zero or more arguments, how slice expansion works, and how to avoid aliasing bugs."
+---
+
+A variadic function accepts a variable number of arguments of the same type. Inside the function the parameter behaves like an ordinary slice, which makes variadic functions a natural fit for logging helpers, option patterns, and formatting APIs such as `fmt.Println`.
+
+## Overview
+
+The variadic parameter is declared with `...T` and must be the last parameter in the signature:
+
+```go
+func sum(nums ...int) int
+func logf(format string, args ...any)
+func NewServer(addr string, opts ...Option) *Server
+```
+
+Callers can pass individual values, nothing at all, or an existing slice expanded with `...`:
+
+```go
+sum(1, 2, 3)
+sum()
+nums := []int{1, 2, 3}
+sum(nums...)
+```
+
+Only the final parameter may be variadic, and a call cannot mix individual values after an expanded slice (`sum(nums..., 4)` is invalid).
+
+## How variadic arguments work
+
+When you call a variadic function with individual values, the compiler allocates a new slice holding those values. When you call it with `s...`, no copy is made — the function receives the same slice header, pointing at the same backing array. That distinction is the source of most variadic bugs.
+
+| Call form | Slice received inside the function |
+|---|---|
+| `f()` | `nil` slice, length 0 |
+| `f(a, b)` | New slice of length 2 |
+| `f(s...)` | Same slice header as `s` (aliased) |
+
+Because `f(s...)` aliases the caller's data, a variadic function that mutates its parameter can silently modify the caller's slice. If the function only reads, aliasing is harmless and avoids a copy.
+
+A nil variadic slice is valid: ranging over it, calling `len`, and appending all work as expected. The only observable difference is that `args == nil` is true when no arguments were passed, while an expanded empty slice is non-nil.
+
+```go
+package main
+
+import "fmt"
+
+func describe(names ...string) {
+	fmt.Printf("len=%d nil=%t\n", len(names), names == nil)
+}
+
+func main() {
+	describe()         // len=0 nil=true
+	describe("Ada")    // len=1 nil=false
+	empty := []string{}
+	describe(empty...) // len=0 nil=false
+}
+```
+
+Do not use `args == nil` to detect "no arguments" in a public API; prefer `len(args) == 0` unless the nil/empty distinction is deliberate.
+
+## Practical examples
+
+### Aggregating values
+
+A variadic helper keeps call sites short while still working with slices. The function must not modify `nums`, because callers may pass their own slice with `...`.
+
+```go
+package main
+
+import "fmt"
+
+func sum(nums ...int) int {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	return total
+}
+
+func maxOf(first int, rest ...int) int {
+	best := first
+	for _, n := range rest {
+		if n > best {
+			best = n
+		}
+	}
+	return best
+}
+
+func main() {
+	fmt.Println(sum(1, 2, 3))        // 6
+	fmt.Println(sum())               // 0
+	fmt.Println(maxOf(4, 9, 2, 7))   // 9
+
+	values := []int{10, 20, 30}
+	fmt.Println(sum(values...))      // 60
+}
+```
+
+Making the first argument mandatory (as in `maxOf`) is a common way to guarantee that at least one value exists without a runtime check.
+
+### Functional options
+
+The options pattern uses variadic function values to configure a struct without a long parameter list or a separate builder. Each option is a small function that mutates the target.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Server struct {
+	addr        string
+	readTimeout time.Duration
+	maxConns    int
+}
+
+type Option func(*Server)
+
+func WithAddr(addr string) Option {
+	return func(s *Server) { s.addr = addr }
+}
+
+func WithReadTimeout(d time.Duration) Option {
+	return func(s *Server) { s.readTimeout = d }
+}
+
+func WithMaxConns(n int) Option {
+	return func(s *Server) { s.maxConns = n }
+}
+
+func NewServer(opts ...Option) *Server {
+	s := &Server{
+		addr:        ":8080",
+		readTimeout: 5 * time.Second,
+		maxConns:    100,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+func main() {
+	s := NewServer(
+		WithAddr(":9090"),
+		WithMaxConns(250),
+	)
+	fmt.Printf("%+v\n", *s)
+}
+```
+
+This pattern scales well because adding an option does not break existing callers, and defaults live in one place. Guard against a nil option only if callers may pass one; in controlled internal code the loop above is enough.
+
+### Aliasing pitfalls
+
+The next program shows both ways a variadic parameter can alias caller memory: direct mutation and `append` reusing spare capacity.
+
+```go
+package main
+
+import "fmt"
+
+func addOne(nums ...int) {
+	for i := range nums {
+		nums[i]++
+	}
+}
+
+func appendID(ids []int, extra ...int) []int {
+	return append(ids, extra...)
+}
+
+func main() {
+	base := []int{1, 2, 3}
+	addOne(base...)
+	fmt.Println(base) // [2 3 4] — caller's slice mutated
+
+	nums := []int{1, 2, 3}
+	prefix := nums[:2] // len=2 cap=3
+	result := appendID(prefix, 9)
+	fmt.Println(nums)   // [1 2 9] — append wrote into shared array
+	fmt.Println(result) // [1 2 9]
+}
+```
+
+If the function must not touch the input, clone it first with `slices.Clone` (or `append([]T(nil), nums...)` before Go 1.21), or document clearly that the slice is borrowed.
+
+## Common mistakes
+
+- **Mutating an aliased slice.** A variadic function that sorts or edits its parameter changes the caller's data when called with `s...`. Clone first if that is not intended.
+- **Assuming a fresh allocation.** `f(s...)` does not copy. Code that appends to the variadic slice may overwrite elements beyond the caller's length.
+- **Trying to add arguments after expansion.** `f(s..., x)` does not compile; build a new slice with `append(s, x)` and expand that.
+- **Using `args == nil` as an API contract.** Callers passing an empty slice see different behavior than callers passing nothing.
+- **Overusing variadics.** A variadic `...any` hides type errors until runtime. Prefer concrete types or the options pattern when the parameter list is really a configuration surface.
+- **Forgetting that `fmt.Println` takes `...any`.** Passing a `[]string` directly prints a single bracketed value; use `fmt.Println(strings.Join(xs, " "))` or expand with `xs...` when appropriate.
+
+## Best practices
+
+- Keep the variadic parameter last and give it a concrete element type where possible.
+- Document whether the function borrows or copies the slice.
+- Prefer `len(args) == 0` over nil checks.
+- Use functional options for constructors with many optional settings, and validate the final struct once after applying options.
+- Avoid variadic `...any` in exported APIs unless you are intentionally building a formatting or logging abstraction.
+- Remember that a variadic call with many individual arguments allocates a slice; hot paths should pass a preallocated slice with `...`.
+
+<RelatedTopics
+  links={[
+    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Signatures, multiple return values, and defer.' },
+    { title: 'Closures', href: '/docs/fundamentals/closures', description: 'Function values used by the options pattern.' },
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'How slice headers and aliasing work.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Why formatting APIs accept any.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Function types](https://go.dev/ref/spec#Function_types)
+- [Go language spec: Passing arguments to `...` parameters](https://go.dev/ref/spec#Passing_arguments_to_..._parameters)
+- [Effective Go: Variadic functions](https://go.dev/doc/effective_go#variadic)
+- [Package `fmt`](https://pkg.go.dev/fmt)
+- [Package `slices`](https://pkg.go.dev/slices)

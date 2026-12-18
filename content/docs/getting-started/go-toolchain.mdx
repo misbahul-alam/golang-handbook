@@ -1,0 +1,211 @@
+---
+title: "Go Toolchain"
+description: "A tour of the go command, its daily subcommands, toolchain version management, and companion tools."
+---
+
+The `go` command is the single entry point for building, testing, formatting, documenting, and managing
+dependencies in Go. Learning its most useful subcommands removes the need for external build tools.
+
+## Overview
+
+The Go distribution ships a complete developer toolchain. Instead of a separate build tool, linter, test
+runner, and package manager, you use `go` with different subcommands. The toolchain is designed around
+conventions: source files end in `.go`, tests in `_test.go`, and package metadata lives in `go.mod`.
+
+```bash
+go help
+go help <command>   # detailed help for any subcommand
+```
+
+## Core subcommands
+
+| Command | Purpose |
+| --- | --- |
+| `go run .` | Compile and run the current package (or listed files) |
+| `go build` | Compile packages and binaries without installing them |
+| `go install` | Compile and install packages or binaries to `GOPATH/bin` |
+| `go test ./...` | Run tests in the package and all subpackages |
+| `go vet ./...` | Run the built-in static analyzer for suspicious constructs |
+| `go fmt ./...` | Format code with `gofmt` |
+| `go mod init <module>` | Initialize a new module |
+| `go mod tidy` | Add missing and remove unused module requirements |
+| `go get <pkg>@<ver>` | Add or update a dependency in `go.mod` |
+| `go list ./...` | List packages matching a pattern |
+| `go doc <symbol>` | Show documentation for a package or symbol |
+| `go env` | Print Go environment configuration |
+| `go generate ./...` | Run `//go:generate` directives |
+| `go work` | Manage multi-module workspaces |
+| `go tool` | Run bundled tools such as `pprof`, `cover`, and `trace` |
+
+## Building, running, and installing
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+func main() {
+	fmt.Printf("hello from %s/%s\n", runtime.GOOS, runtime.GOARCH)
+}
+```
+
+```bash
+# Run the package in the current directory
+go run .
+
+# Build an executable named after the module or directory
+go build .
+
+# Build with a custom output name
+go build -o bin/app .
+
+# Install a binary into $(go env GOPATH)/bin
+go install .
+
+# Cross-compile for Linux from any host
+GOOS=linux GOARCH=amd64 go build -o bin/app-linux-amd64 .
+```
+
+`go build` creates an executable only when building a `main` package. For library packages it compiles and
+discards the output, which is a quick compile check.
+
+## Testing, vetting, and formatting
+
+```bash
+# Run all tests in the module
+go test ./...
+
+# Run tests with the race detector
+go test -race ./...
+
+# Run a single test, verbose
+go test -run '^TestParse$' -v ./pkg/parser
+
+# Static analysis
+go vet ./...
+
+# Format all Go source files
+go fmt ./...
+
+# Run coverage
+go test -coverprofile=coverage.out ./...
+go tool cover -html=coverage.out
+```
+
+`go fmt` is a thin wrapper around `gofmt -l -w` on the listed packages. Editors should run `gofmt` on save;
+there is no configuration to debate.
+
+## Inspecting documentation and dependencies
+
+```bash
+# Package documentation in the terminal
+go doc fmt.Println
+go doc net/http.Server
+
+# List every package in the module
+go list ./...
+
+# Explain why a module is needed
+go mod why github.com/google/uuid
+
+# Show the module dependency graph
+go mod graph
+
+# Show the environment
+go env GOPROXY GOSUMDB GOTOOLCHAIN
+```
+
+## Toolchain version management
+
+Since Go 1.21, the `go` line in `go.mod` declares the minimum language and toolchain version required by a
+module, and the optional `toolchain` line suggests the exact toolchain to use:
+
+```text
+module example.com/app
+
+go 1.24.0
+
+toolchain go1.24.1
+```
+
+When you build a module that requires a newer Go version than the one installed, the `go` command can
+download the required toolchain automatically. The `GOTOOLCHAIN` environment variable controls this behavior:
+
+| Value | Behavior |
+| --- | --- |
+| `auto` (default) | Use the local toolchain, or download the one named by the module's `go`/`toolchain` lines if needed |
+| `local` | Always use the locally installed toolchain; fail if the module requires a newer version |
+| `path` | Only use the toolchain found on `PATH`; never download |
+| `go1.24.0` | Always run this specific toolchain |
+
+```bash
+# Check which toolchain is running
+go version
+
+# Force the local toolchain in CI for reproducibility
+GOTOOLCHAIN=local go test ./...
+```
+
+## Code generation
+
+Go uses explicit code generation instead of macros. A package can declare commands with `//go:generate`:
+
+```go
+package main
+
+//go:generate stringer -type=Status
+
+type Status int
+
+const (
+	StatusPending Status = iota
+	StatusActive
+	StatusDone
+)
+```
+
+Running `go generate ./...` executes the directives in files that import and use the generator. Generated
+files are checked in or produced in CI, depending on team preference.
+
+## Companion tools
+
+Install these with `go install <path>@latest`:
+
+- **gopls** — the official language server (`golang.org/x/tools/gopls`).
+- **goimports** — formats code and manages import statements (`golang.org/x/tools/cmd/goimports`).
+- **staticcheck** — advanced static analysis (`honnef.co/go/tools/cmd/staticcheck`).
+- **govulncheck** — reports known vulnerabilities in dependencies (`golang.org/x/vuln/cmd/govulncheck`).
+- **dlv** — the Delve debugger (`github.com/go-delve/delve/cmd/dlv`).
+
+## Common mistakes
+
+- **Running `go run *.go` when a module is present.** Prefer `go run .` so build constraints and packages work
+  correctly.
+- **Forgetting `./...` in CI.** `go test ./...` runs every package; plain `go test` tests only the current one.
+- **Committing unformatted code.** Run `gofmt` in your editor and check formatting in CI.
+- **Ignoring `go vet` warnings.** Vet catches real bugs such as bad `Printf` verbs and copied locks.
+- **Setting `GOTOOLCHAIN=off`** (not valid) or misconfiguring toolchain values; valid options are `auto`,
+  `local`, `path`, or a toolchain name.
+
+## Best practices
+
+- Use `go test -race ./...`, `go vet ./...`, and `gofmt -l .` as standard CI checks.
+- Pin the `go` directive in `go.mod` to the minimum version your project supports.
+- Use `go install pkg@version` for reproducible tool installation.
+- Learn `go help <command>` instead of relying on memorized flags.
+- Keep build tags and generated files explicit and documented.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Installation', href: '/docs/getting-started/installation', description: 'Install Go and editor tooling.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Use go run and go build on a real program.' }, { title: 'Modules', href: '/docs/getting-started/modules', description: 'Understand go.mod, go.sum, and dependency management.' }, { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Work with multiple modules using go.work.' }]} />
+
+## Official references
+
+- [go command reference](https://pkg.go.dev/cmd/go)
+- [Managing Go installations](https://go.dev/doc/manage-install)
+- [Go toolchains](https://go.dev/doc/toolchain)
+- [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
+- [gopls](https://go.dev/gopls)

@@ -1,0 +1,353 @@
+---
+title: "Type Conversion"
+description: "Convert between Go types explicitly, including numeric conversions, string and byte conversions, named types, and interface assertions."
+---
+
+Go never converts types implicitly. If a value of one type is needed where another is expected, you must either convert it with `T(x)` or assert it with `x.(T)`. The distinction matters: conversions change the representation, while assertions inspect an interface's dynamic type.
+
+## Overview
+
+The conversion syntax is a type followed by a parenthesized expression:
+
+```go
+var i int = 42
+var f float64 = float64(i)
+var b byte = byte(i)
+```
+
+A conversion is legal when the source value can be represented by the destination type, or when the language defines a representation-changing rule (for example, `int` to `string`). Unlike C, there are no implicit promotions in expressions: `int` and `int64` cannot be added without converting one side.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var a int = 1
+	var b int64 = 2
+
+	// fmt.Println(a + b) // compile error: mismatched types
+	fmt.Println(int64(a) + b)
+}
+```
+
+## Numeric conversions
+
+Numeric conversions preserve the bit pattern as far as the destination width allows. Narrowing truncates the high bits, which for unsigned types means wrapping modulo a power of two and for signed types means two's complement reinterpretation.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var i int = 300
+	fmt.Println(byte(i)) // 44: 300 mod 256
+
+	var f float64 = 3.99
+	fmt.Println(int(f))    // 3: truncates toward zero
+	fmt.Println(int(-3.99)) // -3
+
+	var u uint = 5
+	fmt.Println(int(u) - 10) // -5
+}
+```
+
+Floating-point to integer conversion discards the fractional part. It does not round. Converting a float that is out of range for the destination is implementation-specific and should be avoided.
+
+<Callout type="warn" title="Narrowing can silently corrupt data">
+`byte(i)` compiles for any integer `i`, even when the value does not fit. Check ranges before narrowing values that come from users or the network.
+</Callout>
+
+## String and rune conversions
+
+String conversions have special rules that surprise newcomers:
+
+| Expression | Result | Meaning |
+| --- | --- | --- |
+| `string(65)` | `"A"` | Integer treated as a Unicode code point |
+| `string(rune(65))` | `"A"` | Explicit, vet-clean form |
+| `string(rune(0x1F600))` | `"😀"` | Code point encoded as UTF-8 |
+| `[]byte("go")` | `[103 111]` | UTF-8 bytes |
+| `string([]byte{103, 111})` | `"go"` | Bytes interpreted as UTF-8 |
+| `[]rune("hé")` | `[104 233]` | Code points |
+| `string([]rune{104, 233})` | `"hé"` | Code points encoded as UTF-8 |
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(string(rune(65)))      // A
+	fmt.Println(string(rune(0x1F600))) // 😀
+
+	b := []byte("go")
+	fmt.Println(b, string(b))
+
+	r := []rune("hé")
+	fmt.Println(r, string(r))
+}
+```
+
+Converting an integer to a string directly is legal but `go vet` flags it because the intent is usually a decimal representation. Use `strconv.Itoa` for numbers and `string(rune(n))` for code points.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	fmt.Println(string(rune(65))) // A
+	fmt.Println(strconv.Itoa(65)) // 65
+}
+```
+
+## Named types and aliases
+
+A defined type is a new type with the same underlying type. Values of two defined types with the same underlying type convert explicitly, but never implicitly. An alias is just another spelling of the same type, so no conversion is needed.
+
+```go
+package main
+
+import "fmt"
+
+type UserID int64
+type OrderID int64
+
+type MyInt = int // alias
+type YourInt int // defined type
+
+func main() {
+	var uid UserID = 42
+	var oid OrderID = OrderID(uid)
+	fmt.Println(uid, oid)
+
+	var a MyInt = 1
+	var b int = a // identical type, no conversion
+	fmt.Println(b)
+
+	var c YourInt = 2
+	// var d int = c // compile error
+	var d int = int(c)
+	fmt.Println(d)
+}
+```
+
+Conversions also work between composite types with identical underlying types, such as two named slice types over `[]byte`.
+
+```go
+package main
+
+import "fmt"
+
+type Bytes []byte
+
+func main() {
+	raw := []byte("xyz")
+	custom := Bytes(raw)
+	fmt.Println(string(custom))
+
+	s := string(custom)
+	fmt.Println(len(s))
+}
+```
+
+<Callout type="info" title="Struct conversion">
+Structs with identical field names, types, and order are convertible even when field tags differ. This is occasionally useful when adapting between packages, but explicit mapping is clearer in most code.
+</Callout>
+
+## Conversion versus assertion
+
+A conversion works on values whose types are known statically. A type assertion extracts the dynamic value stored in an interface. They are not interchangeable.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var v any = "hello"
+
+	s, ok := v.(string)
+	fmt.Println(s, ok)
+
+	n, ok := v.(int)
+	fmt.Println(n, ok)
+
+	// n2 := v.(int) // panic: interface conversion: string is not int
+
+	// var x int = int(v) // compile error: need a type assertion
+}
+```
+
+Use the comma-ok form whenever the dynamic type is not guaranteed. A type switch is the idiomatic way to branch on several possible types; see [Interfaces](/docs/fundamentals/interfaces) for the full pattern.
+
+## Converting text with strconv
+
+`strconv` handles conversions between strings and numeric or boolean values. These are not language conversions: they parse text and can fail.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	n, err := strconv.Atoi("123")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(n + 1)
+
+	s := strconv.Itoa(456)
+	fmt.Println(s + "!")
+
+	f, err := strconv.ParseFloat("3.14", 64)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(f * 2)
+
+	ok, err := strconv.ParseBool("true")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(ok)
+}
+```
+
+`strconv.FormatInt`, `strconv.ParseInt`, and `strconv.FormatFloat` cover bases and precision. The [strconv package guide](/docs/standard-library/strconv) covers them in depth.
+
+## Practical examples
+
+### Temperature conversion with defined types
+
+```go
+package main
+
+import "fmt"
+
+type Celsius float64
+type Fahrenheit float64
+
+func (c Celsius) Fahrenheit() Fahrenheit {
+	return Fahrenheit(c*9/5 + 32)
+}
+
+func main() {
+	temps := []Celsius{-40, 0, 37, 100}
+	for _, c := range temps {
+		fmt.Printf("%6.1f C = %6.1f F\n", float64(c), float64(c.Fahrenheit()))
+	}
+}
+```
+
+The method makes the conversion explicit at the type level, and the `float64` conversions in `Printf` are only for formatting.
+
+### Encoding and decoding bytes
+
+```go
+package main
+
+import (
+	"encoding/base64"
+	"fmt"
+)
+
+func main() {
+	original := "Go conversions"
+	encoded := base64.StdEncoding.EncodeToString([]byte(original))
+	fmt.Println(encoded)
+
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		fmt.Println("decode error:", err)
+		return
+	}
+	fmt.Println(string(decoded))
+}
+```
+
+`EncodeToString` takes `[]byte`, so the string is converted explicitly. `DecodeString` returns `[]byte`, which is converted back to a string for display.
+
+### Safe narrowing
+
+```go
+package main
+
+import (
+	"fmt"
+)
+
+func toInt8(n int) (int8, error) {
+	if n < -128 || n > 127 {
+		return 0, fmt.Errorf("%d does not fit in int8", n)
+	}
+	return int8(n), nil
+}
+
+func main() {
+	for _, n := range []int{100, 200, -129} {
+		v, err := toInt8(n)
+		if err != nil {
+			fmt.Println("skip:", err)
+			continue
+		}
+		fmt.Println(v)
+	}
+}
+```
+
+The range check prevents the silent wrap that a raw `int8(n)` would produce.
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+| --- | --- | --- |
+| `string(65)` for `"65"` | `"A"` | `strconv.Itoa(65)` |
+| `int(3.99)` expecting 4 | Gets 3 | Use `math.Round` before converting |
+| `int8(200)` | Wraps to -56 | Check the range first |
+| Adding `int` and `int64` | Compile error | Convert one operand |
+| `int(anyValue)` | Compile error | Type assertion `v.(int)` |
+| Asserting without `ok` | Panics on mismatch | Use `v, ok := x.(T)` |
+| Assuming `[]byte(s)` shares memory | It copies | Convert back after mutation |
+| Using `unsafe.Pointer` for ordinary conversions | Fragile and non-portable | Use the type system |
+
+## Best practices
+
+- Convert at the edges of your program: parsing input, calling APIs, and formatting output.
+- Define named types for domain identifiers and convert once at the boundary.
+- Use `strconv` for text and numbers; never rely on `string(int)` for display.
+- Check ranges before narrowing numeric types.
+- Use the comma-ok assertion whenever the dynamic type is uncertain.
+- Prefer explicit helper functions or methods over scattered conversions.
+- Avoid `unsafe` unless you can justify it with a benchmark and a clear invariant.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'The type system these rules apply to.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Type assertions and type switches.' },
+    { title: 'strconv', href: '/docs/standard-library/strconv', description: 'Parsing and formatting numbers as text.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'Working with strings without needless conversions.' },
+    { title: 'Operators', href: '/docs/fundamentals/operators', description: 'Arithmetic rules that require matching types.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Conversions](https://go.dev/ref/spec#Conversions)
+- [The Go Programming Language Specification: Type assertions](https://go.dev/ref/spec#Type_assertions)
+- [Go Blog: Strings, bytes, runes and characters in Go](https://go.dev/blog/strings)
+- [Package strconv](https://pkg.go.dev/strconv)
+- [Go by Example: Type Conversions](https://gobyexample.com/type-conversions)

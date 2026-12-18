@@ -1,0 +1,320 @@
+---
+title: "Testing with Testify"
+description: "Write clearer Go tests with testify: assert and require, readable diffs, test suites, mocks and async Eventually assertions."
+---
+
+`github.com/stretchr/testify` is the most widely used testing toolkit in Go. It adds `assert` and `require` packages with expressive functions and useful failure diffs, a `suite` package for grouped lifecycle tests, and a small `mock` package for interface doubles. The standard `testing` package still runs everything; testify only changes how you express checks.
+
+<PackageCard
+  name="Testify"
+  description="Common assertions, require checks, test suites and mocks for Go tests."
+  repo="https://github.com/stretchr/testify"
+  docs="https://pkg.go.dev/github.com/stretchr/testify"
+  install="go get github.com/stretchr/testify"
+  importPath="github.com/stretchr/testify"
+  tags={['Testing', 'Assertions', 'Mocks']}
+/>
+
+## Installation
+
+```bash
+go get github.com/stretchr/testify
+```
+
+Import only the subpackages you use: `github.com/stretchr/testify/assert`, `.../require`, `.../suite` and `.../mock`.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. Testify is test-only code, so it never ships in your binary, but it still affects the toolchain needed to run `go test`.
+
+## assert vs require
+
+The two packages expose the same set of checks with one crucial difference:
+
+| Package | On failure | Use when |
+| --- | --- | --- |
+| `assert` | Records the failure, continues the test | Checking independent values; you want to see all failures at once |
+| `require` | Calls `t.FailNow`, stopping the current test goroutine | A failure makes the rest of the test meaningless or unsafe (nil dereference, setup error) |
+
+`require` is implemented in terms of `assert` plus `t.FailNow()`. That means it must be called from the goroutine running the test — never from a goroutine you started with `go`. Use `assert` there and record the result, or send the error back over a channel.
+
+A typical pattern is `require` for setup and invariants, `assert` for the assertions you want reported together:
+
+```go
+user, err := repo.Find(ctx, "u-1")
+require.NoError(t, err)
+require.NotNil(t, user)
+
+assert.Equal(t, "ada@example.com", user.Email)
+assert.Len(t, user.Roles, 2)
+assert.True(t, user.Active)
+```
+
+## Common assertions
+
+| Function | Checks |
+| --- | --- |
+| `Equal(t, expected, actual)` | Deep equality with `reflect.DeepEqual` |
+| `NotEqual(t, expected, actual)` | Values differ |
+| `True(t, value)` / `False(t, value)` | Boolean value |
+| `Nil(t, value)` / `NotNil(t, value)` | Nil interface or typed nil pointer |
+| `NoError(t, err)` / `Error(t, err)` | Error absence or presence |
+| `ErrorIs(t, err, target)` | `errors.Is(err, target)` |
+| `ErrorAs(t, err, target)` | `errors.As(err, target)` |
+| `Contains(t, haystack, needle)` | Substring, element or map key |
+| `Len(t, value, n)` / `Empty(t, value)` | Length or zero length |
+| `JSONEq(t, expectedJSON, actualJSON)` | Semantic JSON equality ignoring formatting and key order |
+| `Eventually(t, condition, waitFor, tick)` | Condition becomes true within a timeout |
+| `ElementsMatch(t, expected, actual)` | Slices equal regardless of order |
+
+Every function accepts optional `msgAndArgs ...any`, appended to the failure message: `assert.Equal(t, 42, got, "answer for %s", name)`. Most functions return `bool`, so you can branch when an assertion is expensive or a follow-up only makes sense if the first check passes.
+
+## Practical examples
+
+### Unit test with subtests
+
+```go title="user.go"
+package user
+
+import "errors"
+
+type User struct {
+	ID    string
+	Email string
+}
+
+var ErrNotFound = errors.New("user not found")
+
+func FindUser(id string) (*User, error) {
+	if id == "u-1" {
+		return &User{ID: "u-1", Email: "ada@example.com"}, nil
+	}
+	return nil, ErrNotFound
+}
+```
+
+```go title="user_test.go"
+package user
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestFindUser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns the user", func(t *testing.T) {
+		t.Parallel()
+
+		u, err := FindUser("u-1")
+		require.NoError(t, err)
+		require.NotNil(t, u)
+
+		assert.Equal(t, "u-1", u.ID)
+		assert.Contains(t, u.Email, "@example.com")
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		t.Parallel()
+
+		u, err := FindUser("")
+		require.Error(t, err)
+		assert.Nil(t, u)
+		assert.ErrorIs(t, err, ErrNotFound)
+	})
+}
+```
+
+`require.NoError` followed by `require.NotNil` is not redundant: `NoError` only proves the error is nil, and `NotNil` stops the test before dereferencing. Subtests with `t.Run` keep each case isolated and runnable with `go test -run TestFindUser/unknown_id`.
+
+### Test suites with shared lifecycle
+
+```go title="store_test.go"
+package store
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/suite"
+)
+
+type Store struct {
+	data map[string]string
+}
+
+func NewStore() *Store { return &Store{data: map[string]string{}} }
+
+func (s *Store) Put(k, v string) { s.data[k] = v }
+func (s *Store) Get(k string) string { return s.data[k] }
+func (s *Store) Clear() { s.data = map[string]string{} }
+
+type StoreSuite struct {
+	suite.Suite
+	store *Store
+}
+
+func (s *StoreSuite) SetupTest() {
+	s.store = NewStore()
+}
+
+func (s *StoreSuite) TearDownTest() {
+	s.store.Clear()
+}
+
+func (s *StoreSuite) TestPutAndGet() {
+	s.store.Put("k", "v")
+	s.Require().Equal("v", s.store.Get("k"))
+	s.Equal(1, len(s.store.data))
+}
+
+func (s *StoreSuite) TestGetMissing() {
+	s.Empty(s.store.Get("missing"))
+}
+
+func TestStoreSuite(t *testing.T) {
+	suite.Run(t, new(StoreSuite))
+}
+```
+
+`suite.Suite` embeds `*assert.Assertions` and exposes `Assertions()` and `Require()`. Lifecycle hooks are detected by interface: `SetupSuite`, `TearDownSuite`, `SetupTest`, `TearDownTest`, `BeforeTest`, `AfterTest`. Each `TestXxx` method on the suite becomes a subtest named after the method. Suites suit stateful components that need expensive shared setup (`SetupSuite`) or a fresh fixture per test (`SetupTest`).
+
+### Mocking an interface
+
+```go title="welcome_test.go"
+package notify
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+type Mailer interface {
+	Send(to, subject, body string) error
+}
+
+func SendWelcome(m Mailer, to string) error {
+	return m.Send(to, "Welcome", "Thanks for signing up.")
+}
+
+type MailerMock struct {
+	mock.Mock
+}
+
+func (m *MailerMock) Send(to, subject, body string) error {
+	args := m.Called(to, subject, body)
+	return args.Error(0)
+}
+
+func TestSendWelcome(t *testing.T) {
+	m := new(MailerMock)
+	m.On("Send", "ada@example.com", "Welcome", mock.AnythingOfType("string")).
+		Return(nil).
+		Once()
+
+	err := SendWelcome(m, "ada@example.com")
+	require.NoError(t, err)
+	assert.True(t, m.AssertExpectations(t))
+}
+```
+
+`mock.Mock` records calls made through `m.Called(args...)`. `On` defines a method name and argument matchers; `Return` declares the results; `Once`, `Twice`, `Times(n)` and `Maybe` constrain how often it must occur. `AssertExpectations` verifies the expectations were met. Other useful matchers are `mock.Anything`, `mock.MatchedBy(func(x string) bool)` and `mock.IsType`. The method name is a string, so a typo only shows up when the expectation is unmet at runtime — a hand-written fake avoids that failure mode.
+
+### Async assertions and JSON comparison
+
+```go title="jobs_test.go"
+package jobs
+
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWaitsForCompletion(t *testing.T) {
+	var done atomic.Bool
+
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		done.Store(true)
+	}()
+
+	assert.Eventually(t, done.Load, time.Second, 5*time.Millisecond, "job should finish")
+
+	want := `{"id":1,"status":"ok"}`
+	got := `{"status":"ok","id":1}`
+	assert.JSONEq(t, want, got)
+	require.NotEmpty(t, got)
+}
+```
+
+`Eventually` polls `condition` every `tick` until it returns true or `waitFor` elapses. `assert.EventuallyWithT` hands a `*assert.CollectT` to the condition so you can run several assertions per tick without failing the test early. `assert.Never` is the inverse, and `assert.WithinDuration` compares times with tolerance.
+
+## Production use cases
+
+- Table-driven unit tests and subtests where `require` validates setup and `assert` checks multiple outputs.
+- Integration tests using `suite` to open a database once in `SetupSuite` and clean tables in `SetupTest`.
+- Handler tests that mock repositories, mailers or payment gateways with `testify/mock`.
+- Concurrency and worker tests that wait for a condition with `Eventually` instead of sleeping a fixed duration.
+
+## Best practices
+
+- **Prefer `require` for anything that could panic.** Nil pointer checks, slice indexing and type assertions should stop the test.
+- **Do not call `require` in spawned goroutines.** `FailNow` must run on the test goroutine.
+- **Assert values, not just absence of errors.** `require.NoError` plus `assert.Equal` on the result is the minimum useful check.
+- **Use `ErrorIs`/`ErrorAs` instead of string matching** on errors, unless the error message is the contract.
+- **Keep mocks honest.** Assert expectations and prefer a hand-written fake when behaviour matters more than recorded calls.
+- **Avoid `Suite` for stateless functions.** Plain `t.Run` subtests are simpler and play better with parallel execution.
+- **Never use `time.Sleep` to wait for asynchronous work.** `Eventually` makes tests faster and less flaky.
+- **Capture loop variables explicitly only on pre-1.22 toolchains.** Since Go 1.22 loop variables are per-iteration, so `t.Run(name, func(t *testing.T) { ... })` captures safely.
+
+## Limitations
+
+- Most comparisons use reflection, so failure messages can be verbose and custom types need sensible formatting.
+- `mock.On("Method", ...)` identifies methods by string; mismatches surface only at assertion time.
+- `require` relies on `runtime.Goexit`, which interacts badly with subtests when used in helper goroutines.
+- The `suite` package adds hidden control flow through optional interfaces and can make test order assumptions tempting.
+- Testify is an extra dependency and assertion style is not to everyone's taste; standard `testing` with direct comparisons is acceptable and has no dependencies.
+- `assert.Equal` uses `reflect.DeepEqual`, not `==`; it compares unexported fields too, which can surprise for types with internal caches.
+
+## Comparison with the testing package and GoMock
+
+| Aspect | testify | standard `testing` | GoMock |
+| --- | --- | --- | --- |
+| Assertions | Rich helpers with diffs | Manual `if got != want { t.Errorf(...) }` | N/A (used with assertions) |
+| Dependencies | One library, several subpackages | None | Mock generator plus runtime library |
+| Setup/teardown | `suite` hooks | `t.Cleanup`, `TestMain` | `gomock.NewController(t)` cleanup |
+| Mock style | Hand-written mocks embedding `mock.Mock`, or `mockgen` support | Hand-written fakes | Generated type-safe mocks with call ordering |
+| Type safety of expectations | Strings and reflection | N/A | Generated methods, typed matchers |
+
+Common stacks: standard `testing` + testify assertions + hand-written fakes, or standard `testing` + testify + GoMock for large interfaces. Testify does not replace `go test`; it only shortens the checks inside it.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'GoMock', href: '/docs/essential-packages/gomock', description: 'Generated, type-safe mocks for interfaces.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Table-driven tests and subtests with the testing package.' },
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Structuring many cases with slices of test cases.' },
+    { title: 'Mocking', href: '/docs/testing/mocking', description: 'Interfaces, fakes and choosing a mocking strategy.' },
+    { title: 'Test Coverage', href: '/docs/testing/test-coverage', description: 'Measuring coverage across packages and suites.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/stretchr/testify](https://github.com/stretchr/testify)
+- Package documentation: [pkg.go.dev/github.com/stretchr/testify](https://pkg.go.dev/github.com/stretchr/testify)
+- `assert`: [pkg.go.dev/github.com/stretchr/testify/assert](https://pkg.go.dev/github.com/stretchr/testify/assert)
+- `require`: [pkg.go.dev/github.com/stretchr/testify/require](https://pkg.go.dev/github.com/stretchr/testify/require)
+- `suite`: [pkg.go.dev/github.com/stretchr/testify/suite](https://pkg.go.dev/github.com/stretchr/testify/suite)
+- `mock`: [pkg.go.dev/github.com/stretchr/testify/mock](https://pkg.go.dev/github.com/stretchr/testify/mock)
+- Go `testing` package: [pkg.go.dev/testing](https://pkg.go.dev/testing)

@@ -1,0 +1,380 @@
+---
+title: "Database/SQL"
+description: "Use database/sql connection pools, queries, transactions, prepared statements, NULL types, and context deadlines with any SQL driver."
+---
+
+`database/sql` is a generic database interface. It does not implement a database protocol itself; it manages connection
+pools and transactions, and delegates the wire protocol to a driver registered under a short name. Your application uses
+the same `*sql.DB` API whether the driver talks to PostgreSQL, MySQL, or SQLite.
+
+## Overview
+
+| Type or function | Role |
+| --- | --- |
+| `sql.Open` | Validate arguments and prepare a pool; does **not** connect |
+| `*sql.DB` | Long-lived, concurrency-safe pool of connections |
+| `*sql.Rows` | Result cursor for `QueryContext` |
+| `*sql.Row` | Single-row result for `QueryRowContext` |
+| `sql.Result` | `RowsAffected` and `LastInsertId` from `ExecContext` |
+| `*sql.Tx` | Transaction bound to one connection |
+| `*sql.Stmt` | Prepared statement reusable across calls |
+| `sql.NullString`, `sql.NullInt64`, `sql.NullTime`, … | Scan nullable columns |
+
+A driver registers itself with `sql.Register` in an `init` function, which is why it is imported for side effects only.
+This page uses the pgx standard-library driver:
+
+```go
+import (
+	"database/sql"
+
+	_ "github.com/jackc/pgx/v5/stdlib" // registers driver "pgx"
+)
+```
+
+Other drivers exist under their own import paths; the database/sql code is unchanged. Placeholders are driver-specific:
+PostgreSQL and pgx use `$1, $2`, while MySQL and SQLite drivers use `?`.
+
+## Opening and configuring a pool
+
+`sql.Open` rarely returns an error for valid arguments, and it never proves the database is reachable. Call
+`PingContext` at startup to verify connectivity and credentials.
+
+```go
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+type User struct {
+	ID        int64
+	Name      string
+	Email     sql.NullString
+	CreatedAt time.Time
+}
+
+func main() {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		fmt.Fprintln(os.Stderr, "DATABASE_URL is required")
+		os.Exit(1)
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "ping:", err)
+		os.Exit(1)
+	}
+
+	user, err := getUser(ctx, db, 42)
+	if errors.Is(err, sql.ErrNoRows) {
+		fmt.Println("user not found")
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "query:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%+v\n", user)
+}
+
+func getUser(ctx context.Context, db *sql.DB, id int64) (User, error) {
+	const query = `SELECT id, name, email, created_at FROM users WHERE id = $1`
+
+	var u User
+	err := db.QueryRowContext(ctx, query, id).Scan(&u.ID, &u.Name, &u.Email, &u.CreatedAt)
+	if err != nil {
+		return User{}, fmt.Errorf("get user %d: %w", id, err)
+	}
+	return u, nil
+}
+```
+
+Pool settings to reason about:
+
+| Method | Default | Effect |
+| --- | --- | --- |
+| `SetMaxOpenConns` | Unlimited | Caps concurrent connections; protects the database |
+| `SetMaxIdleConns` | 2 | Idle connections kept for reuse; set near max open to avoid churn |
+| `SetConnMaxLifetime` | Unlimited | Retires connections; helps with load balancers and credential rotation |
+| `SetConnMaxIdleTime` | Unlimited | Closes connections idle for too long |
+
+Create the `*sql.DB` once per process and pass it around. Opening one per request exhausts the database and defeats
+pooling. It is safe for concurrent use by multiple goroutines.
+
+## Querying rows
+
+`QueryContext` returns a cursor. Iterate with `Next`, extract columns with `Scan`, check `rows.Err()` after the loop, and
+always `Close`. The `Close` releases the connection back to the pool; without it, a partial read can pin a connection.
+
+```go
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func listUsers(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, name, email FROM users ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("query users: %w", err)
+	}
+	defer rows.Close()
+
+	var out []string
+	for rows.Next() {
+		var (
+			id    int64
+			name  string
+			email sql.NullString
+		)
+		if err := rows.Scan(&id, &name, &email); err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		label := fmt.Sprintf("%d:%s", id, name)
+		if email.Valid {
+			label += " <" + email.String + ">"
+		}
+		out = append(out, label)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate users: %w", err)
+	}
+	return out, nil
+}
+
+func main() {
+	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	names, err := listUsers(context.Background(), db)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "list:", err)
+		os.Exit(1)
+	}
+	for _, n := range names {
+		fmt.Println(n)
+	}
+}
+```
+
+Scan destinations must match the selected columns in number and order. A `NULL` cannot be scanned into a plain `string`,
+`int64`, or `time.Time`; it produces a conversion error. Options:
+
+- Use `sql.NullString`, `sql.NullInt64`, `sql.NullFloat64`, `sql.NullBool`, `sql.NullTime`, checking `.Valid`.
+- Select a default with `COALESCE(email, '')` when NULL has no distinct meaning.
+- Use a pointer field if the distinction between missing and empty must be preserved through the rest of the program.
+
+Do not issue another query on the same transaction while rows are still open; a transaction has one connection. Gather
+the IDs first, close the rows, then run follow-up queries.
+
+## Executing writes
+
+`ExecContext` runs statements that do not return rows: `INSERT`, `UPDATE`, `DELETE`, and DDL. Use it for one-off writes
+and the `sql.Result` methods to inspect the effect.
+
+```go
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	stmt, err := db.PrepareContext(ctx, `INSERT INTO users (name, email) VALUES ($1, $2)`)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "prepare:", err)
+		os.Exit(1)
+	}
+	defer stmt.Close()
+
+	people := [][2]string{{"Ada", "ada@example.com"}, {"Grace", "grace@example.com"}}
+	for _, p := range people {
+		res, err := stmt.ExecContext(ctx, p[0], p[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "insert:", err)
+			os.Exit(1)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "rows affected:", err)
+			os.Exit(1)
+		}
+		fmt.Println("inserted rows:", n)
+	}
+}
+```
+
+Reference `sql.Result.LastInsertId` only for drivers that support it; PostgreSQL does not. Use `INSERT ... RETURNING id`
+with `QueryRowContext` there. Always pass values as query arguments. Never format values into SQL with `fmt.Sprintf`:
+that is how SQL injection happens.
+
+## Transactions
+
+A transaction is bound to a single connection. `BeginTx` accepts options for isolation and read-only mode, and every
+query inside it must use the `*sql.Tx` value (calling `db.QueryContext` runs outside the transaction).
+
+```go
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func transfer(ctx context.Context, db *sql.DB, from, to, amount int64) (err error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if _, err := tx.ExecContext(ctx, `UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND balance >= $1`, amount, from); err != nil {
+		return fmt.Errorf("debit: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE accounts SET balance = balance + $1 WHERE id = $2`, amount, to); err != nil {
+		return fmt.Errorf("credit: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+func main() {
+	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	if err := transfer(context.Background(), db, 1, 2, 500); err != nil {
+		fmt.Fprintln(os.Stderr, "transfer:", err)
+		os.Exit(1)
+	}
+	fmt.Println("transfer complete")
+}
+```
+
+Rules for transactions:
+
+- Always roll back on every error path. Calling `Rollback` after `Commit` returns `sql.ErrTxDone` and is harmless, so a
+  plain `defer tx.Rollback()` is also a valid pattern when you do not use named returns.
+- A transaction is not safe for concurrent use; one goroutine drives it.
+- The context passed to `BeginTx` also governs the transaction; cancellation aborts it.
+- Keep transactions short. Do not perform HTTP calls or sleep while holding locks.
+- Set `ReadOnly: true` for read-only transactions so the database can optimize and reject writes.
+
+## Context, prepared statements, and errors
+
+All operations that can block have context variants: `ExecContext`, `QueryContext`, `QueryRowContext`, `PrepareContext`,
+`BeginTx`, `PingContext`. Use them instead of the non-context forms in servers so request cancellation and deadlines reach
+the database.
+
+Prepared statements (`db.PrepareContext` or `tx.PrepareContext`) are useful when the same statement runs many times, such
+as batch inserts. They save parsing and planning on the server. For a single query, calling `db.QueryContext` directly is
+simpler and lets the driver decide whether to prepare it. Driver-specific error details are available by inspecting the
+driver error type with `errors.As`; keep that code near the driver integration and translate it to domain errors.
+
+<Callout type="warn" title="ErrNoRows only comes from QueryRow">
+`QueryRowContext(...).Scan(...)` returns `sql.ErrNoRows` when no row matched. Check it with `errors.Is`. A `QueryContext`
+loop that finds no rows returns no error at all, just an empty result. Do not treat zero rows as an error.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Opening `*sql.DB` per request | Exhausts connections and memory | One pool per process |
+| Skipping `PingContext` | Bad credentials fail on the first request | Ping at startup |
+| Ignoring `rows.Err()` | Mid-stream errors are lost | Check after the loop |
+| Forgetting `rows.Close()` | Connections stay pinned | `defer rows.Close()` immediately |
+| Scanning NULL into `string` | Conversion error | `sql.NullString` or `COALESCE` |
+| Leaving default pool settings | Only 2 idle connections, unlimited open | Tune all four pool settings |
+| Formatting values into SQL | SQL injection | Pass arguments to `QueryContext` |
+| Rollback forgotten on error | Locks held until timeout | `defer tx.Rollback()` |
+
+## Best practices
+
+- Wrap the pool and query functions in a small repository layer; pass `context.Context` explicitly.
+- Use `time.Duration` timeouts at the request layer; the driver and pool honor context deadlines.
+- Prefer `BEGIN`/`COMMIT` around multi-statement invariants and keep them short.
+- Return wrapped errors with the operation and record ID: `fmt.Errorf("load user %d: %w", id, err)`.
+- Map `sql.ErrNoRows` to your domain's "not found" at the repository boundary.
+- Log queries and timings without binding values that contain personal data.
+- For PostgreSQL-specific features, use pgx directly; `database/sql` trades driver features for portability.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Context', href: '/docs/standard-library/context', description: 'Deadlines and cancellation for queries.' },
+    { title: 'PGX', href: '/docs/essential-packages/pgx', description: 'The PostgreSQL driver used in these examples.' },
+    { title: 'GORM', href: '/docs/essential-packages/gorm', description: 'An ORM alternative built on database/sql.' },
+    { title: 'SQLC', href: '/docs/essential-packages/sqlc', description: 'Generate type-safe Go from SQL queries.' },
+    { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Logging database operations and latency.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `database/sql`](https://pkg.go.dev/database/sql)
+- [`sql.DB`](https://pkg.go.dev/database/sql#DB)
+- [`sql.Tx`](https://pkg.go.dev/database/sql#Tx)
+- [`sql.NullString`](https://pkg.go.dev/database/sql#NullString)
+- [Go database tutorial](https://go.dev/doc/tutorial/database-access)
+- [pgx standard library driver](https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib)

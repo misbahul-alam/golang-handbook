@@ -1,0 +1,338 @@
+---
+title: "Dependency Management"
+description: "Manage Go modules with go.mod and go.sum, semantic import versioning, MVS, tidy, vendoring, private modules, and govulncheck."
+---
+
+Go modules are the unit of dependency management: a module is a set of packages versioned together, described by a `go.mod` file and verified by a `go.sum` file. The toolchain resolves versions with minimal version selection, downloads them through a proxy, and checks them against a checksum database. This page covers the workflow and the decisions around it.
+
+## Overview
+
+| File or command | Role |
+|---|---|
+| `go.mod` | Module path, Go version, requirements, `replace` and `tool` directives |
+| `go.sum` | Cryptographic hashes of module contents; commit it |
+| `go mod init` | Create `go.mod` for a new module |
+| `go get` | Add or upgrade a dependency |
+| `go mod tidy` | Reconcile `go.mod` and `go.sum` with the source |
+| `go mod why`, `go mod graph` | Explain why a module is required |
+| `go list -m all` | Print the selected build list |
+| `go mod vendor` | Copy dependencies into `vendor/` |
+
+## go.mod and go.sum
+
+A module is defined by a `go.mod` at its root. The `module` line is the import path prefix; the `go` line declares the minimum language and toolchain version.
+
+```text title="go.mod"
+module example.com/app
+
+go 1.24
+
+require github.com/google/uuid v1.6.0
+```
+
+`go.sum` records the expected content hash of every module version used in the build. It is generated and maintained by the `go` command, never edited by hand. Commit both files: `go.mod` states intent, `go.sum` makes builds reproducible and tamper-evident.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+)
+
+func main() {
+	id := uuid.New()
+	fmt.Println(id.String())
+}
+```
+
+## Creating and adding modules
+
+```bash
+# Initialize a module in the current directory.
+go mod init example.com/app
+
+# Add a dependency at its latest version.
+go get github.com/google/uuid@latest
+
+# Add a specific version.
+go get github.com/google/uuid@v1.6.0
+
+# Upgrade patch releases of all dependencies.
+go get -u=patch ./...
+
+# Remove unused requirements and add missing ones.
+go mod tidy
+
+# Download modules into the local module cache.
+go mod download
+```
+
+`go get` updates `go.mod` and `go.sum`. Requirements not imported directly are recorded with an `// indirect` comment; `go mod tidy` recomputes both lists from the import graph and is the command to run after adding, moving, or deleting packages. In CI, verify the files are clean without writing:
+
+```bash
+go mod tidy -diff
+```
+
+## Semantic import versioning
+
+Go modules follow semantic versioning with a path rule: major version 0 and 1 have no suffix; version 2 and above include the major version in the module path.
+
+```text
+example.com/lib          v1.4.0  -> import "example.com/lib"
+example.com/lib/v2       v2.1.0  -> import "example.com/lib/v2"
+example.com/lib/v3       v3.0.0  -> import "example.com/lib/v3"
+```
+
+A v2 module declares its path in `go.mod`:
+
+```text title="go.mod"
+module example.com/lib/v2
+
+go 1.24
+```
+
+Consumers install and import it with the suffix:
+
+```bash
+go get example.com/lib/v2@v2.1.0
+```
+
+The rule lets v1 and v2 of a library coexist in one build. When you release a breaking change, bump the module path; never reuse a tag or redefine what v1 means. Pre-release versions (`v1.2.0-beta.1`) sort before the release and are only selected when explicitly requested or when no stable version satisfies the requirement.
+
+## Minimal version selection
+
+Go uses minimal version selection (MVS). Each module in the build list requires minimum versions of its dependencies, and the selected version for any module is the **highest minimum** among all requirements — not the newest release.
+
+```text
+app requires lib v1.2.0 and helper v1.0.0
+helper requires lib v1.3.0
+build list selects lib v1.3.0
+```
+
+MVS makes builds reproducible: adding a dependency does not silently upgrade unrelated modules, and the build list depends only on the `go.mod` files in the graph. To move to a newer version, change a requirement explicitly:
+
+```bash
+# Upgrade a single module.
+go get example.com/lib@v1.5.0
+
+# Upgrade every module to the latest version (check tests and release notes).
+go get -u ./...
+
+# Inspect available upgrades without changing go.mod.
+go list -m -u all
+```
+
+## Inspecting the dependency graph
+
+```bash
+# Every module selected for the build.
+go list -m all
+
+# Modules with newer versions available.
+go list -m -u all
+
+# Published versions of one module.
+go list -m -versions example.com/lib
+
+# Why is this module in the build?
+go mod why -m example.com/lib
+
+# Edges of the module graph.
+go mod graph | head -20
+
+# Verify cached modules against go.sum.
+go mod verify
+```
+
+`go mod why` answers the most common review question about a dependency: which package imports it. If the answer is "the main module does not need this package", run `go mod tidy`.
+
+## Vendoring
+
+Vendoring copies dependency source into `vendor/` and makes builds independent of the module proxy and network.
+
+```bash
+go mod vendor
+go test ./...
+```
+
+With Go 1.14 and later, builds automatically use `vendor/` when it exists and `vendor/modules.txt` matches `go.mod`. Pass `-mod=readonly` or `-mod=mod` to control resolution behavior explicitly. After updating dependencies, re-run `go mod vendor`; CI should run `go mod vendor && git diff --exit-code vendor` if vendoring is required. Vendor only when you need offline builds, auditability of third-party source, or strict control over dependency contents; otherwise the module cache and proxy are simpler.
+
+## The replace directive
+
+`replace` rewrites where a module resolves, useful for local development against a sibling module or for testing a fork.
+
+```text title="go.mod"
+module example.com/app
+
+go 1.24
+
+require example.com/lib v1.4.0
+
+// Local development only; remove before merging.
+replace example.com/lib => ../lib
+
+// Or redirect to a fork:
+// replace example.com/lib v1.4.0 => example.com/fork v1.4.1
+```
+
+Cautions:
+
+- `replace` applies only in the main module. It has no effect when your module is consumed as a dependency, so it cannot fix a problem for downstream users.
+- A local filesystem replacement makes CI fail on another machine. Never commit a `replace` pointing to `../`.
+- Prefer publishing a fork under its own path, or waiting for an upstream fix, before shipping a replacement.
+- `go mod tidy` keeps replacements because they are explicit directives; review them in every PR.
+
+## Private modules
+
+The `go` command fetches public modules through `GOPROXY` and verifies them against `GOSUMDB`. For private repositories, tell the toolchain which paths are private so it bypasses the proxy and checksum database and fetches directly over git:
+
+```bash
+# Mark private module paths. GOPRIVATE sets defaults for GONOPROXY and GONOSUMDB.
+go env -w GOPRIVATE='github.com/mycorp/*,gitlab.example.com/*'
+
+# Explicit form if you need different settings:
+go env -w GONOPROXY='github.com/mycorp/*'
+go env -w GONOSUMDB='github.com/mycorp/*'
+
+# Fetch the remaining modules directly if the proxy cannot serve them.
+go env -w GOPROXY='https://proxy.golang.org,direct'
+```
+
+Configure git credentials for those hosts (SSH keys, a `.netrc` file, or a credential helper). `go env -w` persists values in the user's `go/env` file. Avoid storing tokens in that file; rely on your git credential setup. In CI, set `GOPRIVATE` as an environment variable and provide a read-only token with access to the private repositories.
+
+## Toolchains
+
+Since Go 1.21, `go.mod` can declare a suggested toolchain in addition to the minimum `go` version:
+
+```text title="go.mod"
+module example.com/app
+
+go 1.24.0
+
+toolchain go1.24.2
+```
+
+The `go` line is the minimum language version your code requires. The `toolchain` line names the toolchain the author used; a Go command with `GOTOOLCHAIN=auto` (the default) downloads and runs a newer toolchain when a module requires one, and refuses to build when the local toolchain is older than the `go` line.
+
+| Setting | Effect |
+|---|---|
+| `GOTOOLCHAIN=auto` | Use local if new enough, otherwise download the required toolchain |
+| `GOTOOLCHAIN=local` | Never download; fail if the local toolchain is too old |
+| `GOTOOLCHAIN=go1.24.2` | Always run the named toolchain |
+
+Keep the `go` line current enough to use the language features you rely on, and bump it deliberately — raising it drops support for older toolchains for everyone who imports your module.
+
+## Vulnerability scanning
+
+`govulncheck` reports known vulnerabilities that are reachable from your code by analyzing the Go vulnerability database and your call graph.
+
+```bash
+go install golang.org/x/vuln/cmd/govulncheck@latest
+
+# Scan the packages in the module.
+govulncheck ./...
+
+# Machine-readable output for CI tooling.
+govulncheck -json ./...
+```
+
+`govulncheck` reports only vulnerabilities with a reachable call path, which keeps noise low. Run it on a schedule as well as on pull requests, because new advisories are published for unchanged code.
+
+```yaml title=".github/workflows/vulncheck.yml"
+name: vulncheck
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  push:
+    branches: [main]
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: govulncheck ./...
+```
+
+## Tool dependencies
+
+Go 1.24 added a `tool` directive so build tools are versioned in the same module as the code they build:
+
+```bash
+# Record the tool as a dependency and add it to go.mod.
+go get -tool go.uber.org/mock/mockgen@latest
+
+# Run it with the module's pinned version.
+go tool mockgen -source=notify.go -destination=mock_notify_test.go -package=notify
+```
+
+```text title="go.mod"
+module example.com/app
+
+go 1.24
+
+tool go.uber.org/mock/mockgen
+```
+
+Older projects use a `tools.go` file with a `//go:build tools` constraint and blank imports. The `tool` directive avoids the separate file and ensures everyone runs the same version.
+
+## Dependency hygiene
+
+- **Minimize the dependency count.** Every module is code you do not control, with its own dependencies, license, and security posture. The standard library is large; check it before reaching for a package.
+- **Evaluate before adopting.** Look at release activity, test coverage, open security issues, license, and the size of its transitive graph.
+- **Review `go.mod` and `go.sum` changes in pull requests.** An unexplained major upgrade or a deleted checksum deserves a question.
+- **Automate upgrades with Renovate or Dependabot.** Group patch updates, run tests and `govulncheck` on the PR, and auto-merge only when CI is green.
+- **Read release notes for breaking changes.** Semantic versioning is a signal, not a guarantee; test upgrades with `go test -race ./...`.
+- **Pin tools, not libraries to branches.** Use tagged versions; `@master` makes builds non-reproducible.
+- **Remove unused modules.** `go mod tidy` does this; so does `go get example.com/pkg@none` for a specific requirement.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Editing `go.sum` by hand | Broken or insecure builds | Let the `go` command manage it |
+| Committing a local `replace` | CI fails on other machines | Remove before merge |
+| `go get -u ./...` without testing | Silent breaking changes | Run tests and read release notes |
+| Importing `example.com/lib/v2` without `/v2` path | Compile or resolution errors | Match the module path exactly |
+| Deleting `go.sum` lines that look unneeded | `go mod verify` and builds fail | Run `go mod tidy` instead |
+| Vendoring without updating on changes | Stale dependency code | Re-run `go mod vendor` |
+| Ignoring indirect requirements | Tidy removes or re-adds them | Commit the tidy `go.mod` |
+| Depending on `@latest` in scripts | Unreproducible builds | Pin a version |
+
+## Best practices
+
+1. **Commit `go.mod` and `go.sum`.** Lockfiles belong in version control.
+2. **Run `go mod tidy` in every PR that changes imports.** Add `go mod tidy -diff` to CI to catch drift.
+3. **Choose dependencies deliberately.** Fewer, well-maintained modules age better than a broad dependency tree.
+4. **Upgrade regularly in small batches.** Small, tested upgrades are easier to debug than a yearly jump.
+5. **Scan continuously with `govulncheck`.** Schedule it weekly and on every push to `main`.
+6. **Avoid `replace` in released code.** If you need a fork, publish it under its own path.
+7. **Keep private module paths in `GOPRIVATE`.** Pair it with scoped credentials in CI.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Modules', href: '/docs/getting-started/modules', description: 'Introduction to Go modules.' },
+    { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'go commands and environment variables.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Where go.mod belongs and module layouts.' },
+    { title: 'Code Review', href: '/docs/best-practices/code-review', description: 'Reviewing dependency changes.' },
+    { title: 'GoMock', href: '/docs/essential-packages/gomock', description: 'Pinning a tool dependency with mockgen.' },
+  ]}
+/>
+
+## Official references
+
+- [Go modules reference](https://go.dev/ref/mod)
+- [Go documentation: Managing dependencies](https://go.dev/doc/modules/managing-dependencies)
+- [Go documentation: Module version numbering](https://go.dev/doc/modules/version-numbers)
+- [Go vulnerability management](https://go.dev/doc/security/vuln/)
+- [`govulncheck` documentation](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
+- [Go 1.24 release notes](https://go.dev/doc/go1.24)

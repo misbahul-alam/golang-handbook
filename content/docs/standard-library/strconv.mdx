@@ -1,0 +1,258 @@
+---
+title: "strconv"
+description: "Convert between strings and numbers in Go with strconv: Itoa, Atoi, ParseInt, ParseFloat, Quote, error handling and base conversions."
+---
+
+`strconv` converts between strings and the basic Go types: integers, floats, booleans. It is the package behind every configuration parser, query-string decoder, and command-line flag. It is also considerably faster than `fmt` for single-value conversions because it avoids reflection and format parsing.
+
+## Overview
+
+The package splits into four groups:
+
+| Direction | Functions |
+| --- | --- |
+| Integer to string | `Itoa`, `FormatInt`, `FormatUint`, `AppendInt`, `AppendUint` |
+| String to integer | `Atoi`, `ParseInt`, `ParseUint` |
+| Float to string | `FormatFloat`, `AppendFloat` |
+| String to float | `ParseFloat` |
+| Boolean | `FormatBool`, `ParseBool`, `AppendBool` |
+| Quoting | `Quote`, `QuoteToASCII`, `QuoteRune`, `Unquote`, `UnquoteChar`, `AppendQuote` |
+
+`Atoi` and `Itoa` are shortcuts for the common decimal, machine-word-sized case. `FormatInt` and `ParseInt` take an explicit base, which is what you need for hex identifiers, binary flags, or protocol fields.
+
+## Integers
+
+`ParseInt(s, base, bitSize)` returns an `int64` and accepts bases from 2 to 36. A base of `0` means "infer from the prefix": `0x` for hex, `0o` for octal, `0b` for binary, and a leading `0` for octal. `bitSize` (0, 8, 16, 32, 64) bounds the result; 0 means `int`.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	n, err := strconv.Atoi("42")
+	fmt.Println(n, err)
+
+	bad, err := strconv.Atoi("4x")
+	fmt.Println(bad, err)
+
+	fmt.Printf("%q\n", strconv.Itoa(-17))
+
+	v, err := strconv.ParseInt("-0x1f", 0, 64)
+	fmt.Println(v, err)
+
+	u, err := strconv.ParseUint("18446744073709551615", 10, 64)
+	fmt.Println(u, err)
+
+	fmt.Println(strconv.FormatInt(255, 2))
+	fmt.Println(strconv.FormatInt(-255, 16))
+}
+```
+
+`FormatInt` accepts negative values; `FormatUint` does not. For hexadecimal output with a prefix, use `fmt.Sprintf("%#x", v)` or prepend `0x` yourself.
+
+### Bases and overflow
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	for _, s := range []string{"1010", "0b1010", "0o17", "0x1f", "017"} {
+		v, err := strconv.ParseInt(s, 0, 64)
+		fmt.Printf("%-8s -> %2d err=%v\n", s, v, err)
+	}
+
+	// 255 does not fit in int8, so the value is clamped and ErrRange is returned.
+	v, err := strconv.ParseInt("ff", 16, 8)
+	fmt.Println(v, err)
+
+	fmt.Println(strconv.FormatUint(255, 16))
+}
+```
+
+On range errors the returned value is the closest representable number (`math.MaxInt64`, `math.MaxInt8`, and so on), not zero. Check the error before using the value.
+
+## Floats
+
+`ParseFloat(s, bitSize)` always returns a `float64`; `bitSize` 32 means the value is rounded to `float32` precision before being returned. `FormatFloat(f, fmt, prec, bitSize)` takes a format byte:
+
+| Format | Meaning | Example for 1234.5678 |
+| --- | --- | --- |
+| `'f'` | no exponent | `1234.567800` |
+| `'e'` | scientific notation | `1.234568e+03` |
+| `'g'` | shortest of `f`/`e` | `1234.5678` |
+| `'x'` | hexadecimal mantissa | `0x1.34a456p+10` |
+
+A precision of `-1` asks for the smallest number of digits that parses back to the same value. That is what `%v` uses.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+func main() {
+	f, err := strconv.ParseFloat("3.14159", 64)
+	fmt.Println(f, err)
+
+	f, err = strconv.ParseFloat("1e309", 64)
+	fmt.Println(f, err, math.IsInf(f, 1))
+
+	for _, prec := range []int{-1, 2, 6} {
+		fmt.Printf("%-3d %s\n", prec, strconv.FormatFloat(2.0/3.0, 'f', prec, 64))
+	}
+
+	fmt.Println(strconv.FormatFloat(1234.5678, 'e', 3, 64))
+	fmt.Println(strconv.FormatFloat(1234.5678, 'g', -1, 64))
+
+	b, err := strconv.ParseBool("TRUE")
+	fmt.Println(b, err)
+	fmt.Println(strconv.FormatBool(false))
+}
+```
+
+`ParseFloat` accepts `"NaN"`, `"Inf"`, and `"+Inf"`. Overflow yields `±Inf` together with `ErrRange`, so a check of `math.IsInf` alone is not enough to detect bad input.
+
+## Quoting and unquoting
+
+`strconv.Quote` produces a double-quoted Go string literal with escapes. `Unquote` reverses it, accepting double-quoted, back-quoted, and single-quoted forms. This pair is useful for logs, debugging output, and generating Go source.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	original := "tab\there\nnewline and 世界"
+	quoted := strconv.Quote(original)
+	fmt.Println(quoted)
+
+	back, err := strconv.Unquote(quoted)
+	fmt.Println(back == original, err)
+
+	fmt.Println(strconv.QuoteToASCII("héllo"))
+	fmt.Println(strconv.QuoteRune('世'))
+	fmt.Println(strconv.QuoteRuneToASCII('世'))
+
+	decoded, err := strconv.Unquote(`"caf\u00e9"`)
+	fmt.Println(decoded, err)
+}
+```
+
+`QuoteToASCII` escapes every non-ASCII rune as `\uXXXX`, which keeps output safe for systems that cannot handle UTF-8.
+
+## Handling errors
+
+Parse failures return a `*strconv.NumError` that records the function name, the offending input, and the underlying cause: `ErrSyntax` for malformed input, `ErrRange` for values outside the target type. Both are exposed as sentinels, so `errors.Is` works without a type assertion.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	_, err := strconv.ParseInt("99999999999999999999", 10, 64)
+	fmt.Println(err)
+	fmt.Println("range:", errors.Is(err, strconv.ErrRange))
+	fmt.Println("syntax:", errors.Is(err, strconv.ErrSyntax))
+
+	_, err = strconv.ParseFloat("abc", 64)
+	var numErr *strconv.NumError
+	if errors.As(err, &numErr) {
+		fmt.Printf("func=%s num=%q underlying=%v\n", numErr.Func, numErr.Num, numErr.Err)
+	}
+
+	_, err = strconv.Atoi("12.5")
+	fmt.Println(err)
+}
+```
+
+Do not match on the error string. `errors.Is(err, strconv.ErrRange)` and `errors.Is(err, strconv.ErrSyntax)` are stable across Go versions; the message is not.
+
+## Performance: append instead of format
+
+Every `strconv.Itoa` and `FormatFloat` call allocates a string. The `Append*` family writes into an existing byte slice, which makes them suitable for building JSON-like payloads, CSV rows, or protocol frames in hot paths.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	buf := make([]byte, 0, 64)
+	buf = append(buf, "id="...)
+	buf = strconv.AppendInt(buf, 1<<40, 10)
+	buf = append(buf, ',')
+	buf = strconv.AppendQuote(buf, "ok")
+	buf = append(buf, ',')
+	buf = strconv.AppendBool(buf, true)
+	buf = append(buf, ',')
+	buf = strconv.AppendFloat(buf, 0.5, 'f', 2, 64)
+	fmt.Println(string(buf))
+
+	fmt.Println(len(buf), cap(buf))
+}
+```
+
+As a rule of thumb, `strconv` is several times faster than `fmt.Sprintf("%d", n)` for a single value and allocates once instead of twice. `fmt` remains the right choice when you need padding, alignment, or several values in one string.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Ignoring the error from `Atoi` | Silent zero values | Check `err` |
+| `ParseInt(s, 10, 32)` then storing in `int64` | Unexpected truncation assumptions | Use `bitSize` 64 or `Atoi` |
+| Assuming base 10 when parsing `0x...` | `ErrSyntax` | Pass base 0 or 16 |
+| Using `ParseFloat` without checking `ErrRange` | Accepting `+Inf` as valid input | Check `err` explicitly |
+| `strconv.Itoa` in a tight loop | Allocation churn | `AppendInt` into a reusable buffer |
+| `Unquote` on arbitrary user input | Errors on invalid escapes | Treat failure as validation failure |
+| Comparing `NumError` by string | Breaks between versions | `errors.Is` / `errors.As` |
+
+## Best practices
+
+- Validate numeric input at the boundary (HTTP handler, CLI parser, config loader) and return a descriptive error that includes the field name.
+- Prefer `Atoi` for ordinary decimal integers and `ParseInt` with an explicit base for identifiers and flags.
+- Use `ParseUint` for values that are semantically unsigned, such as sizes and ports.
+- When parsing a port, check the range explicitly: `ParseUint(s, 10, 16)` gives you 0–65535 without extra code.
+- Use `FormatFloat(v, 'f', -1, 64)` to avoid trailing zeros in user-facing output.
+- Use `Append*` helpers when assembling many values into one byte slice.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'fmt', href: '/docs/standard-library/fmt', description: 'Formatted output with width and verbs.' },
+    { title: 'strings', href: '/docs/standard-library/strings', description: 'Split and trim the text before parsing it.' },
+    { title: 'bytes', href: '/docs/standard-library/bytes', description: 'Buffers that pair well with AppendInt.' },
+    { title: 'Type conversion', href: '/docs/fundamentals/type-conversion', description: 'Conversions between numeric types.' },
+    { title: 'Error handling', href: '/docs/best-practices/error-handling', description: 'Designing validation errors.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/strconv](https://pkg.go.dev/strconv)
+- [pkg.go.dev/strconv#NumError](https://pkg.go.dev/strconv#NumError)
+- [Go by Example: Number Parsing](https://gobyexample.com/number-parsing)
+- [Go by Example: String Functions](https://gobyexample.com/string-functions)

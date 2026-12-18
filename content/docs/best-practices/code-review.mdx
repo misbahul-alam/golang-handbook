@@ -1,0 +1,295 @@
+---
+title: "Code Review"
+description: "A practical Go code review checklist covering correctness, errors, concurrency, API design, tests, performance, security, docs, and etiquette."
+---
+
+Code review in Go is less about style debates and more about catching defects that compilers and tests miss: a goroutine that never exits, an error that is logged and returned, a query built with string concatenation. This page provides a checklist you can apply to pull requests and a set of habits that make reviews faster and kinder.
+
+## Overview
+
+Aim reviews at behavior and maintainability, in roughly this priority order:
+
+1. **Correctness** — does it do what it claims for all inputs?
+2. **Safety** — races, leaks, security, data loss.
+3. **API and design** — will this be easy to use and change later?
+4. **Tests** — do they cover edge cases and error paths?
+5. **Performance** — only where it matters.
+6. **Readability** — names, structure, comments.
+
+Keep pull requests small. A reviewer can meaningfully review a few hundred lines at a time; a thousand-line diff gets a rubber stamp.
+
+| Area | What to verify | Blocking? |
+|---|---|---|
+| Correctness | Edge cases: nil, empty, zero, overflow, EOF | Yes |
+| Error handling | Wrapping with `%w`, `errors.Is`/`As`, no log-and-return | Yes |
+| Concurrency | Races, goroutine lifecycle, locks, no mutex copies | Yes |
+| API and naming | Small interfaces, idiomatic names, no stutter | Usually |
+| Tests | Table-driven, error paths, `go test -race` passes | Yes |
+| Performance | Avoidable allocations, N+1 queries, unbounded work | Depends |
+| Security | Input validation, parameterized SQL, no secrets | Yes |
+| Documentation | Doc comments on exported identifiers, package comment | Usually |
+| Tooling | `gofmt`, `go vet`, `staticcheck` clean | Yes |
+
+## Correctness and error handling
+
+Check what happens on the unhappy paths. Common defects:
+
+- Ignored errors (assignments to `_` without justification).
+- Returning the raw error without context, or wrapping with `%v` so `errors.Is` stops working.
+- Logging an error and returning it, producing duplicate log entries.
+- Comparisons against `err.Error()` instead of sentinel values or types.
+- Panics in library code for inputs that can be invalid at runtime.
+- Off-by-one errors in slices, pagination, and buffer sizes.
+
+```go title="before.go"
+func (s *Store) Save(ctx context.Context, u User) error {
+	if err := s.db.Save(ctx, u); err != nil {
+		log.Printf("save user: %v", err)
+		return fmt.Errorf("save failed: %v", err)
+	}
+	return nil
+}
+```
+
+```go title="after.go"
+func (s *Store) Save(ctx context.Context, u User) error {
+	if err := s.db.Save(ctx, u); err != nil {
+		return fmt.Errorf("save user %s: %w", u.ID, err)
+	}
+	return nil
+}
+```
+
+Ask for the log line to move to the boundary that handles the request, and for `%w` so callers can use `errors.Is`. The full strategy is covered in [Error Handling Best Practices](/docs/best-practices/error-handling).
+
+## Concurrency safety
+
+Every goroutine introduced in a patch needs a visible exit path, and every shared map, slice, or struct needs synchronization or ownership rules.
+
+- Is shared mutable state protected by a mutex, channel, or atomic operation?
+- Is the mutex copied anywhere? Value receivers and struct copies of types containing `sync.Mutex` are bugs; `go vet` catches some cases.
+- Does each goroutine stop when its `context.Context` is cancelled or its input channel is closed?
+- Are `WaitGroup.Add` calls made before starting goroutines?
+- Does a `defer` unlock or close in the right order?
+- Does any code write to a closed channel or close a channel from the receiver side?
+
+```go title="before.go"
+type Server struct {
+	ids   []string
+	cache map[string]string
+}
+
+func (s *Server) Refresh() {
+	for _, id := range s.ids {
+		go func() {
+			s.cache[id] = s.load(id) // data race: concurrent map writes
+		}()
+	}
+}
+```
+
+```go title="after.go"
+type Server struct {
+	ids   []string
+	mu    sync.RWMutex
+	cache map[string]string
+}
+
+func (s *Server) Refresh(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
+	for _, id := range s.ids {
+		g.Go(func() error {
+			val, err := s.load(ctx, id)
+			if err != nil {
+				return err
+			}
+			s.mu.Lock()
+			s.cache[id] = val
+			s.mu.Unlock()
+			return nil
+		})
+	}
+	return g.Wait()
+}
+```
+
+The fix bounds concurrency through `errgroup`, propagates the first error, and runs `go test -race ./...` clean. On Go 1.22 and later, loop variables are per-iteration, so the closure no longer needs a local copy of `id`.
+
+## API design and naming
+
+- Are interfaces small and defined by the consumer, not the producer?
+- Do exported names avoid stutter with the package name?
+- Are constructors `New`/`NewX`, getters unprefixed (`Name()` not `GetName()`), and receivers short and consistent?
+- Does the change add an exported symbol that will need support forever? Could it stay unexported for now?
+- Are options and configuration explicit rather than global variables?
+- Does a function take a `context.Context` as its first parameter when it does I/O?
+
+See [Naming Conventions](/docs/best-practices/naming-conventions) and [Idiomatic Go](/docs/best-practices/idiomatic-go) for the conventions to reference in comments.
+
+## Tests
+
+- Do new behaviors come with tests that fail without the change?
+- Are cases table-driven, with names that describe the scenario?
+- Are error paths asserted with `errors.Is` or `errors.As` rather than message strings?
+- Do tests exercise boundaries and invalid input, not only the happy path?
+- Do tests clean up with `t.Cleanup` and avoid `time.Sleep`?
+- Does the suite pass with `go test -race ./...`?
+- Are integration-only changes covered by tests or at least documented?
+
+## Performance
+
+Only block a PR on performance when the change affects a hot path or introduces an obvious regression:
+
+- Allocations inside hot loops, especially from `fmt.Sprintf`, string concatenation, and boxing into `any`.
+- N+1 database queries or per-row network calls that could be batched.
+- Unbounded goroutines, caches, or buffers driven by user input.
+- Missing `http.Client` reuse or connection pooling.
+- Holding a lock while doing I/O.
+
+For suspected issues, ask for a benchmark rather than speculating. Micro-optimizations that make code harder to read without a measured benefit should be declined.
+
+## Security basics
+
+- **Validate input at boundaries.** Check lengths, ranges, and formats; reject unexpected JSON fields or bodies that are too large.
+- **Use parameterized queries.** Never build SQL with string concatenation or `fmt.Sprintf`.
+- **Never log secrets.** Tokens, passwords, session IDs, and full request bodies must be redacted.
+- **Use `crypto/rand`** for tokens and keys; `math/rand` is predictable.
+- **Check authorization, not just authentication.** Verify the caller may act on the specific resource.
+- **Set timeouts on servers and clients.** Slowloris and hung dependencies are availability issues.
+- **Keep secrets out of source and tests.** Environment variables or secret managers, never committed defaults.
+
+```go title="users_before.go"
+package users
+
+import (
+	"context"
+	"database/sql"
+)
+
+func countByEmail(ctx context.Context, db *sql.DB, email string) (int, error) {
+	q := "SELECT count(*) FROM users WHERE email = '" + email + "'"
+	var n int
+	err := db.QueryRowContext(ctx, q).Scan(&n)
+	return n, err
+}
+```
+
+```go title="users_after.go"
+package users
+
+import (
+	"context"
+	"database/sql"
+)
+
+func countByEmail(ctx context.Context, db *sql.DB, email string) (int, error) {
+	const q = "SELECT count(*) FROM users WHERE email = $1"
+	var n int
+	err := db.QueryRowContext(ctx, q, email).Scan(&n)
+	return n, err
+}
+```
+
+Placeholder syntax depends on the driver (`$1` for PostgreSQL, `?` for MySQL and SQLite); the principle is the same: user input is a parameter, never part of the statement text.
+
+## Documentation and comments
+
+- Every exported identifier has a doc comment that starts with its name.
+- Every package has a package comment, usually in `doc.go` or the primary file.
+- Comments explain **why**, not what; the code already says what.
+- Doc comments for error-prone functions document which errors can be returned.
+- Deprecated APIs are marked with a `Deprecated:` paragraph.
+
+```go title="store.go"
+// Package store persists users and sessions in a SQL database.
+package store
+
+// Store reads and writes users.
+type Store struct {
+	db *sql.DB
+}
+
+// UserByID returns the user with the given ID.
+// It returns ErrNotFound when no such user exists.
+func (s *Store) UserByID(ctx context.Context, id string) (*User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, email FROM users WHERE id = $1`, id).Scan(&u.ID, &u.Email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("user %s: %w", id, err)
+	}
+	return &u, nil
+}
+```
+
+## Tooling and formatting
+
+Formatting is not a review topic in Go; automate it:
+
+```bash
+gofmt -l .                # list files that are not formatted
+gofmt -w .                # format them
+go vet ./...              # suspicious constructs
+staticcheck ./...         # optional deeper static analysis
+go test -race ./...       # tests with race detector
+go mod tidy -diff         # verify module files are tidy
+```
+
+CI should run these checks so reviewers never comment on formatting. A clean `go vet` and `-race` run are prerequisites for approval.
+
+## Review etiquette
+
+- **Review the code, not the author.** Ask questions and explain reasoning.
+- **Label severity.** Prefix optional suggestions with `nit:` so the author knows they are not blocking.
+- **Offer alternatives.** "This can race with X; would a mutex or a channel per worker work here?" is easier to act on than "this is wrong".
+- **Explain why, and link to docs or code.** A concrete guideline or example ends debates faster than opinion.
+- **Limit comments to what matters.** Ten nits bury one real bug.
+- **Approve with follow-ups** for minor issues; do not block a good change on style preferences.
+- **Respond to every comment**, even if the answer is a short explanation or a follow-up ticket.
+
+## Common review comments
+
+| Comment | Meaning |
+|---|---|
+| "This goroutine outlives the request; tie it to `ctx`." | Missing cancellation path |
+| "This map is written from two goroutines without a lock." | Data race |
+| "Wrap with `%w` and log at the handler." | Error handled twice, matching broken |
+| "Could we add a table case for the error path?" | Missing negative test |
+| "This copies a `sync.Mutex`; use a pointer receiver." | Value receiver on a lock-bearing type |
+| "Parameterize the query instead of concatenating." | SQL injection risk |
+| "This exported function needs a doc comment starting with its name." | Documentation convention |
+| "nit: `n` reads better than `numElements` in this loop." | Optional style suggestion |
+| "Can this interface live next to the caller instead?" | Consumer-side interface design |
+
+## Best practices
+
+1. **Read the PR description and tests first.** They reveal intent faster than the diff.
+2. **Check tests fail without the change.** A test that passes before and after proves nothing.
+3. **Prioritize blocking issues and label the rest.** Separate correctness from preference.
+4. **Ask for a benchmark before performance changes.** Evidence over speculation.
+5. **Use checklists rather than memory.** The table at the top of this page fits in a PR template.
+6. **Follow up on unresolved threads.** Review is complete when concerns are addressed or tracked.
+7. **Keep the bar consistent.** Apply the same scrutiny to senior and junior authors.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Error Handling Best Practices', href: '/docs/best-practices/error-handling', description: 'Error design and logging rules.' },
+    { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Races, leaks, and deadlocks to look for.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Idioms reviewers expect to see.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Leaks and retention patterns.' },
+    { title: 'Naming Conventions', href: '/docs/best-practices/naming-conventions', description: 'Names that need no comment.' },
+  ]}
+/>
+
+## Official references
+
+- [Effective Go](https://go.dev/doc/effective_go)
+- [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
+- [Go wiki: Go Test Comments](https://go.dev/wiki/TestComments)
+- [Go documentation: Diagnostics](https://go.dev/doc/diagnostics)
+- [`go vet`](https://pkg.go.dev/cmd/vet)

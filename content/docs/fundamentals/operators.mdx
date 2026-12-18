@@ -1,0 +1,462 @@
+---
+title: "Operators"
+description: "Use Go arithmetic, comparison, logical, bitwise, and assignment operators, with precedence rules and overflow and division edge cases."
+---
+
+Operators combine values into expressions. Go's operator set is small and strictly typed: both operands must usually have the same type, and there are no implicit numeric promotions. This page covers each operator group, the precedence table, and the runtime edge cases worth knowing.
+
+## Overview
+
+Go operators fall into these groups:
+
+| Group | Operators |
+| --- | --- |
+| Arithmetic | `+`, `-`, `*`, `/`, `%` |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Logical | `&&`, `\|\|`, `!` |
+| Bitwise | `&`, `\|`, `^`, `&^`, `<<`, `>>` |
+| Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=`, `&^=` |
+| Increment/decrement | `++`, `--` (statements, not expressions) |
+| Other | `&` (address of), `*` (dereference), `<-` (channel), `.` (selector), `[]` (index) |
+
+## Arithmetic operators
+
+`+`, `-`, `*`, and `/` work on integers, floats, and complex numbers. `%` works only on integers. The result type is the type of the operands.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	a, b := 17, 5
+	fmt.Println(a+b, a-b, a*b, a/b, a%b)
+
+	f, g := 7.5, 2.5
+	fmt.Println(f+g, f-g, f*g, f/g)
+
+	c1 := complex(1, 2)
+	c2 := complex(3, 4)
+	fmt.Println(c1 + c2)
+}
+```
+
+### Integer division and modulo
+
+Integer division truncates toward zero, and the remainder has the sign of the dividend. This differs from languages where `%` always returns a non-negative value.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(7/2, 7%2)   // 3 1
+	fmt.Println(-7/2, -7%2) // -3 -1
+	fmt.Println(7/-2, 7%-2) // -3 1
+}
+```
+
+If you need a non-negative remainder, normalize it yourself:
+
+```go
+func mod(a, b int) int {
+	m := a % b
+	if m < 0 {
+		m += b
+	}
+	return m
+}
+```
+
+### Division by zero
+
+Integer division by a zero variable panics at runtime. Division by a constant zero is a compile-time error. Floating-point division by zero produces `+Inf`, `-Inf`, or `NaN` according to IEEE 754.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var zero int
+
+	// fmt.Println(1 / zero) // panic: integer divide by zero
+
+	fmt.Println(1.0 / float64(zero))
+	fmt.Println(-1.0 / float64(zero))
+	fmt.Println(0.0 / float64(zero))
+}
+```
+
+### Integer overflow
+
+Signed and unsigned integer overflow wraps according to two's complement rules. This is defined behavior in Go, not undefined behavior as in C, but it is usually still a bug.
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	var x int8 = math.MaxInt8
+	x++
+	fmt.Println(x) // -128
+
+	var u uint8
+	u--
+	fmt.Println(u) // 255
+
+	// fmt.Println(math.MaxInt64 + 1) // compile error: constant overflows int64
+}
+```
+
+The commented line does not compile because constant arithmetic is checked exactly. Overflow only occurs at runtime, when values are stored in variables.
+
+## Comparison operators
+
+Comparisons return an untyped boolean. Operands must be comparable and of the same type, or one must be an untyped constant convertible to the other's type.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	a, b := 3, 5
+	fmt.Println(a == b, a != b, a < b, a <= b, a > b, a >= b)
+
+	s1, s2 := "go", "golang"
+	fmt.Println(s1 < s2) // true: lexicographic byte comparison
+
+	fmt.Println(3 == 3.0) // true: untyped constant 3.0 is representable as int
+}
+```
+
+Slices, maps, and functions are not comparable with `<`, `==`, or `!=`, except for comparison with `nil`. Structs and arrays are comparable if all their fields or elements are comparable.
+
+```go
+package main
+
+import "fmt"
+
+type Point struct {
+	X, Y int
+}
+
+func main() {
+	p1 := Point{1, 2}
+	p2 := Point{1, 2}
+	fmt.Println(p1 == p2) // true
+
+	s1 := []int{1, 2}
+	// fmt.Println(s1 == []int{1, 2}) // compile error: slices are not comparable
+	fmt.Println(s1 == nil)
+}
+```
+
+Use `slices.Equal` for element-wise slice comparison.
+
+## Logical operators
+
+`&&` and `||` are short-circuit operators: the right operand is evaluated only when the result is not already determined. `!` negates a boolean. Operands must be `bool`; there is no truthiness.
+
+```go
+package main
+
+import "fmt"
+
+func check(name string, result bool) bool {
+	fmt.Println("evaluated", name)
+	return result
+}
+
+func main() {
+	fmt.Println(check("a", false) && check("b", true))
+	fmt.Println(check("c", true) || check("d", false))
+	fmt.Println(!true)
+}
+```
+
+Short-circuiting is the basis of safe nil checks: `if p != nil && p.Field > 0` never dereferences a nil `p`.
+
+## Bitwise operators and shifts
+
+Bitwise operators work on integers:
+
+| Operator | Name | Example (`a = 0b1100`, `b = 0b1010`) |
+| --- | --- | --- |
+| `&` | AND | `a & b` = `0b1000` |
+| `\|` | OR | `a \| b` = `0b1110` |
+| `^` | XOR | `a ^ b` = `0b0110` |
+| `&^` | AND NOT (bit clear) | `a &^ b` = `0b0100` |
+| `<<` | Left shift | `a << 1` = `0b11000` |
+| `>>` | Right shift | `a >> 1` = `0b0110` |
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var a uint8 = 0b1100
+	var b uint8 = 0b1010
+
+	fmt.Printf("%04b\n", a&b)
+	fmt.Printf("%04b\n", a|b)
+	fmt.Printf("%04b\n", a^b)
+	fmt.Printf("%04b\n", a&^b)
+
+	fmt.Println(1<<3, 16>>2)
+	fmt.Println(^a) // unary complement within uint8: 243
+}
+```
+
+`^` is overloaded: binary XOR and unary bitwise complement. The unary form is not "not" in the boolean sense.
+
+Shifts require an unsigned shift count (or an untyped constant that is non-negative). A negative runtime shift count panics. Shifting by more than the operand width yields zero, not a panic.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var n uint = 3
+	fmt.Println(1 << n)
+
+	var count int = -1
+	// fmt.Println(1 << count) // panic: negative shift amount
+}
+```
+
+<Callout type="info" title="Shifts are not exponentiation">
+`2 ^ 10` is XOR and evaluates to 8, not 1024. Use `1 << 10` for powers of two, or `math.Pow` for general exponentiation.
+</Callout>
+
+## Assignment and compound assignment
+
+`=` assigns. Compound operators combine an operation with assignment. The left operand is evaluated once.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	n := 10
+	n += 5
+	n -= 3
+	n *= 2
+	n /= 4
+	n %= 5
+	fmt.Println(n) // 1
+
+	x := 0b1100
+	x &= 0b1010
+	x |= 0b0001
+	x <<= 2
+	fmt.Println(x) // 36
+}
+```
+
+`++` and `--` are statements, not expressions, and cannot be used inside a larger expression.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	i := 0
+	i++
+	i++
+	fmt.Println(i) // 2
+
+	// j := i++ // compile error: i++ is not an expression
+}
+```
+
+## Operator precedence
+
+Higher precedence binds tighter. Use parentheses when the intent is not obvious.
+
+| Precedence | Operators |
+| --- | --- |
+| 5 | `*`, `/`, `%`, `<<`, `>>`, `&`, `&^` |
+| 4 | `+`, `-`, `\|`, `^` |
+| 3 | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| 2 | `&&` |
+| 1 | `\|\|` |
+
+Note that shifts bind tighter than addition, unlike C.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(2 + 3*4)     // 14
+	fmt.Println((2 + 3) * 4) // 20
+	fmt.Println(1<<2 + 1)    // 5: (1 << 2) + 1
+	fmt.Println(1 << (2 + 1)) // 8
+}
+```
+
+## String concatenation
+
+`+` concatenates strings, and `+=` appends in place (allocating a new string each time). For loops that build large strings, use `strings.Builder`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	first, last := "Ada", "Lovelace"
+	full := first + " " + last
+	fmt.Println(full)
+
+	var b strings.Builder
+	for i := 0; i < 3; i++ {
+		fmt.Fprintf(&b, "%d,", i)
+	}
+	fmt.Println(b.String())
+}
+```
+
+## Practical examples
+
+### Permission flags
+
+```go
+package main
+
+import "fmt"
+
+type Permission uint8
+
+const (
+	Read Permission = 1 << iota
+	Write
+	Execute
+)
+
+func (p Permission) Has(flag Permission) bool {
+	return p&flag != 0
+}
+
+func main() {
+	perm := Read | Write
+	fmt.Println(perm.Has(Read), perm.Has(Execute))
+
+	perm |= Execute
+	perm &^= Write
+	fmt.Println(perm.Has(Write), perm.Has(Execute))
+}
+```
+
+Bit flags are compact, composable, and cheap to check. The `&^=` operator removes a flag without affecting the others.
+
+### Overflow-safe accumulation
+
+```go
+package main
+
+import "fmt"
+
+func sum(values []int32) (int64, error) {
+	var total int64
+	for _, v := range values {
+		total += int64(v)
+		if total > 1<<62 {
+			return 0, fmt.Errorf("sum too large: %d", total)
+		}
+	}
+	return total, nil
+}
+
+func main() {
+	total, err := sum([]int32{1, 2, 3, 4})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(total)
+}
+```
+
+Widening to `int64` before adding avoids `int32` overflow. The guard is illustrative; choose a limit that matches your domain.
+
+### Comparing floats safely
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func almostEqual(a, b, tolerance float64) bool {
+	return math.Abs(a-b) <= tolerance
+}
+
+func main() {
+	a := 0.1 + 0.2
+	b := 0.3
+
+	fmt.Println(a == b)
+	fmt.Println(almostEqual(a, b, 1e-9))
+}
+```
+
+## Common mistakes
+
+| Mistake | Explanation | Fix |
+| --- | --- | --- |
+| `7 / 2` expecting 3.5 | Integer division truncates | Convert to `float64` first |
+| `2 ^ 10` expecting 1024 | `^` is XOR | Use `1 << 10` or `math.Pow` |
+| `&` where `&&` is meant | Bitwise AND on booleans does not compile | Use `&&` |
+| Dividing by zero | Panics for integers | Check the divisor |
+| Comparing floats with `==` | Rounding error | Compare within a tolerance |
+| Ignoring overflow | Wraps silently | Widen the type or check bounds |
+| `i++` inside an expression | Not allowed in Go | Use a separate statement |
+| Using `%` on negative numbers | Remainder keeps the dividend's sign | Normalize when needed |
+
+## Best practices
+
+- Add parentheses around mixed bitwise and arithmetic expressions.
+- Check divisors before dividing, especially with user input.
+- Accumulate counters in a wider type when overflow is plausible.
+- Use `slices.Equal` rather than hand-written comparisons.
+- Use `strings.Builder` for concatenation in loops.
+- Prefer named constants for bit flags over raw literals.
+- Do not rely on operator precedence for readability; spell it out.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Variables', href: '/docs/fundamentals/variables', description: 'Storage for the values operators combine.' },
+    { title: 'Constants', href: '/docs/fundamentals/constants', description: 'Compile-time evaluation of expressions.' },
+    { title: 'Conditionals', href: '/docs/fundamentals/conditionals', description: 'Boolean expressions in control flow.' },
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'Numeric ranges and representation.' },
+    { title: 'Loops', href: '/docs/fundamentals/loops', description: 'Repeated arithmetic and accumulation.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Operators](https://go.dev/ref/spec#Operators)
+- [The Go Programming Language Specification: Arithmetic operators](https://go.dev/ref/spec#Arithmetic_operators)
+- [The Go Programming Language Specification: Operator precedence](https://go.dev/ref/spec#Operator_precedence)
+- [Go by Example: Arithmetic](https://gobyexample.com/arithmetic)
+- [Effective Go: Arithmetic](https://go.dev/doc/effective_go)

@@ -1,0 +1,309 @@
+---
+title: "Constants"
+description: "Use const declarations, untyped and typed constants, iota, constant expressions, and compile-time evaluation in Go."
+---
+
+Constants are immutable values known at compile time. Go's constant system is unusually expressive: untyped constants carry high precision until they are used in a typed context, and `iota` makes it easy to define related enumerations. This page explains the rules and the idioms.
+
+## Overview
+
+A constant is declared with `const` instead of `var`. Its value must be a constant expression the compiler can evaluate, and it can never be reassigned.
+
+```go
+package main
+
+import "fmt"
+
+const (
+	AppName = "golang-handbook"
+	Version = "1.0.0"
+)
+
+const Pi = 3.14159265358979323846
+
+func main() {
+	fmt.Println(AppName, Version, Pi)
+}
+```
+
+Key properties:
+
+- Constants can be declared at package level or inside functions.
+- The right-hand side must be computable at compile time: literals, other constants, and operators applied to them.
+- Function calls are not allowed, with exceptions for built-ins such as `len` on constant strings, `cap`, `real`, `imag`, `complex`, `min`, `max`, and conversions.
+- Constants have no address; you cannot take `&AppName`.
+
+## Constant declarations
+
+The `const` keyword can declare one constant or a group. Inside a group, an omitted initializer repeats the previous expression, with `iota` advancing where it appears.
+
+```go
+package main
+
+import "fmt"
+
+const (
+	StatusOK       = 200
+	StatusNotFound = 404
+)
+
+const MaxRetries = 3
+
+func main() {
+	fmt.Println(StatusOK, StatusNotFound, MaxRetries)
+}
+```
+
+Multiple names can share one line, with values matched by position:
+
+```go
+const (
+	MinPort, MaxPort = 1, 65535
+	Host, Port       = "localhost", 8080
+)
+```
+
+An omitted initializer copies the previous line's expression text, not its evaluated value. That matters when the expression contains `iota`.
+
+## Untyped and typed constants
+
+A constant declared without a type is **untyped**. It has a default type based on its literal kind, but adapts to the context where it is used as long as the value is representable.
+
+```go
+package main
+
+import "fmt"
+
+const Million = 1_000_000 // untyped integer constant
+
+func main() {
+	var i int = Million
+	var i64 int64 = Million
+	var u uint = Million
+	var f float64 = Million
+
+	fmt.Println(i, i64, u, f)
+}
+```
+
+A constant declared with an explicit type is **typed**. It only works where that type is expected or after an explicit conversion.
+
+```go
+package main
+
+import "fmt"
+
+type Celsius float64
+
+const (
+	FreezingC Celsius = 0
+	BoilingC  Celsius = 100
+)
+
+const DaysInWeek = 7 // still untyped
+
+func main() {
+	// var f float64 = FreezingC // compile error: Celsius is not float64
+	var f float64 = float64(FreezingC)
+	var n int = DaysInWeek
+
+	fmt.Println(f, n, DaysInWeek+1)
+}
+```
+
+Prefer untyped constants for general values and typed constants when the type carries meaning, such as `time.Duration` or a named enum type.
+
+## iota
+
+`iota` is a predeclared constant that is `0` on the first line of a `const` declaration and increments by one for each line in that declaration. It resets to `0` at each new `const` keyword.
+
+```go
+package main
+
+import "fmt"
+
+type Weekday int
+
+const (
+	Sunday Weekday = iota
+	Monday
+	Tuesday
+	Wednesday
+	Thursday
+	Friday
+	Saturday
+)
+
+var dayNames = [...]string{
+	"Sunday", "Monday", "Tuesday", "Wednesday",
+	"Thursday", "Friday", "Saturday",
+}
+
+func (d Weekday) String() string {
+	return dayNames[d]
+}
+
+func main() {
+	fmt.Println(Monday, Wednesday, Saturday)
+}
+```
+
+`Monday` is typed `Weekday` because the previous line's declaration, including its type and expression, is repeated. Use `_` to skip values; skipped lines still advance `iota`. For example, `KB = 1 << (10 * iota)` on the line after `_ = iota` evaluates to `1 << 10`.
+
+### Bit flags
+
+`iota` combined with a left shift produces compact bit flag sets.
+
+```go
+package main
+
+import "fmt"
+
+type Permission uint
+
+const (
+	Read Permission = 1 << iota
+	Write
+	Execute
+)
+
+func main() {
+	perm := Read | Write
+	fmt.Println(perm, perm&Read != 0, perm&Execute != 0)
+}
+```
+
+## Constant expressions and compile-time evaluation
+
+Arithmetic, comparison, logical, and bitwise operations between constants are evaluated at compile time. This enables array lengths, case labels, and other places that require a constant.
+
+```go
+package main
+
+import "fmt"
+
+const Size = 4
+
+const (
+	Width  = Size * 2
+	Height = Size + 1
+	Area   = Width * Height
+)
+
+func main() {
+	arr := [Area]int{1, 2, 3}
+	fmt.Println(Width, Height, Area, len(arr))
+}
+```
+
+Constant expressions also work with `min`, `max`, and `len` on string constants:
+
+```go
+const (
+	MaxNameLen = 64
+	BufferSize = min(MaxNameLen, 128)
+	SlugLen    = len("golang")
+)
+```
+
+### Limits and rules
+
+Untyped constants have arbitrary precision in the language definition, subject to an implementation limit of at least 256 bits for integers. A large untyped constant is valid as long as the final value fits when it reaches a typed context.
+
+```go
+package main
+
+import "fmt"
+
+const Huge = 1 << 100 // valid untyped constant
+
+func main() {
+	// var n int64 = Huge // compile error: overflows int64
+	var small int64 = Huge >> 98
+	fmt.Println(small) // 4
+}
+```
+
+Rules to remember:
+
+- A typed constant must be representable by its type. `const X int8 = 200` does not compile.
+- Untyped integer constants must be representable when assigned or converted. `const N = 1 << 100; var x int64 = N` fails.
+- Converting a fractional constant to an integer is a compile-time error: `int(1.5)` is rejected, while converting the variable `f := 1.5` truncates.
+- Shifts with a constant shift count can be part of a constant expression; if the left operand is untyped, the result stays untyped.
+
+## Practical example: status codes with labels
+
+```go
+package main
+
+import "fmt"
+
+type Status int
+
+const (
+	StatusPending Status = iota
+	StatusActive
+	StatusClosed
+)
+
+func (s Status) String() string {
+	switch s {
+	case StatusPending:
+		return "pending"
+	case StatusActive:
+		return "active"
+	case StatusClosed:
+		return "closed"
+	default:
+		return "unknown"
+	}
+}
+
+func main() {
+	for _, s := range []Status{StatusPending, StatusActive, StatusClosed} {
+		fmt.Printf("%d: %s\n", int(s), s)
+	}
+}
+```
+
+`fmt` calls `String()` automatically, so logs and error messages stay readable. Timeouts follow the same idea with a typed constant: `const ReadTimeout = 5 * time.Second` has type `time.Duration` because `time.Second` is typed.
+
+## Common mistakes
+
+| Mistake | Explanation | Fix |
+| --- | --- | --- |
+| `const x = getValue()` | Function calls are not constant expressions | Use `var` or a function |
+| Using a typed constant where another type is required | Typed constants do not convert implicitly | Use an untyped constant or convert explicitly |
+| Forgetting that `_` advances `iota` | Line numbers shift | Account for every line in the group |
+| Assuming `iota` continues across groups | It resets at each `const` keyword | Keep related values in one group |
+| `&SomeConst` | Constants have no memory address | Store the value in a `var` |
+| `const X int8 = 200` | Value overflows the type | Use a wider type |
+| `int(1.5)` as a constant | Fractional constant is not representable as an integer | Convert a variable instead |
+
+## Best practices
+
+- Prefer untyped constants for general numeric values so they adapt to the destination type.
+- Use typed constants when the type carries meaning, such as `time.Duration` or an enum type.
+- Group related constants in a single `const` block and use `iota` for sequences.
+- Implement `String()` on enum types so logs and errors remain readable.
+- Use `_` to skip unwanted `iota` values instead of meaningless names.
+- Centralize shared literals in one constants file rather than repeating them.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Variables', href: '/docs/fundamentals/variables', description: 'Mutable storage and declaration forms.' },
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'The types that constants take on.' },
+    { title: 'Operators', href: '/docs/fundamentals/operators', description: 'Operators usable in constant expressions.' },
+    { title: 'Type Conversion', href: '/docs/fundamentals/type-conversion', description: 'Explicit conversion rules for constants and values.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Constants](https://go.dev/ref/spec#Constants)
+- [The Go Programming Language Specification: Iota](https://go.dev/ref/spec#Iota)
+- [Effective Go: Constants](https://go.dev/doc/effective_go#constants)
+- [Go by Example: Constants](https://gobyexample.com/constants)
+- [Go Blog: Constants](https://go.dev/blog/constants)

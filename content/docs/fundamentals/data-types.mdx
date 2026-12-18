@@ -1,0 +1,295 @@
+---
+title: "Data Types"
+description: "Tour Go's basic types, including booleans, integers, floats, complex numbers, strings, bytes, runes, aliases, and composite types."
+---
+
+Go is a statically typed language: every expression has a type known at compile time, and values do not change type implicitly. The type system is small and regular. This page covers the predeclared basic types, how they are represented, and where the composite types fit in.
+
+## Overview
+
+| Group | Types |
+| --- | --- |
+| Boolean | `bool` |
+| Integer | `int`, `int8`, `int16`, `int32`, `int64`, `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `uintptr` |
+| Floating point | `float32`, `float64` |
+| Complex | `complex64`, `complex128` |
+| Text | `string` |
+| Aliases | `byte` (= `uint8`), `rune` (= `int32`), `any` (= `interface{}`) |
+| Composite | arrays, slices, maps, structs, pointers, functions, interfaces, channels |
+
+Each type has a zero value, and the language never leaves a variable uninitialized. See [Zero Values](/docs/fundamentals/zero-values) for the full table.
+
+## Boolean
+
+`bool` has exactly two values, `true` and `false`, and its zero value is `false`. Booleans do not convert to or from integers.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var active bool
+	ready := 10 > 3
+
+	fmt.Println(active, ready)
+	fmt.Println(!active && ready)
+}
+```
+
+## Integer types
+
+Signed integers use two's complement representation. Fixed-width types have well-defined ranges; `int` and `uint` are platform dependent.
+
+| Type | Size | Range |
+| --- | --- | --- |
+| `int8` | 8 bits | -128 to 127 |
+| `int16` | 16 bits | -32768 to 32767 |
+| `int32` | 32 bits | -2147483648 to 2147483647 |
+| `int64` | 64 bits | -9223372036854775808 to 9223372036854775807 |
+| `uint8` | 8 bits | 0 to 255 |
+| `uint16` | 16 bits | 0 to 65535 |
+| `uint32` | 32 bits | 0 to 4294967295 |
+| `uint64` | 64 bits | 0 to 18446744073709551615 |
+
+`int` is 32 bits on 32-bit platforms and 64 bits on 64-bit platforms. It is the default type for integer literals and the natural choice for counts and indices. Use fixed-width types when the width is part of a protocol, file format, or external API.
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+func main() {
+	fmt.Println("int size in bits:", strconv.IntSize)
+	fmt.Println("max int32:", math.MaxInt32)
+	fmt.Println("max uint32:", math.MaxUint32)
+	fmt.Println("min int64:", math.MinInt64)
+}
+```
+
+`uintptr` is an unsigned integer large enough to hold a pointer bit pattern. It exists for low-level operations with the `unsafe` package; ordinary code should not use it for arithmetic.
+
+## Floating-point types
+
+`float32` and `float64` follow IEEE 754. `float64` is the default for floating-point literals and the right choice for almost all numeric work. `float32` halves memory use but has noticeably less precision.
+
+Floating-point values include `+Inf`, `-Inf`, and `NaN`. `NaN` is not equal to itself, so use `math.IsNaN` rather than `==`. Binary floating point cannot represent most decimal fractions exactly, which is why direct `==` comparisons are unreliable.
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	a := 0.1 + 0.2
+	b := 0.3
+
+	fmt.Println(a == b)
+	fmt.Println(math.Abs(a-b) < 1e-9)
+}
+```
+
+<Callout type="warn" title="Do not use floats for money">
+Store currency as integer minor units (`int64` cents) or use a dedicated decimal type from a well-established library. Floating-point rounding errors accumulate quickly.
+</Callout>
+
+## Complex types
+
+Go has first-class complex numbers. `complex64` uses two `float32` values; `complex128` uses two `float64` values and is the default.
+
+```go
+c := complex(3, 4)
+fmt.Println(c, real(c), imag(c)) // (3+4i) 3 4
+```
+
+Complex numbers are rarely used outside numerical and signal-processing code, but arithmetic, equality, and conversion all work.
+
+## Strings, bytes, and runes
+
+A `string` is an immutable sequence of bytes, conventionally UTF-8 encoded. It is not a slice of runes. `len(s)` returns the number of bytes, while `for range` decodes UTF-8 and yields runes.
+
+- `byte` is an alias for `uint8`, used for raw data and ASCII.
+- `rune` is an alias for `int32`, used for Unicode code points.
+- Indexing a string yields a `byte`, not a `rune`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+func main() {
+	s := "héllo"
+	fmt.Println("bytes:", len(s))
+	fmt.Println("runes:", utf8.RuneCountInString(s))
+
+	for i, r := range s {
+		fmt.Printf("byte index %d: %q\n", i, r)
+	}
+}
+```
+
+Strings are immutable. Concatenation creates a new string, and modifying a byte requires converting to `[]byte` and back, which copies.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	s := "héllo"
+	fmt.Println(s[1])         // 195: first byte of the encoding of é
+	fmt.Println(string(s[1])) // "Ã": byte treated as a code point
+	fmt.Println([]rune(s)[1]) // 233: the actual code point é
+}
+```
+
+Converting a single byte to `string` treats it as a Unicode code point. Use `[]rune` or `range` when working with characters.
+
+## Aliases and defined types
+
+An alias introduces another name for an existing type and is identical to it. A defined type creates a new, distinct type with the same underlying type.
+
+```go
+package main
+
+import "fmt"
+
+type UserID int64   // defined type
+type AliasID = int64 // alias
+
+func main() {
+	var u UserID = 42
+	var a AliasID = 42
+
+	fmt.Printf("%T %T\n", u, a)
+	fmt.Println(u == UserID(a))
+	// var n int64 = u // compile error: distinct types
+}
+```
+
+`byte`, `rune`, and `any` are aliases. Because they are aliases, `[]byte` and `[]uint8` are the same type, and a function accepting `any` accepts every value.
+
+## Type sizes and representation
+
+A string is a two-word header (pointer and length). A slice is a three-word header (pointer, length, capacity). A map value is a pointer to a runtime header, which is why passing a map to a function is cheap and why writes are visible to the caller. Inspect sizes with `unsafe.Sizeof` only for diagnostics; avoid `unsafe` in application code.
+
+## Composite types at a glance
+
+| Type | Description | Dedicated page |
+| --- | --- | --- |
+| Array | Fixed-length sequence, value type | [Arrays](/docs/fundamentals/arrays) |
+| Slice | Growable view over an array | [Slices](/docs/fundamentals/slices) |
+| Map | Hash table with key-value pairs | [Maps](/docs/fundamentals/maps) |
+| Struct | Named collection of fields | [Structs](/docs/fundamentals/structs) |
+| Pointer | Address of a value | [Pointers](/docs/fundamentals/pointers) |
+| Function | First-class callable value | [Functions](/docs/fundamentals/functions) |
+| Interface | Set of method signatures | [Interfaces](/docs/fundamentals/interfaces) |
+
+Composite types are built from basic types and from each other. A `map[string][]User` is a map whose keys are strings and whose values are slices of `User` structs.
+
+## Conversions basics
+
+Go has no implicit numeric conversions. Assigning an `int` to a `float64` variable requires an explicit conversion, and narrowing conversions can truncate or wrap.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var i int = 42
+
+	// var f float64 = i // compile error: cannot use i as float64
+	var f float64 = float64(i)
+	var u uint8 = uint8(i)
+	fmt.Println(f, u)
+
+	var big int = 300
+	fmt.Println(uint8(big)) // 44: wraps modulo 256
+}
+```
+
+String conversions are special: `string(65)` produces `"A"`, while `strconv.Itoa(65)` produces `"65"`. The [Type Conversion](/docs/fundamentals/type-conversion) page covers these rules in detail.
+
+## Practical example: a domain model
+
+```go
+package main
+
+import "fmt"
+
+type Product struct {
+	SKU        string
+	Name       string
+	PriceCents int64
+	InStock    bool
+	Tags       []string
+}
+
+func main() {
+	p := Product{
+		SKU:        "GO-001",
+		Name:       "Go Handbook",
+		PriceCents: 2999,
+		InStock:    true,
+		Tags:       []string{"book", "programming"},
+	}
+
+	fmt.Printf("%s costs $%.2f, in stock: %t\n", p.Name, float64(p.PriceCents)/100, p.InStock)
+	fmt.Println("tags:", p.Tags)
+}
+```
+
+Prices are stored as integer cents, avoiding floating-point rounding. Conversion to `float64` happens only for display.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Assuming `int` is always 64 bits | Overflow on 32-bit builds | Use `int64` at API boundaries |
+| Indexing a string to get characters | You get bytes, not runes | Use `[]rune(s)` or `for range` |
+| `string(65)` expecting `"65"` | You get `"A"` | Use `strconv.Itoa` |
+| Comparing floats with `==` | Rounding makes equality unreliable | Compare with a tolerance |
+| Mixing `int` and `int64` | Compile error | Convert explicitly |
+| Using `float64` for money | Rounding errors accumulate | Store integer cents |
+| Using `uintptr` for arithmetic | Breaks garbage-collector rules | Use `unsafe.Pointer` rules or avoid it |
+
+## Best practices
+
+- Default to `int` for counts and indices, and `float64` for floating-point math.
+- Use fixed-width integer types at API and serialization boundaries.
+- Store money in integer minor units.
+- Use `rune` when iterating characters, `byte` when manipulating raw data.
+- Define named types for identifiers that should not be mixed up, such as `UserID` and `OrderID`.
+- Prefer zero values over sentinel values like `-1` for "unset".
+- Keep `unsafe` out of application code unless you can justify it.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Variables', href: '/docs/fundamentals/variables', description: 'How values are stored and named.' },
+    { title: 'Zero Values', href: '/docs/fundamentals/zero-values', description: 'Defaults for every type in the language.' },
+    { title: 'Type Conversion', href: '/docs/fundamentals/type-conversion', description: 'Explicit conversions between types.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Compose fields into domain types.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Behavior-based polymorphism.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Types](https://go.dev/ref/spec#Types)
+- [The Go Programming Language Specification: Numeric types](https://go.dev/ref/spec#Numeric_types)
+- [Effective Go: Data](https://go.dev/doc/effective_go#data)
+- [Go Blog: Strings, bytes, runes and characters in Go](https://go.dev/blog/strings)
+- [Go by Example: Values](https://gobyexample.com/values)

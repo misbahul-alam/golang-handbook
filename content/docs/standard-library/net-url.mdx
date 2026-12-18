@@ -1,0 +1,269 @@
+---
+title: "Net/URL"
+description: "Parse and build URLs safely with net/url, work with query values, escape path and query components, and resolve relative references."
+---
+
+`net/url` parses and constructs URLs. It splits a URL string into typed fields, encodes query parameters as sorted
+key-value pairs, and resolves relative references against a base URL. Using it correctly prevents double escaping,
+broken links from string concatenation, and credential leaks in logs.
+
+## Overview
+
+| Function or type | Purpose |
+| --- | --- |
+| `url.Parse` | Parse an absolute or relative URL |
+| `url.ParseRequestURI` | Parse an absolute URI or absolute path |
+| `url.ParseQuery` | Parse a query string and report errors |
+| `url.URL` | Structured URL with typed fields |
+| `url.Values` | `map[string][]string` of query parameters |
+| `url.PathEscape` / `url.QueryEscape` | Escape a single path or query component |
+| `url.JoinPath` | Join path elements to a base URL |
+| `URL.ResolveReference` | Resolve a relative URL against a base |
+| `URL.Redacted` | Render a URL with userinfo password removed |
+
+`url.Parse` distinguishes a URL that is structurally parseable from one that is valid for your use case. It accepts
+relative references such as `../img/logo.png`, which is correct for a link but wrong for an API endpoint. Validate the
+scheme and host yourself when you require an absolute URL.
+
+## Parsing a URL
+
+The most useful fields:
+
+| Field | Example from `https://u:p@example.com:8443/a/b?x=1#top` |
+| --- | --- |
+| `Scheme` | `https` |
+| `User` | `u:p` (use `User.Username()`, `User.Password()`) |
+| `Host` | `example.com:8443` |
+| `Hostname()` / `Port()` | `example.com` / `8443` |
+| `Path` | `/a/b` (decoded) |
+| `RawPath` | Set only when the escaped path differs in a meaningful way |
+| `RawQuery` | `x=1` |
+| `Fragment` | `top` (decoded) |
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+)
+
+func main() {
+	raw := "https://user:secret@api.example.com:8443/v1/users/42?role=admin&tag=go&tag=web#profile"
+	u, err := url.Parse(raw)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parse:", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("scheme:  ", u.Scheme)
+	fmt.Println("host:    ", u.Host)
+	fmt.Println("hostname:", u.Hostname())
+	fmt.Println("port:    ", u.Port())
+	fmt.Println("user:    ", u.User.Username())
+	fmt.Println("path:    ", u.Path)
+	fmt.Println("query:   ", u.RawQuery)
+	fmt.Println("fragment:", u.Fragment)
+	fmt.Println("redacted:", u.Redacted())
+}
+```
+
+Use `Redacted()` before logging a URL that may contain credentials; `String()` includes the password. `User.Password()`
+returns a second boolean that reports whether a password was present.
+
+`ParseRequestURI` is the stricter variant used by servers for request targets: it rejects fragments and requires either
+an absolute URI or an absolute path. `url.ParseQuery` is the strict way to parse a query string when malformed pairs
+matter; `URL.Query()` silently skips bad entries and never returns an error.
+
+## Query values
+
+`u.Query()` returns `url.Values`. It is a map from key to slice of values, because query strings allow repeated keys.
+`Get` returns the first value or an empty string, `Add` appends, `Set` replaces all values for a key, `Del` removes a key,
+and `Has` reports whether a key exists.
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+)
+
+func main() {
+	u, err := url.Parse("https://example.com/search?q=go+lang&tag=web&tag=api&page=2#top")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parse:", err)
+		os.Exit(1)
+	}
+
+	q := u.Query()
+	fmt.Println("q:   ", q.Get("q"))
+	fmt.Println("tags:", q["tag"])
+	fmt.Println("missing:", q.Get("missing"), "has:", q.Has("missing"))
+
+	q.Set("page", "3")
+	q.Add("tag", "stdlib")
+	q.Del("legacy")
+	fmt.Println("encoded:", q.Encode())
+
+	u.RawQuery = q.Encode()
+	fmt.Println("url:", u.String())
+}
+```
+
+`Values.Encode()` sorts keys alphabetically and escapes both keys and values. Spaces in query values encode as `+`,
+which is the `application/x-www-form-urlencoded` convention. A literal plus sign in a value is encoded as `%2B`.
+
+To validate query input, distinguish "missing" from "empty":
+
+- `q.Has("page")` checks presence.
+- `q.Get("page")` returns the first value or `""`.
+- `q["tag"]` returns the full slice; copy it if you keep it beyond the request.
+
+## Building and escaping
+
+Escaping depends on where the text goes:
+
+| Function | Context | Space becomes |
+| --- | --- | --- |
+| `url.PathEscape` | A single path segment | `%20` |
+| `url.QueryEscape` | A single query key or value | `+` |
+| `url.PathUnescape` | Decode a path escape | `+` stays `+` |
+| `url.QueryUnescape` | Decode a query escape | `+` becomes a space |
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+)
+
+func main() {
+	base, err := url.JoinPath("https://example.com/api/v1", "users", "42", "files")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "join:", err)
+		os.Exit(1)
+	}
+	fmt.Println("joined:", base)
+
+	u, err := url.Parse(base)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parse:", err)
+		os.Exit(1)
+	}
+	q := u.Query()
+	q.Set("search", "a&b=c d")
+	q.Set("filter", "type:pdf")
+	u.RawQuery = q.Encode()
+	fmt.Println("with query:", u.String())
+
+	fmt.Println("PathEscape: ", url.PathEscape("a b/c?d"))
+	fmt.Println("QueryEscape:", url.QueryEscape("a b/c?d"))
+
+	decoded, err := url.PathUnescape("a%20b%2Fc%3Fd")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "unescape:", err)
+		os.Exit(1)
+	}
+	fmt.Println("PathUnescape:", decoded)
+}
+```
+
+Never concatenate user input onto a URL string. Build a `url.URL` or use `url.JoinPath`, then set query parameters through
+`url.Values`. If a value is already a complete URL, parse it and set it as a query parameter; `Values.Encode` escapes it
+for you. Do not pre-escape it yourself, or it will be escaped twice.
+
+## Resolving references
+
+`ResolveReference` implements the reference resolution rules browsers use: relative paths are resolved against the base
+directory, root-relative paths replace the path, and query-only references keep the base path. It is the correct tool for
+crawlers, link checkers, and any client following hypermedia links.
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/url"
+)
+
+func main() {
+	base, err := url.Parse("https://example.com/docs/v1/index.html")
+	if err != nil {
+		fmt.Println("parse base:", err)
+		return
+	}
+
+	refs := []string{
+		"../v2/guide.html",
+		"/docs/faq.html",
+		"?page=2",
+		"//cdn.example.com/logo.png",
+		"https://other.example.org/x",
+	}
+
+	for _, ref := range refs {
+		r, err := url.Parse(ref)
+		if err != nil {
+			fmt.Println("parse ref:", ref, err)
+			continue
+		}
+		fmt.Printf("%-30s -> %s\n", ref, base.ResolveReference(r))
+	}
+}
+```
+
+`Ref` is a request for a location relative to the base. If the reference is already absolute, it replaces the base
+entirely. For path construction from components, `url.JoinPath` is clearer than `ResolveReference` because it always
+treats later arguments as path segments.
+
+## Common pitfalls
+
+<Callout type="warn" title="Parsing is not validation">
+`url.Parse("http://example.com")` succeeds, and so does `url.Parse("/relative/path")`. Check `u.Scheme`, `u.Host`, and
+any allow-list of hosts or ports before using a parsed URL to make a request.
+</Callout>
+
+| Pitfall | Symptom | Avoid |
+| --- | --- | --- |
+| String concatenation | Double slashes, unescaped spaces, broken queries | `url.URL`, `JoinPath`, `url.Values` |
+| Double escaping | `%2520` in output | Escape once at the boundary |
+| Using `QueryUnescape` on paths | Literal `+` turns into a space | `PathUnescape` for paths |
+| Trusting `u.Query()` errors | Malformed pairs silently dropped | `url.ParseQuery` when validation matters |
+| Logging `u.String()` | Passwords exposed | `u.Redacted()` |
+| Assuming `Fragment` present | Empty fragment still changes the URL | Check `u.RawFragment` or use `u.String()` |
+| Allowing redirects to arbitrary hosts | Open redirect and SSRF risks | Validate scheme and host before following |
+
+## Best practices
+
+- Parse early, validate, and pass `*url.URL` or typed components through your code.
+- Use `url.JoinPath` to add path segments and `url.Values` to add query parameters.
+- Keep a helper for host validation when proxying or fetching user-provided URLs.
+- Log `Redacted()` URLs and strip query parameters that contain tokens.
+- Remember that `Host` can include a port; use `Hostname()` and `Port()` when they must be separate.
+- Check `Port()` when constructing services that assume a default port, since it returns an empty string when absent.
+- Prefer `http.Client.CheckRedirect` restrictions on any client that follows redirects to user-supplied URLs.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'HTTP clients, servers, and request URLs.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'Manual string splitting, splitting keys and values.' },
+    { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'APIs that carry URLs in JSON fields.' },
+    { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Logging redacted URLs safely.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Table-driven tests for URL builders and validators.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `net/url`](https://pkg.go.dev/net/url)
+- [`url.URL`](https://pkg.go.dev/net/url#URL)
+- [`url.Values`](https://pkg.go.dev/net/url#Values)
+- [`url.JoinPath`](https://pkg.go.dev/net/url#JoinPath)
+- [RFC 3986: Uniform Resource Identifier (URI)](https://www.rfc-editor.org/rfc/rfc3986)

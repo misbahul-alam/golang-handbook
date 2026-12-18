@@ -1,0 +1,406 @@
+---
+title: "kafka-go"
+description: "Produce and consume Kafka messages in Go with segmentio/kafka-go, covering writers, reader groups, commits, retries, and operations."
+---
+
+`segmentio/kafka-go` is a pure Go client for Apache Kafka with no C dependency. It offers a low-level `Conn` API for administrative work and two high-level abstractions: `kafka.Writer` for producing and `kafka.Reader` for consuming, including consumer groups with offsets committed by the broker. This page covers configuration, examples, delivery semantics, and how it compares with other Go Kafka clients.
+
+<PackageCard
+  name="kafka-go"
+  description="Pure Go Kafka client with high-level Writer and Reader types, consumer groups, batching, and a low-level connection API."
+  repo="https://github.com/segmentio/kafka-go"
+  docs="https://pkg.go.dev/github.com/segmentio/kafka-go"
+  install="go get github.com/segmentio/kafka-go"
+  importPath="github.com/segmentio/kafka-go"
+  tags={['Kafka', 'Messaging', 'Streaming']}
+/>
+
+## Overview
+
+Kafka organizes messages into **topics** split into **partitions**. Each message has a key, a value, headers, and a timestamp. Within a partition, messages are ordered and identified by an increasing **offset**. Messages with the same key are normally routed to the same partition, which preserves per-key ordering.
+
+A **consumer group** distributes partitions among its members. Each partition is assigned to exactly one consumer in the group at a time, and the group commits the last processed offset per partition. Configuration details differ by broker version but are out of scope here; see the Kafka documentation.
+
+kafka-go provides:
+
+- `kafka.Writer` — buffered, concurrent-safe producer with pluggable partitioners and batching.
+- `kafka.Reader` — consumer over a topic or partition, with optional consumer group and auto-commit.
+- `kafka.Conn` — direct connection for topic and partition administration.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/orders-worker
+go get github.com/segmentio/kafka-go
+```
+
+### Go version support
+
+Check the `go.mod` in the `kafka-go` repository for its current minimum Go version, and review release notes before upgrading. Broker compatibility depends on the Kafka protocol version implemented by the client, so verify features such as consumer groups and headers against the Kafka version you run.
+
+## Producing with `kafka.Writer`
+
+```go title="cmd/producer/main.go"
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/segmentio/kafka-go"
+)
+
+type OrderCreated struct {
+	OrderID string  `json:"order_id"`
+	Amount  float64 `json:"amount"`
+}
+
+func main() {
+	w := &kafka.Writer{
+		Addr:                   kafka.TCP("localhost:9092"),
+		Topic:                  "orders",
+		Balancer:               &kafka.Hash{},
+		RequiredAcks:           kafka.RequireAll,
+		BatchSize:              100,
+		BatchTimeout:           10 * time.Millisecond,
+		MaxAttempts:            5,
+		WriteTimeout:           10 * time.Second,
+		AllowAutoTopicCreation: true,
+	}
+	defer func() {
+		if err := w.Close(); err != nil {
+			log.Printf("close writer: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	event := OrderCreated{OrderID: "ord-1001", Amount: 42.5}
+	payload, err := json.Marshal(event)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	err = w.WriteMessages(ctx, kafka.Message{
+		Key:   []byte(event.OrderID),
+		Value: payload,
+		Headers: []kafka.Header{
+			{Key: "content-type", Value: []byte("application/json")},
+		},
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			log.Println("producer stopped")
+			return
+		}
+		log.Fatalf("write messages: %v", err)
+	}
+
+	log.Printf("published order %s", event.OrderID)
+}
+```
+
+Key `Writer` settings:
+
+| Field | Purpose |
+| --- | --- |
+| `Addr` | Broker list, typically built with `kafka.TCP(...)` |
+| `Topic` | Target topic; leave empty and set `Message.Topic` to write to several topics |
+| `Balancer` | Partition selection: `&kafka.Hash{}` (key hash), `&kafka.LeastBytes{}`, `&kafka.RoundRobin{}` |
+| `RequiredAcks` | `kafka.RequireNone`, `kafka.RequireOne`, or `kafka.RequireAll` for durability |
+| `BatchSize` / `BatchTimeout` | Batching trade-off between throughput and latency |
+| `Async` | When true, `WriteMessages` returns before broker acknowledgement |
+| `MaxAttempts` | Retries per message before failing |
+| `AllowAutoTopicCreation` | Lets the broker create missing topics (often disabled in production) |
+| `WriteTimeout` / `ReadTimeout` | Network time budgets per broker request |
+
+`kafka.Writer` is safe for concurrent use. Create one per process and reuse it. `RequireAll` with `MinInsyncReplicas` at the broker gives the strongest durability; `RequireNone` can lose messages on broker failure.
+
+When `WriteMessages` returns an error for a batch, it may be a `kafka.WriteErrors` slice with per-message results:
+
+```go title="partial.go"
+func handleWriteError(err error) {
+	var writeErrors kafka.WriteErrors
+	if errors.As(err, &writeErrors) {
+		for i, werr := range writeErrors {
+			if werr != nil {
+				log.Printf("message %d failed: %v", i, werr)
+			}
+		}
+		return
+	}
+	log.Printf("write failed: %v", err)
+}
+```
+
+## Consuming with `kafka.Reader`
+
+### Manual commit with a consumer group
+
+`FetchMessage` retrieves the next message without committing its offset. `CommitMessages` records progress after processing, which yields at-least-once delivery when the handler is idempotent:
+
+```go title="cmd/consumer/main.go"
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/segmentio/kafka-go"
+)
+
+type OrderCreated struct {
+	OrderID string  `json:"order_id"`
+	Amount  float64 `json:"amount"`
+}
+
+func main() {
+	r := kafka.NewReader(kafka.ReaderConfig{
+		Brokers:     []string{"localhost:9092"},
+		GroupID:     "orders-processor",
+		Topic:       "orders",
+		MinBytes:    10e3,
+		MaxBytes:    10e6,
+		MaxWait:     time.Second,
+		StartOffset: kafka.FirstOffset,
+	})
+	defer func() {
+		if err := r.Close(); err != nil {
+			log.Printf("close reader: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	for {
+		msg, err := r.FetchMessage(ctx)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				log.Println("consumer stopped")
+				return
+			}
+			log.Printf("fetch: %v", err)
+			continue
+		}
+
+		var event OrderCreated
+		if err := json.Unmarshal(msg.Value, &event); err != nil {
+			// Unparseable message: log it so the partition is not blocked forever.
+			log.Printf("decode partition=%d offset=%d: %v", msg.Partition, msg.Offset, err)
+		} else {
+			log.Printf("processing order=%s amount=%.2f", event.OrderID, event.Amount)
+		}
+
+		if err := commitWithRetry(ctx, r, msg); err != nil {
+			log.Printf("commit partition=%d offset=%d: %v", msg.Partition, msg.Offset, err)
+		}
+	}
+}
+
+func commitWithRetry(ctx context.Context, r *kafka.Reader, msg kafka.Message) error {
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err := r.CommitMessages(ctx, msg); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("after 3 attempts: %w", lastErr)
+}
+```
+
+`ReaderConfig` essentials:
+
+| Field | Purpose |
+| --- | --- |
+| `Brokers` | Broker addresses |
+| `GroupID` | Consumer group name; enables group offset management |
+| `Topic` | Topic to consume; use `GroupTopics` to consume several topics in one group |
+| `Partition` | Read a single partition directly (mutually exclusive with `GroupID`) |
+| `StartOffset` | `kafka.FirstOffset` or `kafka.LastOffset` when starting without a committed offset |
+| `MinBytes` / `MaxBytes` / `MaxWait` | Fetch sizing and long-poll wait |
+| `CommitInterval` | When non-zero, offsets are committed asynchronously on this interval |
+
+### Auto-commit variant
+
+For simple pipelines where losing a few messages is acceptable, `ReadMessage` combines fetch and commit:
+
+```go title="auto.go"
+for {
+	msg, err := r.ReadMessage(ctx)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			break
+		}
+		log.Printf("read: %v", err)
+		continue
+	}
+	log.Printf("topic=%s partition=%d offset=%d key=%s", msg.Topic, msg.Partition, msg.Offset, msg.Key)
+}
+```
+
+`ReadMessage` commits after returning the message, before your handler runs. If the process crashes during handling, the message is not redelivered. Use `FetchMessage` plus `CommitMessages` when processing must precede the commit.
+
+### Creating topics
+
+High-level readers and writers expect topics to exist unless auto-creation is enabled. You can create topics through a low-level connection:
+
+```go title="topics.go"
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"github.com/segmentio/kafka-go"
+)
+
+func ensureTopic(ctx context.Context, addr, topic string) error {
+	dialer := &kafka.Dialer{
+		Timeout:   10 * time.Second,
+		DualStack: true,
+	}
+
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = conn.Close()
+	}()
+
+	return conn.CreateTopics(kafka.TopicConfig{
+		Topic:             topic,
+		NumPartitions:     6,
+		ReplicationFactor: 1,
+	})
+}
+
+func main() {
+	if err := ensureTopic(context.Background(), "localhost:9092", "orders"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`conn.ReadPartitions()` lists existing partitions and their leaders, which is useful for health checks and diagnostics.
+
+## Error handling and retries
+
+Kafka failures are often transient: leader elections, broker restarts, and metadata refresh. kafka-go exposes `kafka.Error`, which reports whether an error is temporary or a timeout:
+
+```go title="retry.go"
+func isRetriable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var kerr kafka.Error
+	if errors.As(err, &kerr) {
+		return kerr.Temporary() || kerr.Timeout()
+	}
+	return false
+}
+```
+
+The `Writer` already retries according to `MaxAttempts`; your handler should retry `CommitMessages` and processing failures separately. Track attempts and add backoff so a down broker does not cause a tight loop.
+
+## Delivery semantics and idempotence
+
+- **At-most-once**: commit or auto-commit before processing. Fast, but a crash loses the message.
+- **At-least-once**: process, then commit. A crash between processing and commit causes reprocessing, so handlers must be idempotent.
+- **Exactly-once**: Kafka transactions across produce and consume. kafka-go's high-level API does not implement transactional producers, so exactly-once requires a different client or an idempotent design.
+
+Idempotence patterns that work with kafka-go:
+
+- Use a database unique constraint keyed by an `event_id` carried in the payload or headers.
+- Make state transitions conditional, for example `UPDATE orders SET status = 'paid' WHERE id = $1 AND status = 'pending'`.
+- Store processed offsets or event IDs in the same transaction as the business write.
+- Treat keyed events per order as ordered; do not assume global ordering across partitions.
+
+## Production use cases
+
+- Publishing domain events from a transactional outbox table to Kafka.
+- Fan-out of work to consumer groups that scale horizontally.
+- Change data capture and log shipping into a warehouse or streaming platform.
+- Audit trails where retention and replay are required.
+- Telemetry ingestion where batching and throughput dominate.
+
+## Best practices
+
+- Reuse a single `kafka.Writer` and a single consumer-group `Reader` per process; do not create them per message.
+- Set a message key for ordering; events for the same entity should share a key.
+- Use `RequiredAcks: kafka.RequireAll` and replication factor at least three in production.
+- Fetch, process, then commit; make handlers idempotent for at-least-once delivery.
+- Commit with bounded retries and backoff; avoid committing before processing.
+- Tune `BatchSize`, `BatchTimeout`, `MinBytes`, `MaxBytes`, and `MaxWait` from measured latency and throughput.
+- Disable `AllowAutoTopicCreation` in production and create topics through infrastructure.
+- On shutdown, stop fetching, finish in-flight messages, commit, then close the reader and writer.
+- Propagate trace context through `kafka.Header` so consumers can continue distributed traces.
+- Monitor consumer lag per partition and alert on growing lag.
+
+## Limitations
+
+- No transactional producer API, so exactly-once semantics are not available through `Writer` and `Reader` alone.
+- Admin API coverage is basic compared with dedicated clients; ACLs, quotas, and config changes need another tool.
+- `Async: true` hides individual delivery failures until `Close`; prefer synchronous writes for critical events.
+- `Reader` is designed around one group member per instance; partitioning a single topic across many goroutines in one process is fine, but partition assignment is handled by the group coordinator.
+- Rebalance behavior depends on the Kafka protocol version and group configuration.
+- No schema registry integration or serialization framework; JSON, Avro, or protobuf encoding is your responsibility.
+- The project's issue tracker and release cadence should be reviewed for the features you depend on.
+
+## Comparison with other Go Kafka clients
+
+| Aspect | kafka-go | IBM/sarama | franz-go |
+| --- | --- | --- | --- |
+| Style | High-level Writer/Reader, low-level Conn | Full-featured client and admin | Modern, complete protocol client |
+| Consumer groups | Yes | Yes | Yes |
+| Transactions / EOS | No high-level support | Yes | Yes |
+| Idempotent producer | Not exposed in Writer | Yes | Yes |
+| Admin APIs | Limited | Broad | Broad |
+| API ergonomics | Simple, idiomatic | Verbose, lower level | Functional options, kgo |
+| Best for | Straightforward produce/consume | Teams needing mature admin features | High performance and full feature coverage |
+
+`github.com/segmentio/kafka-go` remains a good fit for services that need reliable produce and consume without advanced Kafka features. `github.com/IBM/sarama` is a long-standing alternative, and `github.com/twmb/franz-go` is preferred when you need transactions, full protocol coverage, or maximum throughput.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'RabbitMQ', href: '/docs/essential-packages/rabbitmq', description: 'Message broker alternative for work queues and routing.' },
+    { title: 'go-redis', href: '/docs/essential-packages/redis-go', description: 'Streams and Pub/Sub for lighter messaging needs.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Cancelling fetch and write loops on shutdown.' },
+    { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'Encoding event payloads for Kafka messages.' },
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Propagating trace context through message headers.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/segmentio/kafka-go
+- Package reference: https://pkg.go.dev/github.com/segmentio/kafka-go
+- Apache Kafka documentation: https://kafka.apache.org/documentation/
+- Kafka protocol guide: https://kafka.apache.org/protocol.html

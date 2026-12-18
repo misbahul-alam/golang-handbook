@@ -1,0 +1,325 @@
+---
+title: "Structured Logging with zerolog"
+description: "Build fast JSON logs in Go with zerolog: chained events, console output for development, context loggers, hooks and custom writers."
+---
+
+`github.com/rs/zerolog` takes a different route to structured logging than `log/slog` or zap: every log line starts from a `zerolog.Logger`, you attach fields by chaining typed methods onto an `*zerolog.Event`, and you finish with `Msg`. The JSON path is designed to avoid allocations after the first event, and the API reads like a single expression per log statement.
+
+<PackageCard
+  name="zerolog"
+  description="A zero-allocation, JSON-first structured logger for Go with a fluent chained API."
+  repo="https://github.com/rs/zerolog"
+  docs="https://pkg.go.dev/github.com/rs/zerolog"
+  install="go get github.com/rs/zerolog"
+  importPath="github.com/rs/zerolog"
+  tags={['Logging', 'Observability', 'Structured']}
+/>
+
+## Installation
+
+```bash
+go get github.com/rs/zerolog
+```
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The library has no dependencies outside the standard library, which keeps it easy to audit.
+
+## Overview
+
+A zerolog logger holds an `io.Writer`, a level, a timestamp configuration and optional hooks. Two packages matter in everyday code:
+
+- `github.com/rs/zerolog` — the `Logger`, `Event`, levels, `ConsoleWriter`, `Hook` and writer helpers.
+- `github.com/rs/zerolog/log` — a package-level logger preconfigured to write JSON to `os.Stderr`, plus convenience functions for global logging.
+
+The default output is JSON with a handful of well-known keys: `time`, `level`, `message`, `caller` and `error`. Field names are configurable through package variables but are chosen to match common log shippers.
+
+```go
+logger := zerolog.New(os.Stdout).With().
+	Timestamp().
+	Str("service", "billing").
+	Logger()
+```
+
+`With()` returns a `Context` that collects the fields shared by every event created from it; `.Logger()` freezes them into a new `Logger`. That makes sub-loggers cheap:
+
+```go
+httpLog := base.With().Str("component", "http").Logger()
+dbLog := base.With().Str("component", "database").Logger()
+```
+
+## Levels and global settings
+
+zerolog levels are `TraceLevel`, `DebugLevel`, `InfoLevel`, `WarnLevel`, `ErrorLevel`, `FatalLevel`, `PanicLevel`, `NoLevel` and `Disabled`.
+
+| Mechanism | Scope |
+| --- | --- |
+| `zerolog.SetGlobalLevel(zerolog.InfoLevel)` | Sets the default level for the global logger and for loggers created afterwards. |
+| `logger.Level(zerolog.DebugLevel)` | Returns a copy of a logger with its own threshold. |
+| `zerolog.GlobalLevel()` | Reads the current global threshold, e.g. from a `--verbose` flag. |
+| `zerolog.SetGlobalLevel(zerolog.Disabled)` | Silences logging. Useful in benchmarks and tests. |
+| `log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr})` | Reconfigures the global logger. |
+
+Set the global level during process startup, before spawning goroutines. Changing package variables such as `zerolog.TimeFieldFormat` while other goroutines log is a data race.
+
+## Chained fields
+
+Each `Event` exposes typed builders that return the event for further chaining: `.Str()`, `.Int()`, `.Int64()`, `.Uint64()`, `.Float64()`, `.Bool()`, `.Dur()`, `.Time()`, `.Err()`, `.Interface()`, `.RawJSON()` and `.Timestamp()`.
+
+```go
+logger.Error().
+	Err(err).
+	Str("order_id", "ord-1").
+	Int("attempt", 3).
+	Bool("retryable", true).
+	Dur("elapsed", 120*time.Millisecond).
+	Interface("payload", map[string]any{"items": 2}).
+	Msg("payment capture failed")
+```
+
+An `Event` must be finalised with `.Msg()`, `.Msgf()`, `.Send()` or `.MsgFunc()`. Building an event and never sending it is a common bug and does not emit anything. `.Err()` is a shortcut for an `"error"` string field and is skipped when the error is nil.
+
+## Practical examples
+
+### Basic JSON logging
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"os"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+)
+
+func main() {
+	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
+
+	logger := zerolog.New(os.Stdout).
+		With().
+		Timestamp().
+		Str("service", "billing").
+		Logger()
+
+	logger.Info().
+		Str("order_id", "ord-1").
+		Int("items", 3).
+		Dur("latency", 12*time.Millisecond).
+		Msg("order processed")
+
+	err := errors.New("card declined")
+	logger.Error().
+		Err(err).
+		Bool("retryable", false).
+		Msg("payment failed")
+
+	// The global logger writes JSON to stderr.
+	log.Info().Str("component", "startup").Msg("application ready")
+}
+```
+
+### Human-readable output for development
+
+```go title="dev.go"
+package main
+
+import (
+	"os"
+	"time"
+
+	"github.com/rs/zerolog"
+)
+
+func main() {
+	logger := zerolog.New(zerolog.ConsoleWriter{
+		Out:        os.Stderr,
+		TimeFormat: time.RFC3339,
+		NoColor:    true,
+	}).With().
+		Timestamp().
+		Caller().
+		Logger()
+
+	logger.Debug().Str("region", "eu-west-1").Msg("resolving configuration")
+	logger.Info().Int("workers", 8).Msg("worker pool started")
+}
+```
+
+`ConsoleWriter` is an `io.Writer` that decodes each JSON line and pretty-prints it. It is slower than raw JSON, so use it only for local development or interactive CLIs, not in production.
+
+### HTTP middleware with a context logger
+
+```go title="middleware.go"
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/rs/zerolog"
+)
+
+func RequestLogger(logger zerolog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reqLogger := logger.With().
+				Str("request_id", r.Header.Get("X-Request-Id")).
+				Str("method", r.Method).
+				Str("path", r.URL.Path).
+				Logger()
+
+			ctx := reqLogger.WithContext(r.Context())
+			start := time.Now()
+
+			next.ServeHTTP(w, r.WithContext(ctx))
+
+			zerolog.Ctx(ctx).Info().
+				Dur("duration", time.Since(start)).
+				Msg("request completed")
+		})
+	}
+}
+
+func HandleOrders(w http.ResponseWriter, r *http.Request) {
+	zerolog.Ctx(r.Context()).Info().Msg("listing orders")
+	w.WriteHeader(http.StatusOK)
+}
+```
+
+`WithContext` stores the logger under a private context key; `zerolog.Ctx(ctx)` retrieves it and falls back to `zerolog.DefaultContextLogger` (or a disabled logger when that is nil). Set `zerolog.DefaultContextLogger = &log.Logger` at startup if handlers should still log when middleware was not applied.
+
+### Routing levels with a custom writer
+
+```go title="writer.go"
+package main
+
+import (
+	"io"
+	"os"
+
+	"github.com/rs/zerolog"
+)
+
+// levelWriter sends error and above to stderr and everything else to out.
+type levelWriter struct {
+	out io.Writer
+}
+
+func (w levelWriter) Write(p []byte) (int, error) {
+	return w.out.Write(p)
+}
+
+func (w levelWriter) WriteLevel(level zerolog.Level, p []byte) (int, error) {
+	if level >= zerolog.ErrorLevel {
+		return os.Stderr.Write(p)
+	}
+	return w.out.Write(p)
+}
+
+func main() {
+	logger := zerolog.New(levelWriter{out: os.Stdout}).
+		With().
+		Timestamp().
+		Logger()
+
+	logger.Info().Msg("written to stdout")
+	logger.Error().Msg("written to stderr")
+}
+```
+
+If a writer implements `zerolog.LevelWriter`, the logger uses `WriteLevel` instead of `Write`, giving you per-level routing, buffering or enrichment without wrapping every call site.
+
+### Enriching every event with a hook
+
+```go title="hook.go"
+package main
+
+import (
+	"os"
+
+	"github.com/rs/zerolog"
+)
+
+type serviceHook struct {
+	service string
+	version string
+}
+
+func (h serviceHook) Run(e *zerolog.Event, _ zerolog.Level, _ string) {
+	e.Str("service", h.service).Str("version", h.version)
+}
+
+func main() {
+	logger := zerolog.New(os.Stdout).
+		Hook(serviceHook{service: "billing", version: "1.4.0"}).
+		With().
+		Timestamp().
+		Logger()
+
+	logger.Info().Str("order_id", "ord-1").Msg("order captured")
+}
+```
+
+A `Hook` runs when an event is emitted and can append fields or drop events. `zerolog.HookFunc` adapts a plain function to the interface. Sampling uses the same extension point: `logger.Sample(&zerolog.BasicSampler{N: 10})` keeps one in ten events, and `BurstSampler` allows short bursts before sampling.
+
+## Production use cases
+
+- JSON logs shipped to Loki, Elasticsearch or a cloud log service, where the fixed field names map cleanly to queries.
+- Request-scoped logging in HTTP and gRPC middleware using `WithContext` and `zerolog.Ctx`.
+- CLI tools that switch between `ConsoleWriter` on a TTY and JSON when output is redirected.
+- High-volume services where per-line allocation matters, such as proxies and ingestion pipelines.
+
+## Best practices
+
+- **Never call `Fatal` in libraries.** `Msg` on a fatal event calls `os.Exit(1)`, so deferred cleanups, flushed buffers and graceful shutdown are skipped. Use `log.Fatal()` only in `main`, or better, return an error and let `main` decide.
+- **Set level and time format at startup.** Both are global variables; mutating them concurrently with logging is a data race.
+- **Prefer `Err(err)` over `Str("error", err.Error())`** so the error field stays consistent and nil errors are omitted.
+- **Use `.Interface()` sparingly.** It uses reflection and `encoding/json`; for hot paths add explicit typed fields.
+- **Derive loggers, do not re-create them.** `logger.With().Str(...).Logger()` per request is cheap and keeps code testable.
+- **Log once at the boundary.** As with any logger, log where the error is handled rather than at every return.
+- **Avoid logging secrets.** Check top-level fields and structured payloads for tokens, passwords or personal data.
+- **Call `logger.Write` or rely on `Msg` for flushing.** If you wrap the output in a buffered writer or an async sink, flush it during shutdown.
+
+## Limitations
+
+- The chained API cannot validate key/value pairing at compile time, and a missing `.Msg()` call silently emits nothing.
+- `ConsoleWriter` parses JSON back from bytes, so it only works when the event is valid JSON.
+- No built-in log rotation, async buffering or batching; bring your own `io.Writer` or a platform collector.
+- No `context.Context` in the core API; context integration is limited to storing and retrieving a logger.
+- Formatting helpers do not have the type-safe existential field API of `slog`; mixing `Interface` and typed fields can produce inconsistent JSON shapes.
+- The package-level `log` logger is global state; tests that reconfigure it must restore it.
+
+## Comparison with zap and log/slog
+
+| Aspect | zerolog | zap | log/slog |
+| --- | --- | --- | --- |
+| API style | Chained event builder | Typed `zap.Field` arguments | `slog.Attr` and key-value pairs |
+| JSON performance | Excellent, low allocation | Excellent, low allocation | Good; depends on handler |
+| Console output | `ConsoleWriter` | `zapcore.ConsoleEncoder` | `slog.NewTextHandler` |
+| Test logger | `zerolog.New(&bytes.Buffer{})` | `go.uber.org/zap/zaptest/observer` | Custom handler |
+| Context coupling | `WithContext` / `Ctx` helper | None built in | Lightweight `*slog.Logger` helpers |
+| Extensions | Hooks, `LevelWriter` | Cores, encoders, hooks | Handlers, `ReplaceAttr` |
+
+zerolog and zap have comparable speed; choose based on API taste and existing tooling. `log/slog` is the right default when a dependency-free, standard API is more important than squeezing allocations.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'zap', href: '/docs/essential-packages/zap', description: 'Uber\'s structured logger and its core/encoder model.' },
+    { title: 'log and slog', href: '/docs/standard-library/log-slog', description: 'The standard library alternatives.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Carrying request-scoped loggers through call chains.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Wrapping and logging errors exactly once.' },
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Connecting logs to traces.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/rs/zerolog](https://github.com/rs/zerolog)
+- Package documentation: [pkg.go.dev/github.com/rs/zerolog](https://pkg.go.dev/github.com/rs/zerolog)
+- Global logger package: [pkg.go.dev/github.com/rs/zerolog/log](https://pkg.go.dev/github.com/rs/zerolog/log)
+- Standard library `log/slog`: [pkg.go.dev/log/slog](https://pkg.go.dev/log/slog)

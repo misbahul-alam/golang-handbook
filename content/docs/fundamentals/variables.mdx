@@ -1,0 +1,329 @@
+---
+title: "Variables"
+description: "Declare variables with var and short assignment, and understand zero values, scope, shadowing, and the blank identifier in Go."
+---
+
+Variables are named storage locations whose type is fixed at compile time. Go requires every variable to have a type and initializes every variable to a well-defined zero value, so a declared variable is always safe to read. This page covers declaration forms, assignment rules, scope, and naming conventions.
+
+## Overview
+
+Go offers two ways to introduce a variable:
+
+| Form | Where it is allowed | Example |
+| --- | --- | --- |
+| `var` declaration | Package level and inside functions | `var count int` |
+| Short variable declaration | Inside functions only | `count := 0` |
+
+A `var` declaration can include an explicit type, an initializer, or both. Without a type, the type is inferred from the initializer. Without an initializer, the variable gets the zero value of its type.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var count int
+	var name string = "gopher"
+	var ratio = 0.75
+	var active bool
+
+	fmt.Println(count, name, ratio, active)
+}
+```
+
+`ratio` is a `float64` because untyped floating-point constants default to `float64`. Integer constants default to `int`, so `var n = 42` declares an `int`.
+
+## Declaring variables with var
+
+The long form is useful at package level, when you want an explicit type, or when you declare a variable without initializing it yet. Related variables can be grouped.
+
+```go
+var (
+	host    string = "localhost"
+	port    int    = 8080
+	verbose bool
+)
+```
+
+The number of names must match the number of initializers. A single call that returns multiple values can initialize several variables at once. At package level, `var` is the only option: `:=` is not allowed outside functions.
+
+## Short variable declaration
+
+Inside a function, `:=` declares and initializes in one step, always inferring the type.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	message := "hello"
+	n := 42
+	pi := 3.14159
+
+	fmt.Printf("%s %d %.2f\n", message, n, pi)
+}
+```
+
+Two rules matter:
+
+- At least one variable on the left must be new.
+- The other names are assigned, not redeclared, if they were declared in the same scope with the same type.
+
+```go
+n := 1
+n, m := 2, 3 // n is assigned, m is newly declared
+fmt.Println(n, m)
+```
+
+If no variable on the left is new, the compiler reports `no new variables on left side of :=`. Use plain `=` to reassign.
+
+## Zero values
+
+Every type has a zero value, and every declared variable starts there. This removes a whole class of uninitialized-read bugs.
+
+| Type | Zero value |
+| --- | --- |
+| `bool` | `false` |
+| Numeric types | `0` |
+| `string` | `""` |
+| Pointer, slice, map, channel, function, interface | `nil` |
+| Struct | Zero value of each field |
+| Array | Zero value of each element |
+
+The [Zero Values](/docs/fundamentals/zero-values) page explains the implications in depth.
+
+## Multiple assignment
+
+Go evaluates all right-hand expressions before assigning any of them, so swapping values needs no temporary variable.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	x, y := 1, 2
+	x, y = y, x
+	fmt.Println(x, y) // 2 1
+
+	a, b := 10, 20
+	a, b = b, a+b
+	fmt.Println(a, b) // 20 30
+}
+```
+
+Multiple assignment pairs naturally with functions that return several values, such as `n, err := strconv.Atoi(raw)`. The practical example below shows that pattern in a complete program.
+
+## Scope and shadowing
+
+Go uses lexical block scope. A variable declared inside a block is visible until the end of that block. An inner declaration can reuse an outer name, shadowing it for the rest of the inner block.
+
+```go
+package main
+
+import "fmt"
+
+var version = "1.0.0"
+
+func main() {
+	fmt.Println(version) // package-level variable
+
+	version := "2.0.0"
+	fmt.Println(version)
+
+	{
+		version := "3.0.0"
+		fmt.Println(version)
+	}
+
+	fmt.Println(version) // back to the function-level variable
+}
+```
+
+Shadowing `err` is a classic bug source. An `if` init clause creates its own scope, so `:=` there declares a new `err` rather than updating an outer one.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func fetch() (string, error) {
+	return "", errors.New("not found")
+}
+
+func main() {
+	var err error
+
+	if result, err := fetch(); err != nil {
+		fmt.Println("inner error:", err)
+		_ = result
+	}
+
+	fmt.Println("outer error:", err) // still nil
+}
+```
+
+<Callout type="warn" title="Shadowed variables are not always flagged">
+`go vet` catches some shadowing, but not all. When a function has many branches, check errors in the same scope where they occur, or return early.
+</Callout>
+
+## Package-level initialization
+
+Package-level variables are initialized once, before `main`, in dependency order rather than textual order.
+
+```go
+package main
+
+import "fmt"
+
+var total = base * 2
+var base = 21
+
+func main() {
+	fmt.Println(total) // 42
+}
+```
+
+Package-level state is shared by the whole program, which makes tests order-dependent and concurrency harder. Prefer passing dependencies as parameters or struct fields.
+
+## Naming variables
+
+- Use `MixedCaps` or `mixedCaps`, never underscores.
+- Exported names start uppercase; unexported names start lowercase.
+- Keep names short in small scopes: `i`, `n`, `err`, `ok`, `buf`.
+- Use descriptive names for package-level identifiers and wide scopes.
+- Keep initialisms consistent: `userID`, `httpClient`, `urlPath`.
+- Avoid shadowing predeclared names such as `len`, `cap`, `new`, `string`, or `error`.
+
+## The blank identifier
+
+The blank identifier `_` discards a value. It cannot be read, and it can appear multiple times in one declaration.
+
+```go
+package main
+
+import "fmt"
+
+func twoValues() (int, string) {
+	return 7, "seven"
+}
+
+func main() {
+	n, _ := twoValues()
+	fmt.Println(n)
+
+	for _, v := range []string{"a", "b"} {
+		fmt.Println(v)
+	}
+
+	if _, err := fmt.Println("side effect"); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+Use `_` to ignore values you genuinely do not need, such as a loop index. Do not use it to hide errors you should handle.
+
+## Practical examples
+
+### Parsing and validating input
+
+This program combines short declarations, multiple assignment, and tight scoping.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func parsePort(raw string) (int, error) {
+	port, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid port %q: %w", raw, err)
+	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("port %d out of range", port)
+	}
+	return port, nil
+}
+
+func main() {
+	for _, raw := range []string{"8080", "abc", "70000"} {
+		port, err := parsePort(raw)
+		if err != nil {
+			fmt.Println("skip:", err)
+			continue
+		}
+		fmt.Printf("using port %d\n", port)
+	}
+}
+```
+
+### Counting words in a loop
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	words := []string{"go", "", "rocks", "", "closures"}
+
+	var nonEmpty, empty int
+	for _, w := range words {
+		if w == "" {
+			empty++
+			continue
+		}
+		nonEmpty++
+	}
+
+	fmt.Printf("non-empty=%d empty=%d total=%d\n", nonEmpty, empty, len(words))
+}
+```
+
+## Common mistakes
+
+| Mistake | Why it fails | Fix |
+| --- | --- | --- |
+| `x := 1` at package level | Short declarations are function-only | Use `var x = 1` |
+| `x := 1` twice in one scope | No new variable on the left | Use `x = 1` to reassign |
+| `var n int = "42"` | Type mismatch | Convert with `strconv.Atoi` |
+| Shadowing `err` in an `if` | Outer error stays `nil` | Check the error in the same scope |
+| Naming a variable `string` or `len` | Predeclared identifier is shadowed | Pick a domain-specific name |
+| Using `_` for an error | Failure is silently ignored | Handle or return the error |
+
+## Best practices
+
+- Declare variables close to their first use.
+- Prefer `:=` inside functions for concise, inferred declarations.
+- Use `var` for package-level variables, explicit types, or zero-value starts.
+- Group related package-level variables in one `var (...)` block.
+- Keep scopes small so shadowing is visible and lifetimes are short.
+- Name variables by role, not by type: `timeout`, not `durationInt`.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Constants', href: '/docs/fundamentals/constants', description: 'Immutable values known at compile time.' },
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'The type system behind every declaration.' },
+    { title: 'Zero Values', href: '/docs/fundamentals/zero-values', description: 'What every variable starts as and why it matters.' },
+    { title: 'Type Conversion', href: '/docs/fundamentals/type-conversion', description: 'Move values between types explicitly.' },
+    { title: 'Closures', href: '/docs/fundamentals/closures', description: 'How captured variables outlive their scope.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: Declarations and scope](https://go.dev/ref/spec#Declarations_and_scope)
+- [The Go Programming Language Specification: Short variable declarations](https://go.dev/ref/spec#Short_variable_declarations)
+- [Effective Go: Names](https://go.dev/doc/effective_go#names)
+- [Go by Example: Variables](https://gobyexample.com/variables)
+- [Go Code Review Comments: Variable Names](https://go.dev/wiki/CodeReviewComments#variable-names)

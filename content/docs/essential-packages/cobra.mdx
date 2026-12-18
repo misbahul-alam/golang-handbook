@@ -1,0 +1,343 @@
+---
+title: "Command-Line Apps with Cobra"
+description: "Structure Go CLIs with Cobra: commands, subcommands, flags, argument validation, versioning, help output and shell completion."
+---
+
+`github.com/spf13/cobra` is the command framework behind `kubectl`, `gh`, `hugo` and many other Go CLIs. It provides a tree of `cobra.Command` values, POSIX-style flags backed by `spf13/pflag`, generated help, argument validators and shell completion — while leaving `main` small.
+
+<PackageCard
+  name="Cobra"
+  description="A library for building modern CLI applications in Go with commands, flags and generated help."
+  repo="https://github.com/spf13/cobra"
+  docs="https://cobra.dev/"
+  install="go get github.com/spf13/cobra"
+  importPath="github.com/spf13/cobra"
+  tags={['CLI', 'Commands', 'Flags']}
+/>
+
+## Installation
+
+```bash
+go get github.com/spf13/cobra
+```
+
+Cobra pulls in `github.com/spf13/pflag` for GNU-style flags (`--name`, `-n`, `--name=value`). You rarely import pflag directly, but you will see `*pflag.FlagSet` in the API.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. Cobra is a pure-Go library with no cgo requirements.
+
+## Overview
+
+A Cobra program is a tree:
+
+- The **root command** represents the binary itself. Its `Use` field is the program name.
+- **Subcommands** are attached with `AddCommand` and usually live in their own constructors.
+- **Flags** are local to a command (`Flags()`) or inherited by descendants (`PersistentFlags()`).
+- **`RunE`** executes the command and returns an error; `Run` is the older variant without an error return.
+
+`Execute()` walks the arguments, resolves the target command, parses flags, runs validators and finally calls `RunE`. Errors returned from `RunE` propagate out of `Execute`, so `main` decides how to report and exit.
+
+| Field | Purpose |
+| --- | --- |
+| `Use` | One-line usage, e.g. `"add <title>"`. The first word is the command name. |
+| `Aliases` | Alternative names, e.g. `[]string{"ls"}`. |
+| `Short` | Short description shown in the parent's command list. |
+| `Long` | Full description shown in `--help`. |
+| `Example` | Usage examples rendered in help output. |
+| `Args` | Argument validator such as `cobra.ExactArgs(1)`. |
+| `RunE` | Function that performs the work and returns an error. |
+| `SilenceUsage` | Do not print usage when `RunE` fails. |
+| `SilenceErrors` | Do not print the error; let `main` handle it. |
+| `Version` | Enables the `--version` flag when non-empty. |
+| `Hidden` | Hide the command from help output. |
+| `Deprecated` | Mark the command deprecated and print a warning. |
+
+## Practical examples
+
+### A complete root command
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+)
+
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func newRootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "todo",
+		Short:         "A tiny todo manager",
+		Long:          "todo manages a list of tasks stored in a local JSON file.",
+		Version:       "1.2.0",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+
+	root.PersistentFlags().StringP("config", "c", "todo.json", "path to the data file")
+	root.PersistentFlags().StringP("output", "o", "table", "output format: table or json")
+	root.PersistentFlags().BoolP("verbose", "v", false, "enable debug logging")
+
+	root.AddCommand(newAddCmd(), newListCmd())
+	return root
+}
+
+func newAddCmd() *cobra.Command {
+	var priority int
+
+	cmd := &cobra.Command{
+		Use:   "add <title>",
+		Short: "Add a task",
+		Long:  "Add appends a task to the list with an optional priority.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if priority < 1 || priority > 5 {
+				return fmt.Errorf("priority must be between 1 and 5, got %d", priority)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "added %q with priority %d\n", args[0], priority)
+			return nil
+		},
+	}
+
+	cmd.Flags().IntVarP(&priority, "priority", "p", 3, "priority from 1 (low) to 5 (high)")
+	return cmd
+}
+
+func newListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List tasks",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			format, err := cmd.Flags().GetString("output")
+			if err != nil {
+				return err
+			}
+			verbose, err := cmd.Flags().GetBool("verbose")
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "listing tasks as %s (verbose=%t)\n", format, verbose)
+			return nil
+		},
+	}
+}
+```
+
+`cmd.Flags()` returns the merged flag set, so a subcommand can read persistent flags declared on the root. Write output with `cmd.OutOrStdout()` and errors with `cmd.ErrOrStderr()`; tests can then call `cmd.SetOut(&buf)` and assert on the buffer.
+
+### Cancellation-aware execution
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/spf13/cobra"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the HTTP server",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runServer(cmd.Context())
+		},
+	}
+
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func runServer(ctx context.Context) error {
+	<-ctx.Done() // stands in for srv.Shutdown(ctx) after ListenAndServe returns
+	return nil
+}
+```
+
+`ExecuteContext` stores the context, and `cmd.Context()` retrieves it inside `RunE`. This gives every command a cancellation signal from `Ctrl+C` or `SIGTERM` without global variables.
+
+### Required flags and validation
+
+```go title="deploy.go"
+package main
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+)
+
+func newDeployCmd() *cobra.Command {
+	var env string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "deploy <service>",
+		Short: "Deploy a service",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// MarkFlagRequired also accepts an empty value, so validate semantics here.
+			switch env {
+			case "staging", "production":
+			default:
+				return fmt.Errorf("unsupported environment %q", env)
+			}
+			if dryRun {
+				fmt.Fprintf(cmd.OutOrStdout(), "would deploy %s to %s\n", args[0], env)
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "deploying %s to %s\n", args[0], env)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&env, "env", "", "target environment: staging or production")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan without applying it")
+	if err := cmd.MarkFlagRequired("env"); err != nil {
+		panic(err) // only fails when the flag does not exist, i.e. a programming error
+	}
+	return cmd
+}
+```
+
+`MarkFlagRequired` makes Cobra fail when the flag is absent, but it does not reject `--env ""`. Combine it with explicit validation, and remember that required flags are a poor fit for anything that should also be configurable from a file or environment variable.
+
+### Shell completion
+
+```go title="completion.go"
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+)
+
+func main() {
+	root := &cobra.Command{Use: "todo", Short: "A tiny todo manager"}
+
+	// A hidden command is one way to ship a completion script with the binary.
+	completion := &cobra.Command{
+		Use:    "bash-completion",
+		Short:  "Print the bash completion script",
+		Args:   cobra.NoArgs,
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return root.GenBashCompletionV2(cmd.OutOrStdout(), true)
+		},
+	}
+	root.AddCommand(completion)
+
+	if err := root.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+In practice you rarely need that command: Cobra registers a `completion` subcommand automatically, so users run `todo completion bash`, `todo completion zsh`, `todo completion fish` or `todo completion powershell` and source the output in their shell profile. `GenBashCompletionV2(w, includeDesc)` is still useful when a build step writes the script to disk. For custom dynamic completions, set `ValidArgsFunction` on a command.
+
+## Project layout
+
+<Files>
+  <Folder name="cmd">
+    <Folder name="todo">
+      <File name="main.go" />
+    </Folder>
+  </Folder>
+  <Folder name="internal">
+    <Folder name="cli">
+      <File name="root.go" />
+      <File name="add.go" />
+      <File name="list.go" />
+    </Folder>
+    <Folder name="store">
+      <File name="store.go" />
+    </Folder>
+  </Folder>
+  <File name="go.mod" />
+</Files>
+
+Keep `main.go` to argument wiring only: construct the root command, call `Execute`, map the error to an exit code. Put command definitions in `internal/cli` so they can be tested without building the binary, and keep business logic out of `RunE`.
+
+## Production use cases
+
+- Multi-tenant operator tools where each resource (`user`, `project`, `token`) is a subcommand with CRUD verbs.
+- Build and release tooling that needs consistent `--help`, `--version` and shell completion across platforms.
+- Long-running agent binaries that expose `serve`, `migrate` and `doctor` subcommands over shared configuration.
+- Wrapping HTTP APIs: `myctl get pods --output json` maps naturally to a command tree.
+
+## Best practices
+
+- **Return errors from `RunE`** instead of calling `os.Exit` or `log.Fatal` inside commands. `main` should be the only place that exits.
+- **Set `SilenceUsage: true`** on the root so a runtime failure does not dump the full usage text. Keep usage for argument errors by validating in `Args`.
+- **Keep `RunE` thin.** Parse flags, call a service function, format output.
+- **Use constructors** (`newListCmd()`) rather than package-level command variables, which make tests and repeated execution awkward.
+- **Validate early** with `Args` and flag checks; fail before doing I/O.
+- **Write to `cmd.OutOrStdout()`** so output is capturable and testable.
+- **Expose `--output json`** for anything a script may consume; humans get tables, machines get JSON.
+- **Do not use `cobra.OnInitialize` for heavy work.** It runs before every command, including `--help`.
+
+## Limitations
+
+- Generated help and completion are excellent, but the framework adds a dependency and some indirection for very small tools.
+- Flag parsing is delegated to pflag; combining Cobra with the standard `flag` package in the same binary is confusing.
+- `MarkFlagRequired` does not validate empty values, and required flags conflict with config-file-driven workflows.
+- There is no built-in config file, environment or secret handling — that is Viper's job.
+- Command trees with many persistent flags can become hard to reason about; inherited flags are easy to shadow accidentally.
+- Testing requires constructing commands and capturing output manually; there is no first-class test harness.
+
+## Comparison with flag and urfave/cli
+
+| Aspect | Cobra | standard `flag` | urfave/cli |
+| --- | --- | --- | --- |
+| Subcommands | First-class tree | Manual `FlagSet` per command | First-class |
+| Flag syntax | GNU (`--flag`, `-f`, `--flag=v`) | `-flag`, `-flag=v` | GNU-style |
+| Help output | Generated, rich | Minimal, automatic | Generated |
+| Shell completion | Built in | None | Limited |
+| Dependencies | pflag | None | Small |
+| Best fit | Large CLIs with many commands | Small tools, single command | Medium CLIs preferring a declarative API |
+
+Start with `flag` for a single-command tool. Reach for Cobra when you need subcommands, completion and consistent help text — or when you are already using Viper for configuration.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Viper', href: '/docs/essential-packages/viper', description: 'Configuration files and environment variables for CLI apps.' },
+    { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where to put cmd/ and internal/ packages.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Package boundaries for larger binaries.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Returning errors from RunE and mapping exit codes.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Testing commands by capturing their output.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/spf13/cobra](https://github.com/spf13/cobra)
+- Documentation: [cobra.dev](https://cobra.dev/)
+- Package documentation: [pkg.go.dev/github.com/spf13/cobra](https://pkg.go.dev/github.com/spf13/cobra)
+- pflag: [pkg.go.dev/github.com/spf13/pflag](https://pkg.go.dev/github.com/spf13/pflag)

@@ -1,0 +1,422 @@
+---
+title: "chi"
+description: "Build idiomatic Go HTTP services with chi, a lightweight router that stays fully compatible with net/http handlers and middleware."
+---
+
+chi is a lightweight, idiomatic router for Go that composes directly with `net/http`. Handlers keep the `func(http.ResponseWriter, *http.Request)` signature, middleware is plain `func(http.Handler) http.Handler`, and subrouters can be mounted anywhere an `http.Handler` is accepted. If you want routing features without adopting a framework-specific context, chi is the closest thing to "stdlib plus routing".
+
+<PackageCard
+  name="chi"
+  description="Lightweight, idiomatic router for Go with net/http-compatible handlers, middleware, groups and subrouter mounting."
+  repo="https://github.com/go-chi/chi"
+  docs="https://go-chi.io/"
+  install="go get github.com/go-chi/chi/v5"
+  importPath="github.com/go-chi/chi/v5"
+  tags={['HTTP', 'Router', 'net/http']}
+/>
+
+## Overview
+
+chi implements an HTTP router with:
+
+- Method-based registration: `r.Get`, `r.Post`, `r.Put`, `r.Patch`, `r.Delete`, `r.Head`, `r.Options`.
+- Path parameters written as `{name}`, with optional regular expressions such as `{id:[0-9]+}`.
+- Route groups and subrouters created with `r.Route`, `r.Group`, and `r.Mount`.
+- A middleware stack built from the standard decorator pattern.
+- Zero third-party dependencies in the core module.
+
+The router itself implements `http.Handler`, so it works with `http.Server`, `httptest.NewServer`, and any library that accepts an `http.Handler`. There is no custom context type and no framework lock-in.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/orders-api
+go get github.com/go-chi/chi/v5
+```
+
+The `/v5` suffix is part of the module path and must appear in imports. Middleware lives in a subpackage:
+
+```go
+import (
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+```
+
+### Go version support
+
+chi's minimum Go version is recorded in the module's `go.mod`. Check that file and the repository release notes for the version you intend to use. chi does not require code generation or a build step, so upgrades are usually limited to API review.
+
+## Routing model
+
+### Path parameters
+
+```go title="routes.go"
+package main
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func userRoutes(r chi.Router) {
+	r.Get("/users/{userID}", func(w http.ResponseWriter, req *http.Request) {
+		id := chi.URLParam(req, "userID")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"` + id + `"}`))
+	})
+}
+```
+
+`chi.URLParam` reads from the route context stored on `req.Context()`. It returns an empty string when the parameter does not exist, so validate before use.
+
+### Route patterns
+
+| Pattern | Matches |
+| --- | --- |
+| `/users/{id}` | One path segment, any value |
+| `/users/{id:[0-9]+}` | One segment restricted to digits |
+| `/files/*` | Everything after the prefix |
+| `/users/{id}/posts/{postID}` | Multiple parameters |
+
+### Groups, routes, and mounts
+
+- `r.Group(fn)` creates an inline subrouter that shares the parent's middleware but has its own stack.
+- `r.Route(pattern, fn)` mounts a subrouter under a prefix and is the idiomatic way to scope resources.
+- `r.Mount(pattern, handler)` mounts any `http.Handler`, including another chi router.
+- `r.With(mw).Get(...)` applies middleware to a single route.
+
+Middleware attached with `r.Use` must be registered before routes are declared on that router; chi panics if you add middleware after the first route.
+
+## Middleware
+
+chi ships a middleware package with production-ready components:
+
+| Middleware | Effect |
+| --- | --- |
+| `middleware.RequestID` | Adds `X-Request-Id` and stores it in the context |
+| `middleware.RealIP` | Rewrites `RemoteAddr` from forwarding headers |
+| `middleware.Logger` | Logs method, path, status, bytes, and duration |
+| `middleware.Recoverer` | Recovers panics and returns 500 |
+| `middleware.Timeout(d)` | Cancels the request context after `d` |
+| `middleware.Compress(level, types...)` | Gzip/Brotli compression |
+| `middleware.Throttle(n)` | Limits concurrent requests |
+| `middleware.BasicAuth(realm, users)` | HTTP basic authentication |
+| `middleware.Heartbeat(path)` | Health endpoint returning `"."` |
+| `middleware.Profiler()` | Mounts `net/http/pprof` handlers |
+
+Only use `middleware.RealIP` when a trusted proxy sets the forwarding headers; otherwise clients can spoof their address.
+
+## Practical examples
+
+### Complete server with middleware, groups, and parameters
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os/signal"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+type Order struct {
+	ID     int    `json:"id"`
+	Item   string `json:"item"`
+	Amount int    `json:"amount"`
+}
+
+type orderStore struct {
+	mu     sync.RWMutex
+	nextID int
+	orders map[int]Order
+}
+
+func newOrderStore() *orderStore {
+	return &orderStore{nextID: 1, orders: make(map[int]Order)}
+}
+
+func (s *orderStore) create(o Order) Order {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o.ID = s.nextID
+	s.nextID++
+	s.orders[o.ID] = o
+	return o
+}
+
+func (s *orderStore) get(id int) (Order, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	o, ok := s.orders[id]
+	return o, ok
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("write response: %v", err)
+	}
+}
+
+func main() {
+	store := newOrderStore()
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Timeout(30 * time.Second))
+
+	r.Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Route("/orders", func(r chi.Router) {
+			r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+				store.mu.RLock()
+				defer store.mu.RUnlock()
+				out := make([]Order, 0, len(store.orders))
+				for _, o := range store.orders {
+					out = append(out, o)
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"items": out})
+			})
+
+			r.Post("/", func(w http.ResponseWriter, req *http.Request) {
+				var in Order
+				if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+					return
+				}
+				if in.Item == "" || in.Amount <= 0 {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "item and amount are required"})
+					return
+				}
+				writeJSON(w, http.StatusCreated, store.create(in))
+			})
+
+			r.Get("/{orderID}", func(w http.ResponseWriter, req *http.Request) {
+				id, err := strconv.Atoi(chi.URLParam(req, "orderID"))
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+					return
+				}
+				order, ok := store.get(id)
+				if !ok {
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": "order not found"})
+					return
+				}
+				writeJSON(w, http.StatusOK, order)
+			})
+		})
+	})
+
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "route not found"})
+	})
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+```
+
+The whole program uses only `net/http` types plus chi's router and middleware. That property makes it easy to test handlers with `httptest` and to move routes into other routers later.
+
+### Mounting a subrouter as a plain `http.Handler`
+
+```go title="admin.go"
+package main
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func adminRouter() http.Handler {
+	r := chi.NewRouter()
+	r.Use(requireAdmin)
+
+	r.Get("/stats", func(w http.ResponseWriter, req *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy"})
+	})
+
+	r.Post("/cache/flush", func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	return r
+}
+
+func requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("X-Admin") != "true" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+```
+
+Mount it with `r.Mount("/admin", adminRouter())`. Because the return type is `http.Handler`, the subrouter can be tested in isolation and mounted in a different service.
+
+### Route-scoped middleware and regex constraints
+
+```go title="routes.go"
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+func registerRoutes(r chi.Router) {
+	r.Get("/articles/{articleID:[0-9]+}", func(w http.ResponseWriter, req *http.Request) {
+		id := chi.URLParam(req, "articleID")
+		writeJSON(w, http.StatusOK, map[string]string{"id": id})
+	})
+
+	r.With(middleware.Timeout(2 * time.Second)).Post("/reports", func(w http.ResponseWriter, req *http.Request) {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.NoCache)
+		r.Get("/internal/metrics", func(w http.ResponseWriter, req *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]int{"goroutines": 1})
+		})
+	})
+}
+```
+
+`middleware.Timeout` cancels the request context; handlers must respect `req.Context()` for the timeout to have any effect.
+
+### Testing a chi handler with `httptest`
+
+```go title="main_test.go"
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCreateOrderRejectsBadJSON(t *testing.T) {
+	r := newTestRouter()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(`{"amount":-1}`))
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("got status %d, want %d", rec.Code, http.StatusUnprocessableEntity)
+	}
+}
+```
+
+`newTestRouter` would build the same `chi.Router` used in production without starting a listener, which keeps tests fast and deterministic.
+
+## Production use cases
+
+- Services that must expose or consume standard `http.Handler` middleware from third parties.
+- APIs that want route grouping and parameters without a framework-specific context.
+- Internal platforms where minimizing dependencies is a security or audit requirement.
+- Gradual migrations: mount a chi router inside an existing `net/http` server or the reverse.
+
+## Best practices
+
+- Register middleware before routes; chi panics on late `Use` calls.
+- Always attach `middleware.Recoverer` and a request logger.
+- Wrap the router in an `http.Server` with `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`.
+- Use `r.Route` for resource trees instead of string concatenation in paths.
+- Validate path parameters explicitly; chi does not convert types for you.
+- Keep `middleware.RealIP` behind a trusted proxy only.
+- Use `middleware.Timeout` plus context-aware handlers, not goroutine timeouts that leak.
+- Mount pprof and metrics on an internal router, not the public one.
+
+## Limitations
+
+- No built-in request binding, validation, or rendering helpers.
+- No custom context object; per-request values go through `context.WithValue` with typed keys.
+- Middleware ordering is entirely manual.
+- The core module is stable but small; features like OpenAPI generation come from separate projects.
+- Regex path constraints are convenient but can hurt route matching clarity when overused.
+- Error responses are whatever you write; there is no default error envelope.
+
+## Comparison with Gin, Echo, and net/http
+
+| Aspect | chi | Gin | Echo | net/http |
+| --- | --- | --- | --- | --- |
+| Handler | `http.HandlerFunc` | `func(*gin.Context)` | `func(echo.Context) error` | `http.HandlerFunc` |
+| Middleware | `func(http.Handler) http.Handler` | Gin-specific | Echo-specific | stdlib style |
+| Path syntax | `{id}` | `:id` | `:id` | `{id}` (Go 1.22+) |
+| Binding | Manual | Built in | Built in | Manual |
+| Dependencies | None | Several | Several | None |
+| Learning curve | Low if you know net/http | Framework concepts | Framework concepts | Lowest |
+
+Since Go 1.22 the standard library router supports method and wildcard patterns, so a small service can avoid chi entirely. chi still adds groups, middleware helpers, and subrouter composition that the stdlib does not provide.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The handler contract chi is built on.' },
+    { title: 'Gin', href: '/docs/essential-packages/gin', description: 'Batteries-included alternative with binding and validation.' },
+    { title: 'Echo', href: '/docs/essential-packages/echo', description: 'Framework with error-returning handlers.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Structuring routers, handlers, and packages.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Using httptest with standard handlers.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/go-chi/chi
+- Documentation: https://go-chi.io/
+- Package reference: https://pkg.go.dev/github.com/go-chi/chi/v5
+- Middleware reference: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware

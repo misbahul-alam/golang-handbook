@@ -1,15 +1,30 @@
 import { createGetUrl } from "fumadocs-core/source";
 
-export const appName = "Golang Handbook";
+export const appName = "GoLang Handbook";
+export const appDescription =
+  "A comprehensive guide to Go programming, standard library packages, and modern Go development.";
 export const docsRoute = "/docs";
 export const docsImageRoute = "/og/docs";
 
-// fill this with your actual GitHub info, for example:
+/**
+ * Public URL of the deployed site. Used for metadata, sitemap and robots.
+ * Override with `NEXT_PUBLIC_SITE_URL` when deploying to a custom domain.
+ */
+export const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://golang-handbook.pages.dev";
+
 export const gitConfig = {
   user: "misbahul-alam",
   repo: "golang-handbook",
   branch: "main",
 };
+
+export const githubRepoUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
+export const contributingUrl = `${githubRepoUrl}/blob/${gitConfig.branch}/CONTRIBUTING.md`;
+
+export function githubBlobUrl(path: string): string {
+  return `${githubRepoUrl}/blob/${gitConfig.branch}/${path}`;
+}
 
 const getImageUrl = createGetUrl(docsImageRoute);
 

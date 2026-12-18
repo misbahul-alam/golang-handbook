@@ -1,0 +1,355 @@
+---
+title: "Encoding/JSON"
+description: "Marshal and unmarshal JSON safely, control field names and omission, stream large payloads, and preserve numeric precision."
+---
+
+`encoding/json` converts Go values to and from JSON. It is the default wire format for HTTP APIs, configuration files, and
+message payloads. The package is reflection-based and easy to start with, but several behaviors surprise newcomers:
+numbers decode as `float64`, unexported fields are ignored, `omitempty` does not omit zero structs, and the default client
+escapes HTML characters.
+
+## Overview
+
+| API | Use |
+| --- | --- |
+| `json.Marshal` / `json.Unmarshal` | In-memory conversion |
+| `json.MarshalIndent` | Human-readable output |
+| `json.NewEncoder` / `json.NewDecoder` | Stream multiple values or work with `io.Reader`/`io.Writer` |
+| `json.Marshaler` / `json.Unmarshaler` | Custom representation |
+| `json.RawMessage` | Defer decoding of a nested value |
+| `json.Number` | Keep numeric text when decoding into `any` |
+| `json.Valid` | Check syntax without decoding |
+
+Marshaling only sees exported fields. A field named `name` is invisible; `Name` is encoded by default under the key
+`Name` unless a tag says otherwise.
+
+## Struct tags
+
+Tags control the key name and options:
+
+```go
+type Account struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	Email     string `json:"email,omitempty"`
+	Password  string `json:"-"`
+	Balance   int64  `json:"balance,string"`
+	Internal  string `json:"internal,omitempty"`
+}
+```
+
+| Tag | Effect |
+| --- | --- |
+| `json:"id"` | Use `id` as the key |
+| `json:"-"` | Never encode or decode this field |
+| `json:"email,omitempty"` | Omit empty values |
+| `json:"balance,string"` | Encode the number as a JSON string |
+| `json:",omitempty"` | Keep the default name, add the option |
+| `json:"created,omitzero"` | Omit the zero value (Go 1.24+) |
+
+`omitempty` considers `false`, `0`, `""`, `nil` pointers and interfaces, and zero-length slices and maps empty. It does
+**not** omit a zero struct such as `time.Time`, and it cannot distinguish an intentional `false` from an unset field. If
+that distinction matters, use a pointer (`*bool`) or the `omitzero` option.
+
+Embedded structs are flattened by default. A named field containing a struct nests it under that field name.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+)
+
+type User struct {
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email,omitempty"`
+	Admin     bool      `json:"admin"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func main() {
+	u := User{
+		ID:        1,
+		Name:      "Ada",
+		Admin:     true,
+		CreatedAt: time.Date(2024, time.March, 15, 9, 30, 0, 0, time.UTC),
+	}
+
+	data, err := json.Marshal(u)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(string(data))
+
+	var decoded User
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%+v\n", decoded)
+}
+```
+
+`time.Time` marshals as an RFC 3339 string with nanosecond precision. Unmarshaling accepts RFC 3339 timestamps, but not
+arbitrary layouts; parse custom formats in an intermediate string field. The zero time becomes
+`"0001-01-01T00:00:00Z"`, so use a pointer or a custom type when the field is optional.
+
+## Custom marshaling
+
+Implement `json.Marshaler` and `json.Unmarshaler` when the wire format differs from the Go representation, for example
+enums stored as strings.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Level int
+
+const (
+	LevelInfo Level = iota
+	LevelWarn
+	LevelError
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelInfo:
+		return "info"
+	case LevelWarn:
+		return "warn"
+	case LevelError:
+		return "error"
+	default:
+		return "unknown"
+	}
+}
+
+func (l Level) MarshalJSON() ([]byte, error) {
+	return json.Marshal(l.String())
+}
+
+func (l *Level) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	switch strings.ToLower(s) {
+	case "info":
+		*l = LevelInfo
+	case "warn":
+		*l = LevelWarn
+	case "error":
+		*l = LevelError
+	default:
+		return fmt.Errorf("unknown level %q", s)
+	}
+	return nil
+}
+
+type LogEntry struct {
+	Level Level  `json:"level"`
+	Msg   string `json:"msg"`
+}
+
+func main() {
+	data, err := json.Marshal(LogEntry{Level: LevelWarn, Msg: "disk almost full"})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(string(data))
+
+	var entry LogEntry
+	if err := json.Unmarshal(data, &entry); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	fmt.Println(entry.Level, entry.Msg)
+}
+```
+
+Inside `MarshalJSON`, never call `json.Marshal` on the same type: that recurses forever. Use an alias type or a separate
+struct. `UnmarshalJSON` must handle `null` if the field can be null.
+
+## Streaming with Encoder and Decoder
+
+`Encoder.Encode` writes one JSON value followed by a newline. `Decoder.Decode` reads one value at a time, which is ideal
+for NDJSON logs, concatenated objects, and HTTP bodies.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+type Event struct {
+	ID      int             `json:"id"`
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+func main() {
+	const input = `{"id":1,"kind":"click","payload":{"x":10,"y":20}}
+{"id":2,"kind":"view","payload":{"path":"/home"}}`
+
+	dec := json.NewDecoder(strings.NewReader(input))
+	dec.DisallowUnknownFields()
+
+	for {
+		var ev Event
+		err := dec.Decode(&ev)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "decode:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%d %s %s\n", ev.ID, ev.Kind, ev.Payload)
+	}
+}
+```
+
+Important decoder behaviors:
+
+- `DisallowUnknownFields` turns unexpected keys into errors. Use it for strict configuration, not for forward-compatible
+  APIs where clients may add fields.
+- `UseNumber` stores numbers as `json.Number` instead of `float64`, preserving large integers.
+- `More` reports whether an array has another element.
+- `InputOffset` returns the byte offset, useful for error messages.
+
+`json.RawMessage` is a `[]byte` that implements both marshaling interfaces. It lets you validate the outer envelope before
+deciding how to decode the payload, a common pattern for webhooks and event buses.
+
+## Numbers and precision
+
+By default, decoding into `any` produces `map[string]any` with `float64` numbers. Integers above 2^53 lose precision.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	const input = `{"order_id": 1234567890123456789}`
+
+	var fast map[string]any
+	if err := json.Unmarshal([]byte(input), &fast); err != nil {
+		fmt.Fprintln(os.Stderr, "unmarshal:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("float64: %.0f\n", fast["order_id"])
+
+	dec := json.NewDecoder(strings.NewReader(input))
+	dec.UseNumber()
+	var precise map[string]any
+	if err := dec.Decode(&precise); err != nil {
+		fmt.Fprintln(os.Stderr, "decode:", err)
+		os.Exit(1)
+	}
+	fmt.Println("json.Number:", precise["order_id"])
+}
+```
+
+For identifiers, prefer decoding into a typed struct with `int64`, `uint64`, or `string`. If you must use `any`, enable
+`UseNumber` and convert explicitly with `Int64`, `Float64`, or `String`.
+
+## Encoding output
+
+`Encoder` writes to any `io.Writer`, adds a trailing newline, and can pretty-print. It also exposes `SetEscapeHTML`,
+which is on by default and turns `&`, `<`, and `>` into `\u0026`, `\u003c`, and `\u003e`.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"os"
+)
+
+type Response struct {
+	URL string `json:"url"`
+}
+
+func main() {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(Response{URL: "https://example.com/?a=1&b=2"}); err != nil {
+		os.Exit(1)
+	}
+}
+```
+
+In HTTP handlers, set `Content-Type: application/json` before writing and handle the error from `Encode`. If encoding
+fails after headers are sent, the response is already partially written; validate data before that point where possible.
+
+<Callout type="warn" title="Unmarshal needs a pointer">
+`json.Unmarshal(data, v)` requires a non-nil pointer. Passing a struct value returns `json.InvalidUnmarshalError`. The
+same applies to `Decoder.Decode`.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Unexported fields | Silently omitted from output | Export fields or add methods |
+| `omitempty` on a struct | Zero structs are still emitted | Use `omitzero` or a pointer |
+| Decoding numbers into `any` | Precision loss above 2^53 | `UseNumber` or typed fields |
+| Ignoring `Decode` errors | Malformed input treated as empty | Check and wrap the error |
+| Recursive `MarshalJSON` | Stack overflow | Use an alias type |
+| Map with non-string keys | `json.Marshal` returns an error | Convert to `map[string]T` |
+| Assuming field order | JSON objects are unordered | Do not depend on order |
+| Leaving HTML escaping on for URLs | `&` appears as `\u0026` | `SetEscapeHTML(false)` when appropriate |
+
+## Best practices
+
+- Define request and response types explicitly; avoid `map[string]any` at API boundaries.
+- Use `json.NewDecoder(r.Body)` for HTTP input and limit the body size first.
+- Validate after decoding; JSON syntax validity says nothing about business rules.
+- Keep tags close to the struct and document optional fields.
+- Use `json.RawMessage` for polymorphic payloads instead of decoding twice.
+- Test round-trips, including zero values, `null`, and unknown fields.
+- Prefer `Decoder.DisallowUnknownFields` for configuration files, not for public APIs.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Encoding/XML', href: '/docs/standard-library/encoding-xml', description: 'The XML counterpart with different tag rules.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'JSON request and response handlers.' },
+    { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Structured JSON logging.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'Parsing and normalizing decoded strings.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Table-driven tests for encoders and decoders.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `encoding/json`](https://pkg.go.dev/encoding/json)
+- [`json.Marshal`](https://pkg.go.dev/encoding/json#Marshal)
+- [`json.Decoder`](https://pkg.go.dev/encoding/json#Decoder)
+- [`json.Marshaler`](https://pkg.go.dev/encoding/json#Marshaler)
+- [The Go Blog: JSON and Go](https://go.dev/blog/json)

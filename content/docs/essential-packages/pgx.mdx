@@ -1,0 +1,461 @@
+---
+title: "pgx"
+description: "Use pgx v5 and pgxpool for high-performance PostgreSQL access in Go, including scanning, transactions, batching, COPY, and pool tuning."
+---
+
+pgx is a PostgreSQL driver and toolkit for Go that speaks the native wire protocol instead of going through `database/sql`. The v5 module ships a low-level connection type, a concurrency-safe connection pool (`pgxpool`), a `database/sql` adapter (`stdlib`), and rich PostgreSQL types. It is the choice when you want control, performance, and PostgreSQL-specific features without an ORM.
+
+<PackageCard
+  name="pgx"
+  description="Native PostgreSQL driver and toolkit for Go with pooling, rich types, batching, COPY and database/sql compatibility."
+  repo="https://github.com/jackc/pgx"
+  docs="https://pkg.go.dev/github.com/jackc/pgx/v5"
+  install="go get github.com/jackc/pgx/v5"
+  importPath="github.com/jackc/pgx/v5"
+  tags={['Database', 'PostgreSQL', 'Driver']}
+/>
+
+## Overview
+
+pgx exposes two layers:
+
+- `pgx.Conn` — a single connection. Fast, but **not** safe for concurrent use.
+- `pgxpool.Pool` — a concurrency-safe pool of connections. This is what server code should use.
+
+The module also provides `pgtype` for PostgreSQL types, `pgconn` for connection-level errors and command tags, and `stdlib` for `database/sql` compatibility.
+
+Compared with `database/sql`, pgx avoids the driver abstraction overhead, supports PostgreSQL binary formats, exposes `COPY`, `LISTEN/NOTIFY`, and batch queries, and returns typed errors such as `*pgconn.PgError`.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/accounts
+go get github.com/jackc/pgx/v5
+```
+
+The module path includes `/v5`; imports use `github.com/jackc/pgx/v5`, `github.com/jackc/pgx/v5/pgxpool`, and `github.com/jackc/pgx/v5/pgconn`.
+
+### Go version support
+
+Check the `go.mod` in the pgx repository for the minimum Go version of the release you use. pgx v5 uses generics in its collection helpers, so it requires a Go version that supports type parameters (Go 1.18 or newer) at minimum; confirm the exact floor from the module file.
+
+## Connecting
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dsn := "postgres://app:secret@localhost:5432/accounts?sslmode=disable"
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		log.Fatalf("create pool: %v", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		log.Fatalf("ping: %v", err)
+	}
+
+	log.Println("connected")
+}
+```
+
+`pgxpool.New` parses the DSN, applies defaults, and returns immediately; connections are established lazily. Call `Ping` during startup if you want to fail fast on bad credentials.
+
+For a one-off connection outside a pool:
+
+```go title="single.go"
+conn, err := pgx.Connect(ctx, dsn)
+if err != nil {
+	return err
+}
+defer conn.Close(ctx)
+```
+
+`pgx.Connect` returns `*pgx.Conn`; `Close` takes a context because it performs a graceful terminate handshake.
+
+## Querying
+
+### Scanning rows
+
+```go title="users.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type User struct {
+	ID        int64     `db:"id"`
+	Email     string    `db:"email"`
+	CreatedAt time.Time `db:"created_at"`
+}
+
+func listUsers(ctx context.Context, pool *pgxpool.Pool) ([]User, error) {
+	rows, err := pool.Query(ctx, `SELECT id, email, created_at FROM users ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("query users: %w", err)
+	}
+
+	users, err := pgx.CollectRows(rows, pgx.RowToStructByName[User])
+	if err != nil {
+		return nil, fmt.Errorf("scan users: %w", err)
+	}
+	return users, nil
+}
+
+func findUser(ctx context.Context, pool *pgxpool.Pool, email string) (User, error) {
+	var u User
+	err := pool.QueryRow(ctx, `SELECT id, email, created_at FROM users WHERE email = $1`, email).
+		Scan(&u.ID, &u.Email, &u.CreatedAt)
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
+func countUsers(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+	var n int64
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func isMissing(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
+}
+```
+
+`pgx.CollectRows` closes the rows and returns the accumulated slice. `pgx.RowToStructByName` maps columns to fields by `db` tag or field name; it errors if a struct field has no matching column. Use `pgx.RowToStructByNameLax` to ignore extra columns, or `pgx.RowToStructByPos` for positional scanning.
+
+### Nullable columns
+
+PostgreSQL columns can be `NULL`. Use `pgtype` types or pointers explicitly:
+
+```go title="nullable.go"
+package main
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Profile struct {
+	ID       int64
+	Nickname pgtype.Text
+	Bio      pgtype.Text
+}
+
+func loadProfile(ctx context.Context, pool *pgxpool.Pool, id int64) (Profile, error) {
+	var p Profile
+	err := pool.QueryRow(ctx, `SELECT id, nickname, bio FROM profiles WHERE id = $1`, id).
+		Scan(&p.ID, &p.Nickname, &p.Bio)
+	return p, err
+}
+
+func nicknameOr(p Profile, fallback string) string {
+	if !p.Nickname.Valid {
+		return fallback
+	}
+	return p.Nickname.String
+}
+```
+
+`pgtype.Text` has `String` and `Valid` fields. The `pgtype` package covers arrays, ranges, JSON, UUID, numerics, and timestamps.
+
+### Named arguments
+
+```go title="named.go"
+package main
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func searchUsers(ctx context.Context, pool *pgxpool.Pool, term string, limit int) (pgx.Rows, error) {
+	return pool.Query(ctx,
+		`SELECT id, email FROM users WHERE email ILIKE '%' || @term || '%' LIMIT @limit`,
+		pgx.NamedArgs{"term": term, "limit": limit},
+	)
+}
+```
+
+`pgx.NamedArgs` maps `@name` placeholders to values. It is a thin layer over positional parameters and does not change query planning.
+
+## Transactions
+
+```go title="transfer.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func transfer(ctx context.Context, pool *pgxpool.Pool, fromID, toID, amount int64) error {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	tag, err := tx.Exec(ctx,
+		`UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND balance >= $1`,
+		amount, fromID,
+	)
+	if err != nil {
+		return fmt.Errorf("debit: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("account %d has insufficient funds", fromID)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE accounts SET balance = balance + $1 WHERE id = $2`,
+		amount, toID,
+	); err != nil {
+		return fmt.Errorf("credit: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+```
+
+`Rollback` after a successful `Commit` returns `pgx.ErrTxClosed` and is a no-op, so the deferred call is safe. Use `pgx.Serializable` only when the workload needs it; serialization failures arrive as PostgreSQL error code `40001` and should be retried.
+
+## Batch and COPY
+
+### Batch
+
+```go title="batch.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func insertUsers(ctx context.Context, pool *pgxpool.Pool, emails []string) error {
+	batch := &pgx.Batch{}
+	for _, email := range emails {
+		batch.Queue(`INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING`, email)
+	}
+
+	br := pool.SendBatch(ctx, batch)
+	defer func() {
+		_ = br.Close()
+	}()
+
+	for i := range emails {
+		if _, err := br.Exec(); err != nil {
+			return fmt.Errorf("insert %d: %w", i, err)
+		}
+	}
+	return br.Close()
+}
+```
+
+A batch pipelines statements over one connection, reducing round trips. Results must be consumed in the order they were queued.
+
+### COPY
+
+```go title="copy.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func bulkInsert(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+	rows := [][]any{
+		{"ada@example.com", "Ada"},
+		{"grace@example.com", "Grace"},
+		{"linus@example.com", "Linus"},
+	}
+
+	n, err := pool.CopyFrom(
+		ctx,
+		pgx.Identifier{"users"},
+		[]string{"email", "name"},
+		pgx.CopyFromRows(rows),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("copy users: %w", err)
+	}
+	return n, nil
+}
+```
+
+`CopyFrom` uses the PostgreSQL `COPY` protocol and is dramatically faster than individual inserts for bulk loads. It bypasses triggers and row-level security unless the table defines them for COPY.
+
+## Errors
+
+```go title="errors.go"
+package main
+
+import (
+	"errors"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+func classify(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return "duplicate: " + pgErr.ConstraintName
+		case "23503":
+			return "foreign key violation"
+		case "40001":
+			return "serialization failure, retry"
+		default:
+			return "database error: " + pgErr.Message
+		}
+	}
+	return "unknown error"
+}
+```
+
+`*pgconn.PgError` exposes `Code`, `Message`, `Detail`, `Hint`, `ConstraintName`, and `TableName`. Use `errors.As` rather than string matching. Check `pgx.ErrNoRows` for `QueryRow().Scan` misses, and `pgx.ErrTxClosed` for transaction misuse.
+
+## Connection pool configuration
+
+```go title="pool.go"
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.MaxConns = 20
+	cfg.MinConns = 2
+	cfg.MaxConnLifetime = time.Hour
+	cfg.MaxConnIdleTime = 15 * time.Minute
+	cfg.HealthCheckPeriod = 30 * time.Second
+	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
+
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+```
+
+Defaults are derived from the number of CPUs; production services usually need explicit limits so that many replicas do not exhaust PostgreSQL's `max_connections`. Size pools from measured concurrency, and set `MaxConnLifetime` below any idle-connection timeout in a proxy.
+
+## database/sql compatibility
+
+```go title="stdlib.go"
+package main
+
+import (
+	"database/sql"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+func openSQL(pool *pgxpool.Pool) *sql.DB {
+	return stdlib.OpenDBFromPool(pool)
+}
+```
+
+Use `stdlib` when a library requires `*sql.DB`, for example a migration tool or an ORM. Closing the returned `*sql.DB` closes the underlying pool, so share one instance and do not close it per request.
+
+## Best practices
+
+- Use `pgxpool.Pool` in servers and pass `context.Context` everywhere.
+- Never share a `*pgx.Conn` across goroutines.
+- Prefer `CollectRows` with `RowToStructByName` over hand-written scan loops.
+- Keep queries parameterized with `$1` placeholders; never format SQL with user input.
+- Wrap errors with `%w` so callers can use `errors.Is` and `errors.As`.
+- Use `pgtype` for nullable and PostgreSQL-specific types instead of `interface{}`.
+- Retry serialization failures (`40001`) and deadlocks (`40P01`) with backoff.
+- Log slow queries with `pgx.QueryTracer` or PostgreSQL's `pg_stat_statements`.
+
+## Limitations
+
+- PostgreSQL only; there is no support for MySQL or SQLite.
+- No query builder or ORM; SQL is written by hand.
+- `pgx.Conn` is not concurrency-safe, which surprises newcomers.
+- `pgtype` types are more verbose than `sql.NullString` or pointers.
+- Binary format support varies by type and server version.
+- Migrations, model mapping, and relationship loading are out of scope.
+
+## Comparison with GORM and sqlc
+
+| Aspect | pgx | GORM | sqlc |
+| --- | --- | --- | --- |
+| Style | Hand-written SQL, typed scanning | ORM with query builder | SQL to Go codegen |
+| Control | Full | Limited by abstractions | Full, checked at generate time |
+| Type safety | Runtime scan errors | Runtime | Compile time |
+| Migrations | External | `AutoMigrate` (not for production) | External |
+| Performance | Highest, lowest overhead | Additional reflection and hooks | Same as pgx |
+| Best for | Performance-critical services | CRUD-heavy apps, prototyping | SQL-first teams |
+
+pgx is often the runtime underneath sqlc: generated code can target `sql_package: "pgx/v5"` and use the same pool.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'GORM', href: '/docs/essential-packages/gorm', description: 'ORM alternative with models and associations.' },
+    { title: 'sqlc', href: '/docs/essential-packages/sqlc', description: 'Generate type-safe Go from SQL statements.' },
+    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'The standard database abstraction pgx can adapt to.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for queries.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Inspecting driver errors with errors.As.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/jackc/pgx
+- Package reference: https://pkg.go.dev/github.com/jackc/pgx/v5
+- pgxpool reference: https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool
+- PostgreSQL documentation: https://www.postgresql.org/docs/

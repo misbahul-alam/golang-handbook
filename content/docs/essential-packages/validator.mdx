@@ -1,0 +1,334 @@
+---
+title: "Struct Validation with validator"
+description: "Validate Go structs and individual values with go-playground/validator tags, custom rules, nested dive checks and structured error handling."
+---
+
+`github.com/go-playground/validator/v10` validates struct fields through `validate` tags. You declare a rule once on the field, call `v.Struct(value)`, and receive `validator.ValidationErrors` that tell you which field failed, which rule failed and what parameter it used — everything an API needs to return useful errors.
+
+<PackageCard
+  name="validator"
+  description="Struct and field validation for Go using tags, with custom rules, cross-field checks and i18n-ready errors."
+  repo="https://github.com/go-playground/validator"
+  docs="https://pkg.go.dev/github.com/go-playground/validator/v10"
+  install="go get github.com/go-playground/validator/v10"
+  importPath="github.com/go-playground/validator/v10"
+  tags={['Validation', 'Structs', 'Tags']}
+/>
+
+## Installation
+
+```bash
+go get github.com/go-playground/validator/v10
+```
+
+The import path carries the major version: `github.com/go-playground/validator/v10`.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The validator relies only on the standard library and reflection.
+
+## Overview
+
+Validation is reflection-driven and intentionally tag-based:
+
+1. Create a validator once with `validator.New()` and reuse it. It is safe for concurrent use after configuration; registering rules concurrently is not.
+2. Annotate fields with the `validate` tag, e.g. `` `validate:"required,email"` ``.
+3. Call `v.Struct(value)` for structs or `v.Var(value, "required,uuid")` for a single value.
+4. Inspect the returned error: `nil`, `*validator.InvalidValidationError` (you passed a non-struct or nil), or `validator.ValidationErrors`.
+
+With no `validate` tag on a field, that field is not checked. A `-` in the tag skips validation entirely, which is useful for fields like `ID` that are assigned by the database.
+
+```go
+type User struct {
+	ID    string `validate:"-"` // never checked
+	Name  string `validate:"required,min=2,max=64"`
+	Email string `validate:"required,email"`
+	Age   int    `validate:"gte=18,lte=120"`
+}
+```
+
+## Common tags
+
+| Tag | Meaning | Example |
+| --- | --- | --- |
+| `required` | Must be the non-zero value for its type | `validate:"required"` |
+| `omitempty` | Skip other rules when the field is zero | `validate:"omitempty,email"` |
+| `email` | RFC-style email address | `validate:"email"` |
+| `url` | HTTP/HTTPS URL | `validate:"url"` |
+| `uuid` | UUID (versions 3, 4 or 5 by default) | `validate:"uuid"` |
+| `min` / `max` | Minimum / maximum; length for strings/slices, value for numbers | `validate:"min=3,max=32"` |
+| `len` | Exact length | `validate:"len=2"` |
+| `gte` / `lte` / `gt` / `lt` | Numeric or length comparisons | `validate:"gte=0,lte=100"` |
+| `oneof` | One of a space-separated list | `validate:"oneof=free pro enterprise"` |
+| `alpha` | ASCII letters only | `validate:"alpha"` |
+| `alphanum` | ASCII letters and digits | `validate:"alphanum"` |
+| `numeric` | Numeric string or number | `validate:"numeric"` |
+| `dive` | Recurse into each element of a slice, array or map | `validate:"dive,email"` |
+| `keys` / `endkeys` | Validate map keys between these markers | `validate:"keys,required,endkeys,required"` |
+| `gtfield` / `gtefield` | Compare with another field on the same struct | `validate:"gtfield=Start"` |
+| `nefield` / `eqfield` | Not equal / equal to another field | `validate:"eqfield=Password"` |
+
+Tags are applied in order, so `omitempty` must come first and `required` before length rules. Multiple rules are comma-separated: `validate:"required,min=8,oneof=..."`.
+
+## Practical examples
+
+### Validating a request and formatting errors
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/go-playground/validator/v10"
+)
+
+type Address struct {
+	Street string `validate:"required,min=3"`
+	City   string `validate:"required,alpha"`
+	Zip    string `validate:"required,numeric,len=5"`
+}
+
+type SignupRequest struct {
+	Name     string            `validate:"required,min=2,max=64"`
+	Email    string            `validate:"required,email"`
+	Age      int               `validate:"gte=18,lte=120"`
+	Password string            `validate:"required,min=12"`
+	Plan     string            `validate:"required,oneof=free pro enterprise"`
+	Website  string            `validate:"omitempty,url"`
+	Internal string            `validate:"-"`
+	Address  Address           `validate:"required"`
+	Roles    []string          `validate:"required,min=1,dive,oneof=admin editor viewer"`
+	Labels   map[string]string `validate:"omitempty,dive,keys,required,alphanum,endkeys,required"`
+}
+
+func formatErrors(err error) []string {
+	var invalid *validator.InvalidValidationError
+	if errors.As(err, &invalid) {
+		return []string{"validation called with an invalid value: " + invalid.Error()}
+	}
+
+	var ve validator.ValidationErrors
+	if !errors.As(err, &ve) {
+		return []string{err.Error()}
+	}
+
+	out := make([]string, 0, len(ve))
+	for _, fe := range ve {
+		msg := fmt.Sprintf("%s failed rule %q", fe.Field(), fe.Tag())
+		if fe.Param() != "" {
+			msg += fmt.Sprintf(" (param %q)", fe.Param())
+		}
+		out = append(out, msg)
+	}
+	return out
+}
+
+func main() {
+	v := validator.New()
+
+	req := SignupRequest{
+		Name:     "A",
+		Email:    "not-an-email",
+		Age:      15,
+		Password: "short",
+		Plan:     "gold",
+		Website:  "://bad",
+		Address:  Address{Street: "1", City: "Berlin", Zip: "1011"},
+		Roles:    []string{"admin", "root"},
+		Labels:   map[string]string{"": "x", "team": ""},
+	}
+
+	if err := v.Struct(req); err != nil {
+		for _, line := range formatErrors(err) {
+			fmt.Println("-", line)
+		}
+	}
+}
+```
+
+`FieldError` exposes more than `Field` and `Tag`: `Namespace()` gives the full path such as `SignupRequest.Address.Zip`, `StructNamespace()` uses the Go struct type name, `ActualTag()` is the alias-expanded rule, `Value()` is the failing value and `Type()`/`Kind()` describe its type. If you want JSON field names instead of Go names, register a tag-name function:
+
+```go
+v.RegisterTagNameFunc(func(fld reflect.StructField) string {
+	name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
+	if name == "-" || name == "" {
+		return fld.Name
+	}
+	return name
+})
+```
+
+### Custom validation rules
+
+```go title="custom.go"
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-playground/validator/v10"
+)
+
+var allowedColors = map[string]struct{}{
+	"red":   {},
+	"green": {},
+	"blue":  {},
+}
+
+func validateColor(fl validator.FieldLevel) bool {
+	_, ok := allowedColors[fl.Field().String()]
+	return ok
+}
+
+func main() {
+	v := validator.New()
+	if err := v.RegisterValidation("iscolor", validateColor); err != nil {
+		panic(err) // only fails on duplicate or empty tag names
+	}
+
+	type Shirt struct {
+		Color string `validate:"required,iscolor"`
+	}
+
+	if err := v.Struct(Shirt{Color: "purple"}); err != nil {
+		fmt.Println(err) // Key: 'Shirt.Color' Error:Field validation for 'Color' failed on the 'iscolor' tag
+	}
+}
+```
+
+`validator.Func` has the signature `func(fl validator.FieldLevel) bool`. Inside it, `fl.Field()` returns the `reflect.Value`, `fl.Param()` returns the tag parameter after `=`, and `fl.Parent()` gives the containing struct for cross-field logic. For rules that need more than a boolean, use `RegisterStructValidation` or `RegisterStructValidationMapRules`.
+
+### Cross-field comparisons
+
+```go title="period.go"
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/go-playground/validator/v10"
+)
+
+type Period struct {
+	Start   time.Time `validate:"required"`
+	End     time.Time `validate:"required,gtfield=Start"`
+	MinTemp int       `validate:"gte=0"`
+	MaxTemp int       `validate:"gtfield=MinTemp"`
+}
+
+func main() {
+	v := validator.New()
+
+	now := time.Now()
+	ok := Period{Start: now, End: now.Add(time.Hour), MinTemp: 10, MaxTemp: 20}
+	if err := v.Struct(ok); err != nil {
+		fmt.Println("unexpected:", err)
+	} else {
+		fmt.Println("period is valid")
+	}
+
+	bad := Period{Start: now, End: now.Add(-time.Minute), MinTemp: 30, MaxTemp: 10}
+	if err := v.Struct(bad); err != nil {
+		fmt.Println(err) // reports End (gtfield) and MaxTemp (gtfield)
+	}
+}
+```
+
+`gtfield` compares values of the same kind, so numeric, string and `time.Time` fields all work. For custom comparison semantics across multiple fields, register a struct-level rule instead of trying to encode them in a tag.
+
+### Slices, maps and single values
+
+```go title="collections.go"
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-playground/validator/v10"
+)
+
+func main() {
+	v := validator.New()
+
+	// Var validates a single value with an inline rule set.
+	if err := v.Var("hello@example.com", "required,email"); err != nil {
+		fmt.Println("email invalid:", err)
+	}
+	if err := v.Var("not-an-email", "required,email"); err != nil {
+		fmt.Println("email rejected:", err)
+	}
+
+	// Dive applies following rules to every element.
+	type Batch struct {
+		IDs    []string          `validate:"required,min=1,dive,uuid"`
+		Limits map[string]int    `validate:"required,dive,keys,alphanum,endkeys,gte=0"`
+		Tags   map[string]string `validate:"omitempty,dive,keys,required,endkeys,required"`
+	}
+
+	batch := Batch{
+		IDs:    []string{"not-a-uuid"},
+		Limits: map[string]int{"requests": -1, "bad key": 5},
+		Tags:   map[string]string{"env": ""},
+	}
+	if err := v.Struct(batch); err != nil {
+		ve := err.(validator.ValidationErrors)
+		for _, fe := range ve {
+			fmt.Printf("%s -> %s\n", fe.Namespace(), fe.Tag())
+		}
+	}
+}
+```
+
+For a map, rules after `dive` apply to values and rules between `keys` and `endkeys` apply to keys. Nested slices need repeated `dive`: `validate:"dive,dive,required"` for `[][]string`.
+
+## Integration with Gin
+
+Gin exposes a `binding.Validator` interface. You can set `binding.Validator.Engine()` to a configured `*validator.Validate` so custom tags registered at startup apply to `binding:"..."` tags in request structs. Most projects instead keep one shared validator in their own package and call `v.Struct(req)` explicitly in the handler, which avoids coupling validation rules to the router.
+
+## Production use cases
+
+- Validating JSON request bodies at an HTTP or gRPC boundary before calling services.
+- Guarding configuration structs after loading them from files or environment variables.
+- Validating domain commands (for example `CreateOrder`) before persisting, in addition to database constraints.
+- Import pipelines that check every row of a CSV or batch before writing it.
+
+## Best practices
+
+- **Validate at boundaries.** Handlers, consumers and jobs validate; internal functions trust already-validated structs.
+- **Create one validator at startup.** `New()` allocates internal caches; creating it per request wastes work. Register rules once before serving traffic.
+- **Use JSON tag names in errors.** `RegisterTagNameFunc` makes messages match the API contract.
+- **Prefer explicit custom rules over regex strings in tags.** Rules are testable, reusable and produce a stable tag name in errors.
+- **Remember zero values.** `required` rejects `0`, `false` and `""`, so an optional boolean or numeric field needs `omitempty` plus a pointer if "unset" matters.
+- **Do not rely on validation for security.** Length and format checks complement escaping, authorisation and database constraints; they do not replace them.
+- **Translate at the edge.** For human-readable messages, use the `universal-translator` package with the bundled locale translations and map `FieldError` to those translations in one place.
+
+## Limitations
+
+- Tags are strings checked at runtime; a typo such as `requird` fails at `Struct` time with a panic unless you call `v.Struct` inside recovery or test every struct.
+- Error messages are English and identifier-based; localisation requires `universal-translator` and per-locale registration.
+- `required` semantics depend on the zero value of the Go type, which surprises pointer, boolean and numeric fields.
+- Cross-field rules like `gtfield` compare raw values and cannot express arbitrary business logic; struct-level validators are needed there.
+- Validation stops at the first failing rule for a field, so `required,min=8` reports `required` when a string is empty and never reaches `min`.
+- There is no JSON Schema generation; the struct tags are the only source of truth.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Viper', href: '/docs/essential-packages/viper', description: 'Decoding configuration before validating it.' },
+    { title: 'Gin', href: '/docs/essential-packages/gin', description: 'Binding request structs and wiring a custom validator.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Struct tags and reflection, which validation builds on.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Returning field-level validation errors from handlers.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Testing validation rules in isolation.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/go-playground/validator](https://github.com/go-playground/validator)
+- Package documentation: [pkg.go.dev/github.com/go-playground/validator/v10](https://pkg.go.dev/github.com/go-playground/validator/v10)
+- Translations: [pkg.go.dev/github.com/go-playground/universal-translator](https://pkg.go.dev/github.com/go-playground/universal-translator)
+- Built-in tag reference: [doc.go in the repository](https://github.com/go-playground/validator/blob/master/doc.go)

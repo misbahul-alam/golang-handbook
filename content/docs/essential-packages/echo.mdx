@@ -1,0 +1,400 @@
+---
+title: "Echo"
+description: "Use Echo v4 for routing, middleware, request binding, validation, and structured HTTP error handling in Go APIs."
+---
+
+Echo is a focused HTTP framework for Go with an expressive router, a middleware pipeline, and handlers that return errors instead of writing them inline. It keeps the standard library request and response types accessible through `echo.Context`, which makes it easy to integrate with `net/http`-based tooling while still getting binding, validation, and centralized error handling.
+
+<PackageCard
+  name="Echo"
+  description="High-performance, minimalist Go web framework with routing, middleware, binding and centralized error handling."
+  repo="https://github.com/labstack/echo"
+  docs="https://echo.labstack.com/docs"
+  install="go get github.com/labstack/echo/v4"
+  importPath="github.com/labstack/echo/v4"
+  tags={['HTTP', 'Router', 'API']}
+/>
+
+## Overview
+
+Echo's design differs from Gin in one important way: handlers have the signature
+
+```go
+func(c echo.Context) error
+```
+
+Returning an error moves failure handling into one place, the `HTTPErrorHandler`. A handler can `return echo.NewHTTPError(http.StatusNotFound, "user not found")` and Echo will serialize it, or return any other error and let a custom handler decide the status code and body.
+
+The router supports static routes, `:param` path parameters, and `*` wildcards. Route groups share a prefix and a middleware stack. Middleware is a function that wraps an `echo.HandlerFunc`:
+
+```go
+type MiddlewareFunc func(next HandlerFunc) HandlerFunc
+```
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/users-api
+go get github.com/labstack/echo/v4
+```
+
+The module path includes the `/v4` major version suffix, so imports must use `github.com/labstack/echo/v4`.
+
+### Go version support
+
+Echo's minimum Go version is declared in the `go.mod` of the repository and can change between minor releases. Check that file and the release notes before adopting a new Echo version, especially if your project pins an older toolchain.
+
+## Core concepts
+
+### Context
+
+`echo.Context` is an interface, not a struct. It exposes the underlying `*http.Request` and `*echo.Response`, plus helpers:
+
+| Method | Purpose |
+| --- | --- |
+| `c.Request()` | The `*http.Request`, including its context |
+| `c.Response()` | The `*echo.Response` writer |
+| `c.Param("id")` | Path parameter |
+| `c.QueryParam("q")` | Query parameter |
+| `c.Bind(&dst)` | Bind path, query, and body data |
+| `c.Validate(&dst)` | Run the registered validator |
+| `c.JSON(status, v)` | Write a JSON response |
+| `c.NoContent(status)` | Write a status with no body |
+| `c.Set(key, val)` / `c.Get(key)` | Per-request values |
+
+Because `Context` is an interface, it is straightforward to substitute a test implementation, though most tests use `httptest` with the real engine.
+
+### Middleware
+
+Echo ships middleware in `github.com/labstack/echo/v4/middleware`:
+
+- `middleware.Logger()` logs requests using Echo's logger.
+- `middleware.Recover()` converts panics into 500 responses.
+- `middleware.RequestID()` adds a request ID header.
+- `middleware.CORS()` and `middleware.CORSWithConfig()` handle cross-origin requests.
+- `middleware.BodyLimit("2M")` caps request body size.
+- `middleware.Gzip()` compresses responses.
+- `middleware.KeyAuth(...)` and `middleware.JWT(...)` provide authentication.
+- `middleware.Timeout(...)` bounds handler execution.
+
+Register global middleware with `e.Use(...)` and route-specific middleware on a group or a single route.
+
+### Error handling
+
+`echo.HTTPError` carries an HTTP status code and a message:
+
+```go
+return echo.NewHTTPError(http.StatusUnprocessableEntity, "email is invalid")
+```
+
+`errors.As` extracts it inside a custom handler. `SetInternal` attaches the original error for logging without exposing it to clients.
+
+## Practical examples
+
+### Server with middleware, binding, and a custom error handler
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"sync"
+
+	"github.com/go-playground/validator/v10"
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
+)
+
+type User struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name" validate:"required,min=2"`
+	Email string `json:"email" validate:"required,email"`
+}
+
+type userRequest struct {
+	Name  string `json:"name" validate:"required,min=2"`
+	Email string `json:"email" validate:"required,email"`
+}
+
+type customValidator struct {
+	v *validator.Validate
+}
+
+func (cv *customValidator) Validate(i any) error {
+	if err := cv.v.Struct(i); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error()).SetInternal(err)
+	}
+	return nil
+}
+
+type store struct {
+	mu    sync.RWMutex
+	next  int
+	users map[int]User
+}
+
+func newStore() *store {
+	return &store{next: 1, users: make(map[int]User)}
+}
+
+func (s *store) add(u User) User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u.ID = s.next
+	s.next++
+	s.users[u.ID] = u
+	return u
+}
+
+func (s *store) get(id int) (User, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	u, ok := s.users[id]
+	return u, ok
+}
+
+func main() {
+	e := echo.New()
+	e.HideBanner = true
+	e.Validator = &customValidator{v: validator.New()}
+
+	e.Use(middleware.Recover())
+	e.Use(middleware.Logger())
+	e.Use(middleware.RequestID())
+
+	e.HTTPErrorHandler = func(err error, c echo.Context) {
+		if c.Response().Committed {
+			return
+		}
+
+		code := http.StatusInternalServerError
+		message := "internal server error"
+
+		var he *echo.HTTPError
+		if errors.As(err, &he) {
+			code = he.Code
+			message = fmt.Sprint(he.Message)
+		}
+
+		e.Logger.Error(err)
+		if writeErr := c.JSON(code, map[string]string{"error": message}); writeErr != nil {
+			e.Logger.Error(writeErr)
+		}
+	}
+
+	s := newStore()
+
+	e.GET("/healthz", func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	api := e.Group("/api/v1")
+
+	api.GET("/users", func(c echo.Context) error {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		users := make([]User, 0, len(s.users))
+		for _, u := range s.users {
+			users = append(users, u)
+		}
+		return c.JSON(http.StatusOK, map[string]any{"items": users})
+	})
+
+	api.POST("/users", func(c echo.Context) error {
+		var req userRequest
+		if err := c.Bind(&req); err != nil {
+			return err
+		}
+		if err := c.Validate(&req); err != nil {
+			return err
+		}
+		created := s.add(User{Name: req.Name, Email: req.Email})
+		return c.JSON(http.StatusCreated, created)
+	})
+
+	api.GET("/users/:id", func(c echo.Context) error {
+		id, err := strconv.Atoi(c.Param("id"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		}
+		u, ok := s.get(id)
+		if !ok {
+			return echo.NewHTTPError(http.StatusNotFound, "user not found")
+		}
+		return c.JSON(http.StatusOK, u)
+	})
+
+	if err := e.Start(":8080"); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+```
+
+Two details matter here. `c.Bind` returns a 400-flavoured `*echo.HTTPError` for malformed JSON, so returning it is enough. `c.Validate` runs the validator you assigned to `e.Validator`; without that assignment it returns `echo.ErrValidatorNotRegistered`.
+
+### Group middleware and route-scoped authentication
+
+```go title="auth.go"
+package main
+
+import (
+	"crypto/subtle"
+	"net/http"
+
+	"github.com/labstack/echo/v4"
+)
+
+func apiKeyAuth(expected string) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			got := c.Request().Header.Get("X-API-Key")
+			if subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+				return echo.NewHTTPError(http.StatusUnauthorized, "invalid API key")
+			}
+			return next(c)
+		}
+	}
+}
+
+func registerAdmin(e *echo.Echo, key string) {
+	admin := e.Group("/admin")
+	admin.Use(apiKeyAuth(key))
+
+	admin.GET("/stats", func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]int{"uptime_seconds": 3600})
+	})
+}
+```
+
+Middleware added to a group runs only for routes registered on that group, after the global middleware. Use `subtle.ConstantTimeCompare` for secret comparison so that timing does not leak information.
+
+### Graceful shutdown
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/labstack/echo/v4"
+)
+
+func main() {
+	e := echo.New()
+	e.GET("/healthz", func(c echo.Context) error {
+		return c.NoContent(http.StatusOK)
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- e.Start(":8080")
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := e.Shutdown(shutdownCtx); err != nil {
+			log.Fatal(err)
+		}
+		if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}
+}
+```
+
+`e.Shutdown` stops accepting connections and waits for active requests until the context expires.
+
+### Serving static files and JSON together
+
+```go title="static.go"
+package main
+
+import "github.com/labstack/echo/v4"
+
+func mountStatic(e *echo.Echo) {
+	e.Static("/assets", "public/assets")
+	e.File("/favicon.ico", "public/favicon.ico")
+	e.GET("/", func(c echo.Context) error {
+		return c.JSON(200, map[string]string{"service": "users-api"})
+	})
+}
+```
+
+Static routes are matched before wildcard routes in most setups, but keep prefixes distinct to avoid surprises.
+
+## Production use cases
+
+- JSON APIs where centralized error handling reduces duplication.
+- Services that need a mature middleware set (CORS, gzip, request IDs, JWT, rate limiting).
+- Applications that serve both API endpoints and static assets from one binary.
+- Teams that prefer handlers returning `error` over manual response writing.
+
+## Best practices
+
+- Register `middleware.Recover()` early so panics become 500s and do not kill the process.
+- Replace the default error handler with one that logs internal errors and returns a stable JSON shape.
+- Use `e.Validator` with `go-playground/validator` for request DTOs, not domain models.
+- Set timeouts on the underlying `http.Server` by calling `e.Server` fields or using `e.StartServer` with a configured server.
+- Read the request context via `c.Request().Context()` for database and outbound calls.
+- Keep middleware order deterministic: recover, request ID, logger, auth, handlers.
+- Set `e.HideBanner` and configure `e.Logger` output/level in production.
+- Add `middleware.BodyLimit` to reject oversized payloads early.
+
+## Limitations
+
+- `echo.Context` is a custom interface; code that expects `*http.Request` needs `c.Request()`.
+- Binding is content-type driven and silently ignores bodies for methods it does not expect; validate explicitly.
+- The default binder does not enforce unknown-field rejection; use a decoder when strictness matters.
+- Echo's major version is part of the import path, so upgrades to v5 would require an import rewrite.
+- Middleware behaviour and defaults change across minor versions; read release notes.
+- The framework does not include an ORM, migrations, or dependency injection; you assemble those yourself.
+
+## Comparison with Gin, chi, and net/http
+
+| Aspect | Echo | Gin | chi | net/http |
+| --- | --- | --- | --- | --- |
+| Handler | `func(echo.Context) error` | `func(*gin.Context)` | `http.HandlerFunc` | `http.HandlerFunc` |
+| Error flow | Returned errors, central handler | Written in handler | Written in handler | Written in handler |
+| Binding/validation | `c.Bind` + `e.Validator` | `ShouldBindJSON` + tags | None | None |
+| Stdlib interop | `echo.WrapHandler` | `gin.WrapH` | Native | Native |
+| Dependency weight | Moderate | Moderate | Minimal | None |
+
+Echo and Gin occupy the same niche. Echo's error-returning handlers tend to produce cleaner handler code; Gin has a larger middleware ecosystem. chi stays closer to `net/http`.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Gin', href: '/docs/essential-packages/gin', description: 'Comparable framework with a custom context and binding tags.' },
+    { title: 'chi', href: '/docs/essential-packages/chi', description: 'Minimal router that keeps http.Handler signatures.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients, and the handler contract.' },
+    { title: 'Validator', href: '/docs/essential-packages/validator', description: 'Struct validation used by Echo request DTOs.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Wrapping and inspecting errors with errors.Is and errors.As.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/labstack/echo
+- Documentation: https://echo.labstack.com/docs
+- Package reference: https://pkg.go.dev/github.com/labstack/echo/v4
+- Middleware reference: https://echo.labstack.com/docs/category/middleware

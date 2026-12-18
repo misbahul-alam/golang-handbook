@@ -1,0 +1,15 @@
+{
+  "title": "Getting Started",
+  "icon": "Rocket",
+  "defaultOpen": true,
+  "pages": [
+    "introduction",
+    "why-go",
+    "installation",
+    "go-toolchain",
+    "hello-world",
+    "go-workspace",
+    "modules",
+    "project-structure"
+  ]
+}

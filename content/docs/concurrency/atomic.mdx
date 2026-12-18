@@ -1,0 +1,312 @@
+---
+title: "Atomic Operations"
+description: "Lock-free synchronization with sync/atomic: typed counters, flags, and pointers, CompareAndSwap loops, atomic.Value, and when to prefer a mutex."
+---
+
+The `sync/atomic` package provides low-level, lock-free operations on individual variables: load, store, add, swap, and
+compare-and-swap. They are the right tool for a single counter, flag, or immutable pointer that many goroutines access.
+For anything involving multiple fields or composite invariants, a mutex is clearer and safer.
+
+## Overview
+
+Modern Go (1.19+) provides **typed atomic values** such as `atomic.Int64`, `atomic.Bool`, and `atomic.Pointer[T]`.
+Their zero value is usable, the element is stored inside the struct, and methods perform the atomic operations. Older
+free functions (`atomic.AddInt64`, `atomic.LoadUint32`, and so on) still exist, but the typed forms are type-safe,
+handle alignment, and read more cleanly.
+
+| Type | Methods |
+|---|---|
+| `atomic.Int32`, `atomic.Int64` | `Load`, `Store`, `Add`, `Swap`, `CompareAndSwap` |
+| `atomic.Uint32`, `atomic.Uint64` | `Load`, `Store`, `Add`, `Swap`, `CompareAndSwap` |
+| `atomic.Bool` | `Load`, `Store`, `Swap`, `CompareAndSwap` |
+| `atomic.Pointer[T]` | `Load`, `Store`, `Swap`, `CompareAndSwap` |
+| `atomic.Value` | `Load`, `Store`, `Swap` (untyped, pre-generics API) |
+
+In the Go Memory Model, atomic operations behave as if executed in sequential consistency order. A store to an atomic
+variable synchronizes with a load of that variable that observes the stored value, so atomics provide the same
+happens-before visibility that a mutex does — but for one variable at a time.
+
+Atomic operations never block, so code using only atomics cannot deadlock or wait on cancellation. They do not,
+however, make a group of variables consistent together, and they cannot replace waiting or notification (use channels
+or a mutex for that).
+
+## Counters
+
+The simplest use is a shared counter. `Add` combines the read-modify-write into one indivisible operation, so no
+updates are lost.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	var count atomic.Int64
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 10_000 {
+				count.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	fmt.Println("count:", count.Load()) // 80000
+}
+```
+
+Compare this with `total++` on a plain `int64`: the increment is three steps (load, add, store), two goroutines can
+interleave them, and increments are lost. The race detector reports that as a data race. `count.Add(1)` cannot
+interleave, and `wg.Wait()` establishes that all increments happen before `Load` — no race, exactly 80,000.
+
+The same guarantee applies to the individual accessors: a `Load` observes some complete `Store` or `Add`, never a
+torn value, and once it observes a write, all writes sequenced before that atomic operation are visible.
+
+## Flags and compare-and-swap
+
+`atomic.Bool` is a race-free boolean that can be read and written from any goroutine. `CompareAndSwap` turns it into a
+one-time gate: exactly one goroutine wins the swap from `false` to `true`.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	var initialized atomic.Bool
+	var initializers atomic.Int64
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if initialized.CompareAndSwap(false, true) {
+				initializers.Add(1)
+				fmt.Println("initializing once")
+			}
+		}()
+	}
+	wg.Wait()
+
+	fmt.Println("initializer ran", initializers.Load(), "time(s)")
+}
+```
+
+Exactly one goroutine sees the old value `false` and sets it to `true`; the other nine observe `true` and skip. The
+order of prints among goroutines is not deterministic, but the initializer count is always 1. For one-time
+initialization of a value, `sync.Once` / `sync.OnceFunc` / `sync.OnceValue` are usually the clearest choice because
+they also guarantee that other goroutines wait until initialization completes; a raw boolean flag only tells you
+whether initialization has started or finished, not that the initialized data is ready to read.
+
+### CompareAndSwap loops
+
+`CompareAndSwap(old, new)` succeeds only if the current value equals `old`. A loop retries when another goroutine
+changed the value first. This is the general shape of lock-free read-modify-write for computations that `Add` cannot
+express:
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+func main() {
+	var value atomic.Int64
+	value.Store(10)
+
+	for {
+		old := value.Load()
+		if value.CompareAndSwap(old, old*2) {
+			break
+		}
+	}
+
+	fmt.Println("value:", value.Load()) // 20
+}
+```
+
+A CAS loop is correct under contention, but each failed attempt burns CPU. If contention is high or the update touches
+more than one variable, a `sync.Mutex` is simpler and often faster. CAS is also vulnerable to the **ABA problem**:
+if a value changes from A to B and back to A between the load and the swap, the swap still succeeds even though the
+state was modified. For monotonically increasing counters or single-word flags, this is rarely a problem; for pointer
+structures, think carefully before using raw CAS.
+
+## Atomic pointers and immutable snapshots
+
+`atomic.Pointer[T]` publishes a pointer to an immutable value. Writers construct a new value, change it freely, and
+then `Store` the pointer; readers `Load` the pointer and never see partially constructed data.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+type Config struct {
+	TimeoutSeconds int
+	Retries        int
+}
+
+func main() {
+	var current atomic.Pointer[Config]
+	current.Store(&Config{TimeoutSeconds: 5, Retries: 3})
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 100 {
+				cfg := current.Load()
+				_ = cfg.TimeoutSeconds + cfg.Retries
+			}
+		}()
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := range 10 {
+			// Build a new snapshot, then publish it atomically.
+			next := &Config{TimeoutSeconds: 5 + i, Retries: 3}
+			current.Store(next)
+		}
+	}()
+
+	wg.Wait()
+
+	cfg := current.Load()
+	fmt.Println("timeout:", cfg.TimeoutSeconds, "retries:", cfg.Retries) // 14 3
+}
+```
+
+The rule that makes this race-free: **a `Config` is never modified after it is stored.** The writer always allocates a
+fresh struct. If the writer mutated fields of an already published struct while readers read them, the race detector
+would flag those field accesses — the atomic pointer protects the pointer value, not the pointed-to memory. Readers
+must also treat the loaded `*Config` as read-only.
+
+This copy-on-write pattern is an excellent fit for configuration, feature flags, lookup tables, and routing tables
+that change rarely and are read by many goroutines. It also avoids the writer-priority blocking of an `RWMutex`:
+readers never block.
+
+## atomic.Value
+
+`atomic.Value` is the pre-generics untyped container. `Store` accepts any value of a single concrete type, fixed by
+the first `Store`; later stores must use the same concrete type or panic. `Load` returns `any`, so a type assertion is
+required. Storing `nil` panics, and `Load` returns `nil` before the first `Store`.
+
+```go
+func example() {
+	var v atomic.Value
+	v.Store(Config{TimeoutSeconds: 5, Retries: 3}) // concrete type is Config from now on
+
+	cfg := v.Load().(Config) // panics if the stored type differs
+	fmt.Println(cfg.TimeoutSeconds)
+}
+```
+
+Because every `Store` must use the same concrete type and the stored value is copied, `atomic.Value` is appropriate
+for immutable snapshots of a concrete struct. Prefer `atomic.Pointer[T]` for pointers to immutable values and
+`atomic.Int64`/`atomic.Bool` for scalars; they are type-safe at compile time. Also remember that `atomic.Value` and all
+atomic types must not be copied after first use — keep them in pointers or as struct fields accessed through a
+pointer.
+
+## When to use atomics versus a mutex
+
+| Requirement | Preferred primitive |
+|---|---|
+| Single counter, gauge, or flag | `atomic.Int64` / `atomic.Bool` |
+| Publish an immutable snapshot of config or a lookup table | `atomic.Pointer[T]` |
+| Update two related fields together (sum and count, map and size) | `sync.Mutex` |
+| Mutate a map, slice, or any composite value | `sync.Mutex` |
+| Read-heavy data with infrequent replacement | `atomic.Pointer[T]` snapshot or `RWMutex` |
+| One-time initialization that others must wait for | `sync.Once` / `OnceFunc` |
+| Wait for a condition or send a signal | Channels / `sync.Cond` |
+
+The dividing line is **invariants**. Atomics make one variable's operation indivisible. They do not make two
+operations atomic as a pair: storing `width` and `height` with two atomic stores lets a reader observe the new width
+with the old height. When multiple values must change together, hold a mutex. Atomics also require that **every**
+access goes through the atomic API; a non-atomic read concurrent with an atomic write is a data race, and the race
+detector will report it even though one side is atomic.
+
+## Lifecycle, blocking, and cancellation
+
+Atomics do not block, so they introduce no lock-ordering deadlocks and need no cancellation while executing. The
+cancellation hazards come from how you wait:
+
+- **Spin-waiting** on an atomic value (`for !ready.Load() {}`) burns a core, cannot be cancelled, and can starve the
+  goroutine that should set the flag on single-core or constrained environments. Wait on a channel, a `select` with
+  `ctx.Done()`, or `sync.Cond` instead. If a spin loop is genuinely needed, back off with `runtime.Gosched`, a timer,
+  or check a cancellation signal each iteration.
+- **Combining an atomic flag with blocking work**: a flag tells you something changed, but it does not wake anyone.
+  Use a buffered channel of size 1 as an event, or close a channel, when a goroutine must be notified.
+- **Goroutine lifecycle**: atomic operations are safe for goroutines that exit normally, but they do not help join
+  them. Use `sync.WaitGroup` to wait for the writers before reading final values, as in the counter example.
+
+Run `go test -race` on every package that uses atomics. `go vet` catches copied atomic values (they embed
+`noCopy` markers), and mixing atomic and plain access is exactly what the race detector is designed to find. On 32-bit
+architectures the free functions require manually aligned 64-bit values; the typed values arrange alignment for you,
+which is another reason to use them.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| `count++` instead of `count.Add(1)` | Lost updates; data race | Use the atomic method for every access |
+| Reading `value` directly while others use `value.Add` | Data race on the same memory | Unify all access behind atomic methods |
+| Two atomics expected to change together | Reader sees a torn combination | Use a mutex or publish one immutable struct via `atomic.Pointer` |
+| Mutating a struct after publishing its pointer | Race on fields | Treat published values as immutable; copy-on-write |
+| Copying an atomic value (value receiver, struct copy) | `go vet` warning; copies diverge | Pass pointers; keep atomics in pointer-accessed structs |
+| `atomic.Value` with changing concrete types | Panic on `Store` | Store one concrete type; prefer typed wrappers |
+| Storing `nil` into `atomic.Value` | Panic | Store a typed zero value or use `atomic.Pointer[T]` |
+| Spin loop with `Load` and no backoff | CPU burn, starvation, no cancellation | Block on channel/context; back off if spinning |
+| Assuming CAS is immune to changed state | ABA bug | Use a counter/tag or protect the structure with a mutex |
+
+## Best practices
+
+- Use typed atomic values (`atomic.Int64`, `atomic.Bool`, `atomic.Pointer[T]`) over the free functions and
+  `atomic.Value`.
+- Reserve atomics for a single scalar or an immutable snapshot; use mutexes for invariants and composites.
+- Document the ownership rule for atomic pointers: "values published here must never be mutated afterward".
+- Pair a final atomic operation with a `WaitGroup` or other join before reading results outside the group.
+- Do not build waiting or notification on spin loops over atomic flags; use channels.
+- Verify with `go test -race` and `go vet`; add a test that runs many concurrent writers and checks the exact final
+  value.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'sync/atomic package', href: '/docs/standard-library/sync-atomic', description: 'Reference for atomic types and functions.' },
+    { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Protect multi-field invariants.' },
+    { title: 'RWMutex', href: '/docs/concurrency/rwmutex', description: 'Reader/writer locking and its trade-offs.' },
+    { title: 'WaitGroups', href: '/docs/concurrency/waitgroups', description: 'Join goroutines that update atomics.' },
+    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Races from mixing atomic and plain access.' },
+  ]}
+/>
+
+## Official references
+
+- [`sync/atomic` package](https://pkg.go.dev/sync/atomic)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Go 1.19 release notes: sync/atomic](https://go.dev/doc/go1.19)
+- [Introducing the Go Race Detector (Go blog)](https://go.dev/blog/race-detector)
+- [`sync` package: Once](https://pkg.go.dev/sync#Once)

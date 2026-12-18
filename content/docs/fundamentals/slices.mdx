@@ -1,0 +1,299 @@
+---
+title: "Slices"
+description: "How Go slices work under the hood, how to grow and copy them, and how to avoid aliasing and memory-retention bugs."
+---
+
+A slice is a lightweight view into a contiguous array. It is Go's primary sequence type: flexible like a list, but with a small fixed-size header that makes passing it cheap. Understanding the header — pointer, length, capacity — explains almost every slice bug.
+
+## Overview
+
+```go
+var s []int                    // nil slice
+t := []int{1, 2, 3}            // literal, len=3 cap=3
+u := make([]int, 2, 8)         // len=2 cap=8, zeroed
+v := make([]int, 0)            // non-nil, len=0 cap=0
+w := t[1:]                     // shares t's backing array
+```
+
+A slice value contains three words: a pointer to the first element, the length (number of visible elements), and the capacity (number of elements from that pointer to the end of the backing array). Copying a slice copies those three words; the data is shared.
+
+## The slice header
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	s := make([]int, 3, 10)
+	fmt.Println(len(s), cap(s)) // 3 10
+
+	mid := s[1:4] // len=3, cap=9: from index 1 to the end of the array
+	fmt.Println(len(mid), cap(mid))
+
+	head := s[:0] // len=0, cap=10
+	fmt.Println(len(head), cap(head))
+}
+```
+
+`len` and `cap` are cheap field reads, not scans. Slicing does not copy elements; `s[low:high]` produces a new header pointing into the same array, with `len = high-low` and `cap = cap(s)-low`. A slice expression panics if the bounds are out of range (`high > cap(s)`), which is why slicing past the length but within capacity is legal.
+
+Because the header is small, functions should take `[]T` rather than pointers to slices unless they need to reassign the caller's slice header. Mutating elements through a slice parameter is visible to the caller.
+
+## Creating slices
+
+| Form | Result |
+|---|---|
+| `var s []T` | nil, len 0, cap 0 |
+| `[]T{}` | non-nil, len 0, cap 0 |
+| `make([]T, n)` | non-nil, len n, cap n, zeroed |
+| `make([]T, n, c)` | non-nil, len n, cap c |
+| `[]T{a, b}` | len 2, cap 2 |
+| `arr[:]` | view over an array |
+| `s[a:b]` | view over an existing slice |
+
+`make` is the right choice when you know the final size: it allocates once and avoids repeated growth. A literal is convenient for fixed contents. A nil slice is immediately usable with `append` and `len`.
+
+## Length, capacity, and growth
+
+`append` adds elements at the end. If `len < cap`, it writes into the existing backing array and returns a slice with a larger length. If `len == cap`, it allocates a new, larger array, copies the old elements, and returns a slice pointing at the new array.
+
+The growth policy is an implementation detail. In current Go, small slices roughly double and large slices grow more conservatively, but you should not depend on exact capacities. What matters is that `append` may or may not reallocate, which determines whether other slices sharing the old array observe the change.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	s := make([]int, 0, 2)
+	s = append(s, 1, 2)
+	fmt.Println(len(s), cap(s)) // 2 2
+
+	s = append(s, 3) // capacity exceeded, new array allocated
+	fmt.Println(len(s), cap(s)) // 3 4 (in current implementations)
+
+	dst := make([]int, len(s))
+	n := copy(dst, s) // copies min(len(dst), len(src)) elements
+	fmt.Println(n, dst) // 3 [1 2 3]
+}
+```
+
+`copy` copies elements, never headers, and works correctly with overlapping slices. It returns the number of elements copied, which is the smaller of the two lengths — a common source of silent truncation when the destination is too short.
+
+## Sub-slicing and aliasing
+
+Sub-slices share storage with their parent. Writing through one is visible through the other, and `append` to a sub-slice can overwrite elements of the parent that are beyond the sub-slice's length.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	data := []int{1, 2, 3, 4, 5}
+	head := data[:2]
+	head[0] = 100
+	fmt.Println(data[0]) // 100 — same element
+
+	head = append(head, 99) // len=2 cap=5, writes into data[2]
+	fmt.Println(data)       // [100 2 99 4 5]
+	fmt.Println(head)       // [100 2 99]
+
+	tail := data[3:]
+	tail[0] = 0
+	fmt.Println(data) // [100 2 99 0 5]
+}
+```
+
+This is efficient — no copies — but dangerous when the parent is still in use. Two idioms prevent surprise writes:
+
+- Use the full slice expression to cap capacity: `data[0:2:2]`.
+- Clone the sub-slice when it must be independent: `slices.Clone(data[:2])`.
+
+## Full slice expressions
+
+The three-index form `s[low:high:max]` sets the resulting capacity to `max-low`, in addition to the usual length `high-low`. It requires `0 <= low <= high <= max <= cap(s)`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	data := []int{1, 2, 3, 4, 5}
+
+	safe := data[0:2:2] // len=2 cap=2
+	safe = append(safe, 99) // must allocate, data untouched
+	fmt.Println(data)       // [1 2 3 4 5]
+	fmt.Println(safe)       // [1 2 99]
+
+	clone := slices.Clone(data[:2])
+	clone[0] = -1
+	fmt.Println(data)  // [1 2 3 4 5]
+	fmt.Println(clone) // [-1 2]
+}
+```
+
+Capping capacity is a contract: it forces `append` to allocate, so callers cannot accidentally clobber adjacent data. It is common in parsers and buffer-splitting code where a small view is returned from a larger read buffer.
+
+## Memory retention
+
+A small sub-slice keeps the entire backing array alive. Returning `buf[:10]` from a function that read a 10 MB payload pins all 10 MB until the sub-slice is collected, so clone any long-lived prefix with `slices.Clone`.
+
+```go
+func firstBytes(buf []byte, n int) []byte {
+	return slices.Clone(buf[:n]) // copies n bytes; original can be collected
+}
+```
+
+When a long-lived value is derived from a short prefix of a large buffer, clone it. The same applies to maps of slices keyed by request data: store copies, not views into reusable buffers.
+
+## Nil versus empty
+
+Nil and empty slices behave the same for `len`, `range`, `append`, and `copy`, but differ in comparison and encoding.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func main() {
+	var nilSlice []int
+	emptySlice := []int{}
+	made := make([]int, 0)
+
+	fmt.Println(nilSlice == nil, emptySlice == nil, made == nil) // true false false
+
+	a, _ := json.Marshal(nilSlice)
+	b, _ := json.Marshal(emptySlice)
+	fmt.Println(string(a), string(b)) // null []
+}
+```
+
+Slices can only be compared to `nil`; use `slices.Equal` for element-wise comparison. Prefer returning `nil` from functions that produce "no results" and use `[]T{}` when a non-nil value matters to an encoder or API contract.
+
+## The slices package
+
+The `slices` package (Go 1.21+) provides the helpers that used to be hand-written:
+
+| Function | Purpose |
+|---|---|
+| `slices.Clone` | Copy a slice, preserving nil |
+| `slices.Equal` | Element-wise comparison |
+| `slices.Sort` / `slices.Sorted` | In-place sort / sorted copy |
+| `slices.Compact` | Remove consecutive duplicates |
+| `slices.Delete` / `slices.DeleteFunc` | Remove elements, zeroing the tail |
+| `slices.Contains`, `slices.Index`, `slices.Insert`, `slices.Concat` | Search and build new slices |
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	ids := []int{3, 1, 2, 3, 1}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	fmt.Println(ids) // [1 2 3]
+
+	nums := []int{1, 2, 3, 4, 5, 6}
+	nums = slices.DeleteFunc(nums, func(n int) bool { return n%2 != 0 })
+	fmt.Println(nums) // [2 4 6]
+}
+```
+
+These functions are generic and work with any element type; sorting requires an ordered type or a custom comparator via `slices.SortFunc`.
+
+## Practical examples
+
+### Preallocating a result
+
+When the output size is known, allocate capacity up front. This turns repeated reallocations into one allocation.
+
+```go
+package main
+
+import "fmt"
+
+func squares(n int) []int {
+	out := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, i*i)
+	}
+	return out
+}
+
+func main() {
+	fmt.Println(squares(5)) // [0 1 4 9 16]
+}
+```
+
+### Chunking a buffer safely
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func chunks(data []byte, size int) [][]byte {
+	var out [][]byte
+	for start := 0; start < len(data); start += size {
+		end := min(start+size, len(data))
+		out = append(out, slices.Clone(data[start:end]))
+	}
+	return out
+}
+
+func main() {
+	for i, c := range chunks([]byte("abcdefgh"), 3) {
+		fmt.Printf("%d: %q\n", i, c)
+	}
+}
+```
+
+## Common mistakes
+
+- **Ignoring the result of `append`.** `append(s, x)` without assignment does nothing useful; the returned header is the new slice.
+- **Assuming `append` always copies.** It reuses capacity, so appending to a sub-slice can overwrite the parent's elements.
+- **Slicing beyond capacity.** `s[0:len(s)+1]` panics even if the backing array has room; capacity, not the underlying array's physical size, is the limit.
+- **Retaining large buffers.** A ten-element sub-slice of a megabyte buffer keeps the megabyte alive; clone it.
+- **Comparing slices with `==`.** Only nil comparison is allowed; use `slices.Equal`.
+- **Sharing a slice across goroutines while appending.** Growth can race with readers; synchronize or copy.
+
+## Best practices
+
+- Preallocate with `make([]T, 0, n)` when the final size is known.
+- Treat slices as borrowed views; clone at ownership boundaries.
+- Use full slice expressions when returning views into larger buffers.
+- Prefer `slices` helpers over manual loops for clarity and correctness.
+- Return nil for "nothing", and document whether results alias inputs.
+
+<RelatedTopics
+  links={[
+    { title: 'Arrays', href: '/docs/fundamentals/arrays', description: 'The fixed-size storage behind every slice.' },
+    { title: 'Maps', href: '/docs/fundamentals/maps', description: 'Another reference type with its own aliasing rules.' },
+    { title: 'Variadic Functions', href: '/docs/fundamentals/variadic-functions', description: 'Slices as variadic parameters.' },
+    { title: 'Standard Library: slices', href: '/docs/standard-library/slices', description: 'The slices package in depth.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Avoiding retention and leaks.' },
+  ]}
+/>
+
+## Official references
+
+- [Go blog: Arrays, slices (and strings): The mechanics of append](https://go.dev/blog/slices)
+- [Go language spec: Slice types](https://go.dev/ref/spec#Slice_types)
+- [Go language spec: Full slice expressions](https://go.dev/ref/spec#Slice_expressions)
+- [Package `slices`](https://pkg.go.dev/slices)

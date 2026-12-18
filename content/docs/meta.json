@@ -1,0 +1,12 @@
+{
+  "title": "Documentation",
+  "pages": [
+    "getting-started",
+    "fundamentals",
+    "concurrency",
+    "standard-library",
+    "essential-packages",
+    "testing",
+    "best-practices"
+  ]
+}

@@ -1,0 +1,444 @@
+---
+title: "gRPC"
+description: "Define protobuf services and build typed gRPC servers and clients in Go with streaming, interceptors, deadlines, and health checks."
+---
+
+gRPC is a remote procedure call framework that runs over HTTP/2 and uses Protocol Buffers as its interface definition and wire format. In Go, `google.golang.org/grpc` provides the runtime, while `protoc` plugins generate strongly typed client and server stubs from a `.proto` file. This page covers the server and client lifecycle, status handling, metadata, interceptors, streaming, and the operational pieces a production service needs.
+
+<PackageCard
+  name="gRPC-Go"
+  description="Go implementation of gRPC: typed RPC over HTTP/2 with protobuf, streaming, interceptors and health checking."
+  repo="https://github.com/grpc/grpc-go"
+  docs="https://grpc.io/docs/languages/go/"
+  install="go get google.golang.org/grpc"
+  importPath="google.golang.org/grpc"
+  tags={['RPC', 'Protobuf', 'HTTP/2']}
+/>
+
+## Overview
+
+A gRPC API starts with a service definition:
+
+```protobuf title="proto/greet/v1/greet.proto"
+syntax = "proto3";
+
+package greet.v1;
+
+option go_package = "example.com/greet/gen/greet/v1;greetv1";
+
+service Greeter {
+  rpc SayHello (SayHelloRequest) returns (SayHelloReply);
+  rpc ListUsers (ListUsersRequest) returns (stream User);
+}
+
+message SayHelloRequest {
+  string name = 1;
+}
+
+message SayHelloReply {
+  string message = 1;
+}
+
+message ListUsersRequest {
+  int32 limit = 1;
+}
+
+message User {
+  string name = 1;
+}
+```
+
+Key properties:
+
+- **Contract first.** The `.proto` file is the source of truth; generated code is checked in or produced during the build.
+- **HTTP/2 transport.** Multiplexed streams, header compression, and flow control come from the protocol.
+- **Binary payloads.** Messages are length-prefixed protobuf, which is compact and fast to parse.
+- **Four call types.** Unary, server streaming, client streaming, and bidirectional streaming.
+- **Deadlines and cancellation.** Deadlines propagate from client to server through the HTTP/2 request.
+
+## Installation and code generation
+
+```bash title="terminal"
+go get google.golang.org/grpc
+go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+```
+
+You also need the `protoc` compiler installed on your machine, or an alternative generator such as `buf`. Generate code with:
+
+```bash title="terminal"
+protoc \
+  --go_out=. --go_opt=paths=source_relative \
+  --go-grpc_out=. --go-grpc_opt=paths=source_relative \
+  proto/greet/v1/greet.proto
+```
+
+With `buf`, the equivalent is `buf generate` driven by a `buf.gen.yaml` that names the same plugins. Generated files end in `.pb.go` and `_grpc.pb.go`.
+
+### Go version support
+
+The minimum Go version is declared in the `go.mod` of `grpc-go`. Check that file and the release notes for the version you use, because the project periodically raises its minimum toolchain.
+
+## Server
+
+A server needs a listener, a `*grpc.Server`, and one registration per generated service:
+
+```go title="cmd/server/main.go"
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
+	"google.golang.org/grpc/status"
+
+	greetv1 "example.com/greet/gen/greet/v1"
+)
+
+type greeterServer struct {
+	greetv1.UnimplementedGreeterServer
+}
+
+func (s *greeterServer) SayHello(ctx context.Context, req *greetv1.SayHelloRequest) (*greetv1.SayHelloReply, error) {
+	if req.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	return &greetv1.SayHelloReply{Message: "Hello, " + req.GetName()}, nil
+}
+
+func main() {
+	lis, err := net.Listen("tcp", ":50051")
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+
+	srv := grpc.NewServer()
+	greetv1.RegisterGreeterServer(srv, &greeterServer{})
+
+	hs := health.NewServer()
+	hs.SetServingStatus("greet.v1.Greeter", healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(srv, hs)
+
+	reflection.Register(srv)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		if err := srv.Serve(lis); err != nil {
+			log.Printf("serve: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+
+	done := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		srv.Stop()
+	}
+}
+```
+
+`GracefulStop` stops accepting new RPCs and waits for in-flight calls. A second `Stop` after a timeout forces termination. Embedding `UnimplementedGreeterServer` is required by generated code in recent `protoc-gen-go-grpc` versions and keeps the build working when new methods are added.
+
+## Client
+
+Modern grpc-go uses `grpc.NewClient` instead of the deprecated `grpc.Dial` and `grpc.DialContext`:
+
+```go title="cmd/client/main.go"
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	greetv1 "example.com/greet/gen/greet/v1"
+)
+
+func main() {
+	conn, err := grpc.NewClient(
+		"localhost:50051",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		log.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	client := greetv1.NewGreeterClient(conn)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	resp, err := client.SayHello(ctx, &greetv1.SayHelloRequest{Name: "Ada"})
+	if err != nil {
+		st := status.Convert(err)
+		log.Printf("rpc failed: code=%s message=%s", st.Code(), st.Message())
+		return
+	}
+
+	log.Println(resp.GetMessage())
+}
+```
+
+`grpc.NewClient` is lazy: it validates the target and options but does not open a connection until the first RPC. Use `insecure.NewCredentials()` only for local development or inside a trusted network; production clients should use TLS credentials.
+
+## Status codes and errors
+
+gRPC status codes are part of the protocol. Map domain errors deliberately:
+
+| Situation | Code |
+| --- | --- |
+| Missing or malformed argument | `codes.InvalidArgument` |
+| Unauthenticated caller | `codes.Unauthenticated` |
+| Authenticated but not allowed | `codes.PermissionDenied` |
+| Entity does not exist | `codes.NotFound` |
+| Duplicate or conflicting state | `codes.AlreadyExists` / `codes.Aborted` |
+| Caller exceeded a deadline | `codes.DeadlineExceeded` |
+| Server bug | `codes.Internal` |
+| Dependency unavailable | `codes.Unavailable` |
+
+```go title="errors.go"
+package main
+
+import (
+	"errors"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func toStatus(err error) error {
+	if err == nil {
+		return nil
+	}
+	var st *status.Status
+	if errors.As(err, &st) {
+		return err
+	}
+	return status.Error(codes.Internal, "internal error")
+}
+```
+
+Never return a raw Go error from a handler: grpc-go converts it to `codes.Unknown`, which is hard for clients to handle. Use `status.Errorf` with a message that is safe to expose.
+
+## Metadata
+
+Metadata is gRPC's equivalent of HTTP headers. It is a `map[string][]string` with lowercase keys:
+
+```go title="metadata.go"
+package main
+
+import (
+	"context"
+
+	"google.golang.org/grpc/metadata"
+)
+
+func withRequestID(ctx context.Context, id string) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, "x-request-id", id)
+}
+
+func requestIDFromIncoming(ctx context.Context) string {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return ""
+	}
+	values := md.Get("x-request-id")
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+```
+
+Use metadata for cross-cutting values such as request IDs, tracing headers, and tenant identifiers. Do not use it for business payloads; put those in messages where they are typed and validated.
+
+## Interceptors
+
+Interceptors are middleware for RPCs. Unary server interceptors wrap each call:
+
+```go title="interceptor.go"
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
+)
+
+func loggingInterceptor(
+	ctx context.Context,
+	req any,
+	info *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (any, error) {
+	start := time.Now()
+	resp, err := handler(ctx, req)
+	log.Printf("method=%s code=%s duration=%s", info.FullMethod, status.Code(err), time.Since(start))
+	return resp, err
+}
+
+func newServer() *grpc.Server {
+	return grpc.NewServer(grpc.ChainUnaryInterceptor(loggingInterceptor))
+}
+```
+
+Register several interceptors with `grpc.ChainUnaryInterceptor(a, b, c)`. Streaming RPCs use `grpc.StreamServerInterceptor`, which receives a `grpc.ServerStream`. Clients have the mirror APIs: `grpc.WithChainUnaryInterceptor` and `grpc.WithChainStreamInterceptor`.
+
+Typical interceptors cover logging, authentication, recovery from panics, metrics, and trace propagation.
+
+## Streaming
+
+Server streaming sends multiple messages for one request. The generated server interface method receives a stream:
+
+```go title="stream.go"
+package main
+
+import greetv1 "example.com/greet/gen/greet/v1"
+
+func (s *greeterServer) ListUsers(req *greetv1.ListUsersRequest, stream greetv1.Greeter_ListUsersServer) error {
+	names := []string{"Ada", "Grace", "Linus"}
+	for _, name := range names {
+		if err := stream.Send(&greetv1.User{Name: name}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
+
+The client reads until `io.EOF`:
+
+```go title="stream_client.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+
+	greetv1 "example.com/greet/gen/greet/v1"
+)
+
+func listUsers(ctx context.Context, client greetv1.GreeterClient) error {
+	stream, err := client.ListUsers(ctx, &greetv1.ListUsersRequest{Limit: 10})
+	if err != nil {
+		return err
+	}
+
+	for {
+		user, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		log.Println(user.GetName())
+	}
+}
+```
+
+Client streaming and bidirectional streaming follow the same pattern with `stream.Send` and `stream.Recv` on both sides. Always check `Send` errors, and always cancel the context when a caller abandons a stream.
+
+## Deadlines and context
+
+Deadlines are mandatory in practice. A client sets one with `context.WithTimeout`; the server sees it through `ctx.Deadline()` and `ctx.Done()`. When the deadline passes, in-flight handlers should stop work and return quickly:
+
+```go title="handler.go"
+func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*greetv1.SlowReply, error) {
+	select {
+	case <-time.After(500 * time.Millisecond):
+		return &greetv1.SlowReply{}, nil
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+}
+```
+
+`status.FromContextError` maps `context.DeadlineExceeded` to `codes.DeadlineExceeded` and `context.Canceled` to `codes.Canceled`.
+
+## Reflection and health checks
+
+- `reflection.Register(srv)` lets tools such as `grpcurl` and `grpcui` discover services at runtime. It is useful in development and internal environments; many teams disable it in public production deployments.
+- `health.NewServer()` plus `healthpb.RegisterHealthServer` implements the standard `grpc.health.v1.Health` service used by Kubernetes probes and load balancers.
+- Call `hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)` during shutdown so traffic drains before `GracefulStop`.
+
+## Production practices
+
+- Enforce TLS with `credentials.NewTLS` or mTLS; never ship `insecure` credentials.
+- Set server keepalive and max message size options explicitly rather than relying on defaults.
+- Add unary and stream interceptors for recovery, logging, metrics, and authentication.
+- Return `codes.Unavailable` for retryable dependency failures and let clients retry with backoff.
+- Use `grpc.WithDefaultServiceConfig` for retry policy and load-balancing configuration on the client.
+- Keep `.proto` packages versioned (`greet.v1`) and treat field numbers as permanent.
+- Run `buf lint` and `buf breaking` in CI to catch incompatible schema changes.
+
+## Limitations
+
+- Browser support requires gRPC-Web or a proxy such as Envoy.
+- Debugging raw traffic needs tooling; `curl` does not speak gRPC without `grpcurl`.
+- Code generation adds a build step and generated files to review.
+- Protobuf schemas evolve safely only if field numbers and types are managed carefully.
+- Error messages are less expressive than HTTP problem documents unless you use `google.rpc.Status` details.
+- Load balancing and retries need explicit configuration; defaults are conservative.
+
+## Comparison with REST over HTTP/JSON
+
+| Aspect | gRPC | REST/JSON |
+| --- | --- | --- |
+| Contract | `.proto`, generated stubs | OpenAPI or ad hoc |
+| Payload | Binary protobuf | Text JSON |
+| Transport | HTTP/2, multiplexed streams | HTTP/1.1 or HTTP/2 |
+| Streaming | First-class, bidirectional | Limited, usually SSE or WebSocket |
+| Browser support | Needs gRPC-Web/proxy | Native |
+| Tooling | Strong typing, codegen | Universal, human-readable |
+| Caching | Not HTTP-cache friendly | Standard HTTP caching |
+
+Use gRPC for service-to-service communication where latency, typing, and streaming matter. Use REST or GraphQL at the edge where browsers and third parties need simple access.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Protocol Buffers', href: '/docs/essential-packages/protobuf', description: 'Message schema, generated code, and wire format.' },
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Instrumenting RPCs with traces and metrics.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Deadlines and cancellation propagated by RPCs.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The HTTP stack gRPC is built on.' },
+    { title: 'Prometheus', href: '/docs/essential-packages/prometheus', description: 'Exporting RPC metrics.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/grpc/grpc-go
+- Go documentation: https://grpc.io/docs/languages/go/
+- Package reference: https://pkg.go.dev/google.golang.org/grpc
+- Status codes: https://grpc.io/docs/guides/status-codes/
+- Protocol Buffers: https://protobuf.dev/

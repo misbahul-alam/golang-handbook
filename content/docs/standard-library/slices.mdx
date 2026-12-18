@@ -1,0 +1,251 @@
+---
+title: "slices"
+description: "Sort, search, clone and modify slices with Go's generic slices package, including cmp helpers and iterator functions from Go 1.23."
+---
+
+The `slices` package (Go 1.21) provides generic helpers for the built-in slice type. It replaces the reflection-based `sort.Slice` with typed functions, and adds operations that used to require hand-written loops: `Contains`, `Index`, `Insert`, `Delete`, `Compact`, `Clone`, `Equal`, `Compare`, and the Go 1.23 iterator helpers.
+
+## Overview
+
+Everything in the package is generic over `[]E`, so the compiler emits type-specialized code and you never pass a `less(i, j int) bool` closure with index arithmetic.
+
+| Category | Functions |
+| --- | --- |
+| Sorting | `Sort`, `SortFunc`, `SortStableFunc`, `IsSorted`, `IsSortedFunc` |
+| Searching | `Contains`, `ContainsFunc`, `Index`, `IndexFunc`, `BinarySearch`, `BinarySearchFunc` |
+| Insert and delete | `Insert`, `Delete`, `DeleteFunc`, `Replace` |
+| Copy and compare | `Clone`, `Equal`, `EqualFunc`, `Compare`, `CompareFunc` |
+| Rearrange | `Reverse`, `Compact`, `CompactFunc`, `Concat`, `Repeat` |
+| Capacity | `Grow`, `Clip` |
+| Extremes | `Min`, `Max`, `MinFunc`, `MaxFunc` |
+| Iterators (Go 1.23) | `All`, `Backward`, `Values`, `Collect`, `AppendSeq`, `Sorted`, `SortedFunc`, `Chunk` |
+
+`Sort` is not stable; equal elements may be reordered. Use `SortStableFunc` when the previous order of equal elements matters — for example when sorting by one column of a table that was already sorted by another.
+
+## Sorting with cmp
+
+`slices.SortFunc` takes a comparator that returns a negative number, zero, or a positive number. The `cmp` package provides `cmp.Compare` for ordered types and `cmp.Or` to chain comparisons, which removes most hand-written comparator code.
+
+```go title="main.go"
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Person struct {
+	Name string
+	Age  int
+}
+
+func main() {
+	people := []Person{
+		{"Ada", 36},
+		{"Grace", 45},
+		{"Alan", 41},
+		{"Ada", 30},
+	}
+
+	slices.SortFunc(people, func(a, b Person) int {
+		return cmp.Or(
+			cmp.Compare(a.Name, b.Name),
+			cmp.Compare(a.Age, b.Age),
+		)
+	})
+	fmt.Println(people)
+
+	ages := []int{45, 30, 36, 41}
+	slices.Sort(ages)
+	fmt.Println(ages, slices.IsSorted(ages))
+
+	// Descending order by reversing the comparison.
+	slices.SortStableFunc(people, func(a, b Person) int {
+		return cmp.Compare(b.Age, a.Age)
+	})
+	fmt.Println(people)
+}
+```
+
+`cmp.Or` returns the first non-zero argument, so the fields are compared in priority order. This is the idiomatic replacement for a chain of `if a.X != b.X { ... }` statements.
+
+## Searching and modifying
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	nums := []int{3, 1, 2, 2, 4}
+	fmt.Println(slices.Contains(nums, 2), slices.Index(nums, 4), slices.Index(nums, 9))
+
+	nums = slices.Insert(nums, 1, 10)
+	fmt.Println(nums)
+
+	nums = slices.Delete(nums, 0, 2)
+	fmt.Println(nums)
+
+	nums = slices.Compact(nums)
+	fmt.Println(nums)
+
+	slices.Reverse(nums)
+	fmt.Println(nums)
+
+	nums = slices.DeleteFunc(nums, func(n int) bool { return n%2 == 0 })
+	fmt.Println(nums)
+}
+```
+
+`Compact` removes consecutive duplicates, so it only deduplicates a sorted slice. `Delete` and `Insert` shift elements in place and return the updated slice — always assign the result back, because the length may have changed.
+
+## Cloning, comparing and binary search
+
+`Clone` produces a shallow copy with its own backing array. `Equal` and `Compare` work element by element and require a comparable element type (or an explicit `EqualFunc`).
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	original := []string{"go", "rust", "zig"}
+	clone := slices.Clone(original)
+	clone[0] = "golang"
+	fmt.Println(original, clone)
+	fmt.Println(slices.Equal(original, clone))
+
+	a := []int{1, 2, 3}
+	b := []int{1, 2, 4}
+	fmt.Println(slices.Compare(a, b))
+
+	sorted := []int{10, 20, 30, 40}
+	i, found := slices.BinarySearch(sorted, 30)
+	fmt.Println(i, found)
+
+	j, found := slices.BinarySearch(sorted, 25)
+	fmt.Println(j, found)
+
+	fmt.Println(slices.Min(sorted), slices.Max(sorted))
+}
+```
+
+When the value is absent, `BinarySearch` returns the index where it would be inserted, which is exactly what you need for ordered insertion. The slice must be sorted in ascending order, or the result is undefined.
+
+## Iterators and collecting
+
+Go 1.23 turned `slices` into an iterator toolkit. `All` and `Values` yield elements, `Backward` yields index-value pairs in reverse, and `Collect` materializes any sequence into a slice.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	scores := map[string]int{"ada": 36, "grace": 45, "alan": 41}
+
+	names := slices.Sorted(maps.Keys(scores))
+	fmt.Println(names)
+
+	values := slices.Collect(maps.Values(scores))
+	fmt.Println(values)
+
+	total := 0
+	for v := range maps.Values(scores) {
+		total += v
+	}
+	fmt.Println("total:", total)
+
+	for s := range slices.Values([]string{"a", "b"}) {
+		fmt.Println(s)
+	}
+
+	for i, v := range slices.Backward([]int{1, 2, 3}) {
+		fmt.Println(i, v)
+	}
+}
+```
+
+`slices.Sorted(maps.Keys(m))` is the modern replacement for "copy the keys, then sort". It reads naturally and avoids the intermediate slice until the sort itself.
+
+## Capacity and bulk operations
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	a := []int{1, 2}
+	b := []int{3, 4}
+	fmt.Println(slices.Concat(a, b))
+	fmt.Println(slices.Repeat([]string{"x"}, 3))
+
+	for chunk := range slices.Chunk([]int{1, 2, 3, 4, 5}, 2) {
+		fmt.Println(chunk)
+	}
+
+	buf := make([]int, 0, 2)
+	buf = slices.Grow(buf, 8)
+	fmt.Println(len(buf), cap(buf))
+
+	full := slices.Clip(buf)
+	fmt.Println(len(full), cap(full))
+}
+```
+
+`Grow` guarantees capacity for the requested number of additional elements, so a following loop of appends does not reallocate. `Clip` removes unused capacity, which is useful before storing a long-lived slice that was cut from a much larger one.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Ignoring the returned slice from `Delete`/`Insert` | Length is stale, elements lost | Assign back: `s = slices.Delete(s, i, j)` |
+| Using `Compact` on an unsorted slice | Only adjacent duplicates removed | Sort first |
+| `BinarySearch` on unsorted data | Wrong index, no error | `Sort` before searching |
+| Expecting `Sort` to be stable | Equal elements reorder | `SortStableFunc` |
+| `Clone` and assuming deep copy | Nested pointers still shared | Copy nested values manually |
+| Modifying a slice while ranging over it | Skips or duplicates elements | Build a new slice or use `DeleteFunc` |
+| Calling `slices.Sort` on `[]any` or structs | Does not compile: element type must be ordered | Use `slices.SortFunc` |
+
+## Best practices
+
+- Prefer `slices.SortFunc` with `cmp.Compare` over `sort.Slice`; it is type-safe and usually faster.
+- Use `cmp.Or` for multi-key ordering instead of nested conditionals.
+- Use `slices.Contains` and `slices.Index` instead of hand-written loops; they read better and inline well.
+- Assign the result of every length-changing call, including `DeleteFunc` and `Compact`.
+- Use `Clone` before passing a slice to code that may modify it, when the caller still needs the original.
+- Preallocate with `slices.Grow` or `make([]T, 0, n)` when the final size is known.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'maps', href: '/docs/standard-library/maps', description: 'Generic helpers for maps, plus iterators.' },
+    { title: 'sort', href: '/docs/standard-library/sort', description: 'The older sorting package and its interfaces.' },
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'Length, capacity and aliasing rules.' },
+    { title: 'Generics', href: '/docs/fundamentals/generics', description: 'Type parameters behind these helpers.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Allocation and benchmarking habits.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/slices](https://pkg.go.dev/slices)
+- [pkg.go.dev/cmp](https://pkg.go.dev/cmp)
+- [Go 1.21 release notes](https://go.dev/doc/go1.21)
+- [Go blog: Slices](https://go.dev/blog/slices)

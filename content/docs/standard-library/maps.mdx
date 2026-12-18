@@ -1,0 +1,265 @@
+---
+title: "maps"
+description: "Clone, compare, copy, filter and iterate over Go maps with the generic maps package, including Go 1.23 iterators and their ordering rules."
+---
+
+The `maps` package (Go 1.21) provides generic helpers for the built-in map type: cloning, copying, comparing, deleting by predicate, and iterating in sequence form. It does not change how maps work — they remain unordered hash tables — but it removes a lot of hand-written loops.
+
+## Overview
+
+A Go map has no insertion order and no ordering of any kind. Every range loop may return keys in a different sequence. The `maps` helpers respect this: `maps.Keys` and `maps.Values` produce sequences whose order is undefined. When you need stable output, sort the keys explicitly.
+
+| Function | Since | Purpose |
+| --- | --- | --- |
+| `Clone(m)` | 1.21 | shallow copy, preserving `nil` |
+| `Copy(dst, src)` | 1.21 | copy all pairs from `src` into `dst` |
+| `Equal(m1, m2)` | 1.21 | same keys and equal values |
+| `EqualFunc(m1, m2, eq)` | 1.21 | equality with a custom value comparison |
+| `DeleteFunc(m, del)` | 1.21 | delete entries matching a predicate |
+| `Keys(m)`, `Values(m)` | 1.23 iterators | iterate keys or values |
+| `All(m)` | 1.23 | iterate key-value pairs |
+| `Insert(m, seq)` | 1.23 | add all pairs from a key-value sequence |
+| `Collect(seq)` | 1.23 | build a map from a key-value sequence |
+
+Go 1.23 changed `Keys` and `Values` from returning slices to returning iterators (`iter.Seq`). When you need a slice, use `slices.Collect(maps.Keys(m))`, which is clear and works with the iterator API.
+
+For the common operation of emptying a map, use the `clear` built-in (Go 1.21): `clear(m)` removes every entry, keeps the allocated buckets, and also works on slices by zeroing their elements.
+
+## Cloning, copying and comparing
+
+`Clone` is shallow: nested maps, slices, and pointers are still shared. `Copy` overwrites existing keys in the destination and never allocates; copying into a `nil` map panics.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"maps"
+)
+
+func main() {
+	cfg := map[string]string{"host": "localhost", "port": "8080", "debug": "true"}
+
+	clone := maps.Clone(cfg)
+	clone["port"] = "9090"
+	fmt.Println("original port:", cfg["port"], "clone port:", clone["port"])
+	fmt.Println("equal:", maps.Equal(cfg, clone))
+
+	maps.Copy(clone, map[string]string{"timeout": "5s", "debug": "false"})
+	fmt.Println(len(clone), maps.Equal(clone, cfg))
+
+	m := map[string]int{"a": 1, "b": 2, "c": 3, "d": 4}
+	maps.DeleteFunc(m, func(k string, v int) bool { return v%2 == 0 })
+	fmt.Println(m)
+
+	clear(m)
+	fmt.Println(len(m), m == nil)
+}
+```
+
+`clear` and `DeleteFunc` keep the allocated buckets, so clearing and refilling a long-lived map does not cause fresh allocations. It is the map equivalent of `slice = slice[:0]`.
+
+## Practical examples
+
+### Layered configuration
+
+Merging defaults, environment overrides, and command-line flags is a natural fit for `maps.Copy`. Sorting the keys makes the result deterministic for printing or tests.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func merge(layers ...map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, layer := range layers {
+		maps.Copy(out, layer)
+	}
+	return out
+}
+
+func main() {
+	defaults := map[string]string{"host": "localhost", "port": "8080", "debug": "false"}
+	env := map[string]string{"port": "5432", "debug": "true"}
+	flags := map[string]string{"host": "db.internal"}
+
+	cfg := merge(defaults, env, flags)
+	for _, k := range slices.Sorted(maps.Keys(cfg)) {
+		fmt.Printf("%s=%s\n", k, cfg[k])
+	}
+}
+```
+
+Later layers win because `maps.Copy` overwrites existing keys. If a layer may be `nil`, `maps.Copy` simply copies nothing, which is convenient for optional overrides.
+
+### Iterating with All, Keys, Values and Collect
+
+The iterator functions use the `range`-over-function support added in Go 1.23. `maps.All` yields `(key, value)` pairs in unspecified order; `maps.Keys` and `maps.Values` yield only keys or only values.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	ports := map[string]int{"api": 8080, "admin": 9090, "metrics": 9100}
+
+	for name, port := range maps.All(ports) {
+		fmt.Printf("%s -> %d\n", name, port)
+	}
+
+	for name := range maps.Keys(ports) {
+		fmt.Println("key:", name)
+	}
+
+	for port := range maps.Values(ports) {
+		fmt.Println("value:", port)
+	}
+
+	keys := slices.Collect(maps.Keys(ports))
+	values := slices.Collect(maps.Values(ports))
+	fmt.Println(len(keys), len(values))
+
+	// Insert copies a key-value sequence into an existing map.
+	extra := map[string]int{"health": 8081, "debug": 6060}
+	maps.Insert(ports, maps.All(extra))
+	fmt.Println(len(ports), ports["health"])
+
+	roundTrip := maps.Collect(maps.All(ports))
+	fmt.Println(maps.Equal(ports, roundTrip))
+}
+```
+
+`maps.Collect` consumes any `iter.Seq2[K, V]`, not just `maps.All`, so it can materialize the output of a filtered or transformed sequence into a map. `maps.Insert` is the iterator counterpart of `maps.Copy`: it adds pairs from a sequence without allocating a destination map first.
+
+### Sorting by value
+
+Maps cannot be sorted in place. Copy the pairs into a slice, then sort that slice with `slices.SortFunc` and `cmp.Or`.
+
+```go title="main.go"
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Entry struct {
+	Key   string
+	Value int
+}
+
+func main() {
+	scores := map[string]int{"ada": 36, "grace": 45, "alan": 41}
+
+	fmt.Println("keys:", slices.Sorted(maps.Keys(scores)))
+
+	entries := make([]Entry, 0, len(scores))
+	for k, v := range maps.All(scores) {
+		entries = append(entries, Entry{Key: k, Value: v})
+	}
+
+	slices.SortFunc(entries, func(a, b Entry) int {
+		return cmp.Or(
+			cmp.Compare(b.Value, a.Value),
+			cmp.Compare(a.Key, b.Key),
+		)
+	})
+
+	for _, e := range entries {
+		fmt.Printf("%-6s %d\n", e.Key, e.Value)
+	}
+}
+```
+
+## Insertion order
+
+If output order must match input order, keep the keys in a slice alongside the map. Relying on the map alone cannot work, and the order can differ between two loops over the same map in the same process.
+
+```go title="main.go"
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	order := map[int]string{1: "one", 2: "two", 3: "three", 4: "four"}
+
+	for i := 0; i < 3; i++ {
+		fmt.Print("iteration: ")
+		for k := range order {
+			fmt.Print(k, " ")
+		}
+		fmt.Println()
+	}
+
+	fmt.Println("sorted:", slices.Sorted(maps.Keys(order)))
+
+	type kv struct {
+		k int
+		v string
+	}
+	ordered := make([]kv, 0, len(order))
+	for k, v := range order {
+		ordered = append(ordered, kv{k, v})
+	}
+	slices.SortFunc(ordered, func(a, b kv) int { return cmp.Compare(a.k, b.k) })
+	fmt.Println(ordered)
+}
+```
+
+For an ordered key-value collection, store keys in a slice and use the map only for lookups. `slices.Sort` with `maps.Keys` is fine when the order is defined by the keys themselves.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Printing or returning a map iteration directly | Non-deterministic output and flaky tests | Sort keys first |
+| Assuming `maps.Clone` is deep | Nested values still shared | Clone nested structures explicitly |
+| `maps.Copy` into a nil map | Panics | Allocate with `make` or `maps.Clone` |
+| Mutating a map while iterating it | Undefined behavior | Collect then modify |
+| Relying on `maps.Keys` returning a slice | Does not compile on Go 1.23+ | Iterate directly or wrap in `slices.Collect` |
+| Treating `clear(m)` or `DeleteFunc` as freeing memory | Buckets are retained | Reassign `m = nil` to release |
+| Using a map as an ordered queue | Order lost | Pair with a key slice |
+
+## Best practices
+
+- Use `maps.Clone` at API boundaries before handing out a map, so callers cannot mutate internal state.
+- Use `maps.Equal` in tests and comparisons instead of `reflect.DeepEqual`, which is slower and accepts different types.
+- Prefer `maps.Keys` / `maps.Values` iteration over `slices.Collect` when you only need to read each element once.
+- Use `maps.DeleteFunc` for pruning stale entries rather than deleting inside a `range` loop.
+- Reserve capacity with `make(map[K]V, n)` if the final size is known.
+- Keep an explicit key slice whenever user-facing order matters.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'slices', href: '/docs/standard-library/slices', description: 'Sort and collect the keys and values.' },
+    { title: 'Maps', href: '/docs/fundamentals/maps', description: 'How Go maps work under the hood.' },
+    { title: 'Generics', href: '/docs/fundamentals/generics', description: 'How the iterators and constraints are defined.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Preallocation and allocation reuse.' },
+    { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'Map keys sorted by encoding/json.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/maps](https://pkg.go.dev/maps)
+- [pkg.go.dev/iter](https://pkg.go.dev/iter)
+- [Go 1.23 release notes](https://go.dev/doc/go1.23)
+- [Go blog: Range Over Function Types](https://go.dev/blog/range-functions)

@@ -1,0 +1,300 @@
+---
+title: "Maps"
+description: "Go maps explained: creation, lookup, iteration order, key comparability, reference semantics, and concurrency rules."
+---
+
+A map is Go's built-in hash table: an unordered collection of key-value pairs with average O(1) lookup, insertion, and deletion. Maps are reference types, so copies of a map share the same underlying data.
+
+## Overview
+
+```go
+var m map[string]int         // nil map: reads work, writes panic
+ages := make(map[string]int) // ready for writes
+scores := map[string]int{"ada": 10, "grace": 20}
+```
+
+The key type must be comparable. The value type can be anything, including slices, maps, functions, and structs. A map variable is a pointer to a runtime hash table structure, so assigning a map or passing it to a function does not copy the entries.
+
+## Creating and using maps
+
+| Operation | Syntax | Notes |
+|---|---|---|
+| Create | `make(map[K]V)` | Optional size hint: `make(map[K]V, n)` |
+| Literal | `map[K]V{k: v}` | Duplicate constant keys are a compile error |
+| Read | `v := m[k]` | Missing key returns the zero value |
+| Lookup | `v, ok := m[k]` | `ok` reports presence |
+| Write | `m[k] = v` | Panics on a nil map |
+| Delete | `delete(m, k)` | No-op if the key or map is nil |
+| Length | `len(m)` | Number of entries |
+| Clear | `clear(m)` | Removes all entries (Go 1.21+) |
+| Iterate | `for k, v := range m` | Order is unspecified |
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	ages := map[string]int{"ada": 36, "grace": 85}
+	ages["alan"] = 41
+	delete(ages, "grace")
+
+	if age, ok := ages["ada"]; ok {
+		fmt.Println("ada is", age)
+	}
+	if _, ok := ages["grace"]; !ok {
+		fmt.Println("grace not found")
+	}
+	fmt.Println(len(ages)) // 2
+}
+```
+
+The comma-ok form is essential when the zero value is a valid entry. `m["grace"]` alone returns `0`, which is indistinguishable from a stored zero.
+
+## Iteration order
+
+Map iteration order is deliberately randomized and differs between iterations of the same map. This is a feature: it prevents code from depending on an order the implementation does not guarantee.
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+func main() {
+	text := "go is fun go is fast"
+	counts := make(map[string]int)
+	for _, word := range strings.Fields(text) {
+		counts[word]++
+	}
+
+	for _, word := range slices.Sorted(maps.Keys(counts)) {
+		fmt.Printf("%s: %d\n", word, counts[word])
+	}
+}
+```
+
+`slices.Sorted(maps.Keys(m))` is the modern way to get deterministic key order. Since Go 1.23 `maps.Keys` returns an iterator (`iter.Seq[K]`); before that it returned a slice. If you need stable output on older versions, collect keys manually and call `slices.Sort`.
+
+## Nil maps
+
+A nil map is usable for reads, `len`, `delete`, and `range`, but writing to it panics. This asymmetry is a frequent runtime bug.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var m map[string]int
+	fmt.Println(len(m), m["x"]) // 0 0
+	delete(m, "x")              // no-op, safe
+
+	// m["x"] = 1 // panic: assignment to entry in nil map
+
+	m = make(map[string]int) // allocate before writing
+	m["x"] = 1
+	fmt.Println(m["x"]) // 1
+}
+```
+
+Always initialize a map before writing, either with `make`, a literal, or by accepting one from the caller. A function that only reads can safely accept a nil map.
+
+## Key comparability
+
+Map keys must support `==`. Valid key types include booleans, numbers, strings, pointers, channels, interfaces holding comparable dynamic values, and structs or arrays whose fields/elements are comparable.
+
+```go
+type Point struct {
+	X, Y int
+}
+
+var grid = map[Point]string{
+	{0, 0}: "origin",
+}
+
+type Bad struct{ Tags []string }
+
+// var invalid map[Bad]int // compile error: Bad contains a slice
+```
+
+Slices, maps, and functions are not comparable and cannot be keys. Floating-point keys are legal but hazardous: `NaN != NaN`, so a lookup with the same NaN key can fail to find an entry.
+
+## Reference semantics
+
+Assigning a map copies the reference, not the entries. Mutations through any copy are visible through all of them, and passing a map to a function lets the callee add, change, or delete entries in the caller's map. Maps can only be compared to `nil`; there is no element-wise `==`. Use `maps.Equal` for content comparison, and `maps.Clone` when a function must not mutate the caller's map.
+
+## The maps package
+
+The `maps` package (Go 1.21+) provides generic helpers:
+
+| Function | Purpose |
+|---|---|
+| `maps.Clone` | Shallow copy; `nil` stays `nil` |
+| `maps.Copy` | Copy all entries from one map into another |
+| `maps.Equal` | Compare two maps by key and value |
+| `maps.Keys` / `maps.Values` | Iterators over keys or values (Go 1.23+) |
+| `maps.DeleteFunc` | Delete entries matching a predicate |
+
+```go
+package main
+
+import (
+	"fmt"
+	"maps"
+)
+
+func main() {
+	src := map[string]int{"a": 1, "b": 2}
+	clone := maps.Clone(src)
+	clone["a"] = 100
+	fmt.Println(src["a"], clone["a"]) // 1 100
+
+	dst := map[string]int{"c": 3}
+	maps.Copy(dst, src)
+	fmt.Println(maps.Equal(dst, map[string]int{"a": 1, "b": 2, "c": 3})) // true
+
+	maps.DeleteFunc(dst, func(k string, v int) bool { return v > 1 })
+	fmt.Println(dst) // map[a:1]
+}
+```
+
+Cloning is shallow: if values are pointers or structs containing slices, the copies still share the referenced data.
+
+## Concurrency
+
+Maps are not safe for concurrent use when at least one goroutine writes. Concurrent writes cause a fatal runtime error (`concurrent map writes`) that cannot be recovered. Concurrent reads are safe only if no writer is active.
+
+Use a mutex around access, or `sync.Map` for specialized cases such as write-once caches with disjoint keys. A read-write mutex is the usual choice for read-heavy maps.
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Counter struct {
+	mu sync.RWMutex
+	m  map[string]int
+}
+
+func (c *Counter) Inc(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m[key]++
+}
+
+func (c *Counter) Get(key string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.m[key]
+}
+
+func main() {
+	c := &Counter{m: make(map[string]int)}
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Inc("hits")
+		}()
+	}
+	wg.Wait()
+	fmt.Println(c.Get("hits")) // 100
+}
+```
+
+Run tests with `go test -race` to catch unsynchronized map access.
+
+## Practical examples
+
+### Grouping values by a computed key
+
+Appending to a map of slices works because the slice header is stored back into the map after each append. Note that this pattern copies headers, not elements.
+
+```go
+package main
+
+import "fmt"
+
+func groupByFirstLetter(words []string) map[byte][]string {
+	groups := make(map[byte][]string)
+	for _, w := range words {
+		groups[w[0]] = append(groups[w[0]], w)
+	}
+	return groups
+}
+
+func main() {
+	groups := groupByFirstLetter([]string{"apple", "avocado", "banana", "blueberry", "cherry"})
+	fmt.Println(groups['a']) // [apple avocado]
+	fmt.Println(groups['b']) // [banana blueberry]
+}
+```
+
+### Using a map as a set
+
+A map with `struct{}` values uses no space for values and expresses set membership directly. The empty struct has size zero in Go.
+
+```go
+package main
+
+import "fmt"
+
+type Set map[string]struct{}
+
+func (s Set) Add(v string) { s[v] = struct{}{} }
+func (s Set) Has(v string) bool {
+	_, ok := s[v]
+	return ok
+}
+
+func main() {
+	seen := make(Set)
+	for _, w := range []string{"go", "rust", "go"} {
+		seen.Add(w)
+	}
+	fmt.Println(len(seen), seen.Has("go"), seen.Has("java")) // 2 true false
+}
+```
+
+## Common mistakes
+
+- **Writing to a nil map.** Allocate with `make` first; reads on nil maps are fine.
+- **Depending on iteration order.** Sort keys explicitly when output must be stable.
+- **Taking the address of an element.** `&m[k]` does not compile; for struct values, copy, modify, and store back, or store pointers.
+- **Comparing maps with `==`.** Only nil comparison is allowed; use `maps.Equal`.
+- **Mutating a map while another goroutine reads it.** Use a mutex or `sync.Map`.
+- **Using a slice as a key.** It is not comparable; encode it as a string or use a struct of comparable fields.
+
+## Best practices
+
+- Provide a size hint to `make` when the entry count is roughly known.
+- Use the comma-ok form whenever zero is a meaningful value.
+- Return an initialized map from constructors, or document that callers must initialize it.
+- Prefer `maps.Clone` at ownership boundaries and `maps.Copy` to merge.
+- Keep maps behind a mutex when shared across goroutines, and prefer `sync.RWMutex` for read-heavy workloads.
+
+<RelatedTopics
+  links={[
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'The other reference type you will use constantly.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Comparable struct keys and map values.' },
+    { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Synchronizing shared maps.' },
+    { title: 'Standard Library: maps', href: '/docs/standard-library/maps', description: 'The maps package helpers in depth.' },
+    { title: 'Standard Library: sync', href: '/docs/standard-library/sync', description: 'sync.Map and friends.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Map types](https://go.dev/ref/spec#Map_types)
+- [Go blog: Go maps in action](https://go.dev/blog/maps)
+- [Package `maps`](https://pkg.go.dev/maps)
+- [Package `sync`](https://pkg.go.dev/sync)

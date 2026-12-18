@@ -1,0 +1,299 @@
+---
+title: "Structs"
+description: "Defining Go structs, choosing literal forms, understanding value semantics, comparison, tags, and constructor idioms."
+---
+
+A struct groups named fields of possibly different types into a single value. Structs are Go's main tool for modeling data: they are values, they can be compared when their fields are comparable, and they carry no hidden behavior beyond their methods.
+
+## Overview
+
+```go
+type User struct {
+	ID        int
+	Name      string
+	Email     string `json:"email"`
+	createdAt string // unexported: only visible inside this package
+}
+```
+
+Field names starting with an uppercase letter are exported and can be set from other packages. Lowercase fields are package-private. The zero value of a struct has every field set to its own zero value, and it is usable immediately — there is no constructor requirement as in class-based languages.
+
+## Struct literals
+
+There are two literal forms. The positional form lists values in field order; the named form uses `Field: value` pairs.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func main() {
+	positional := User{"Ada", 36}          // all fields, in order
+	named := User{Name: "Grace", Age: 85}  // preferred
+	partial := User{Name: "Alan"}          // Age is zero
+
+	fmt.Println(positional)
+	fmt.Println(named)
+	fmt.Println(partial)
+}
+```
+
+Prefer named fields. Positional literals break when a field is added, reordered, or removed, and they cannot be used at all for a struct from another package that has unexported fields. Named literals are also easier to read when several fields share a type.
+
+A literal with no field names at all is still positional even when it is empty: `User{}` is fine, but `User{"Ada"}` sets only `Name`.
+
+## Field access and value semantics
+
+Fields are accessed with a dot. For a pointer to a struct, Go automatically dereferences, so `p.Name` works whether `p` is a `User` or a `*User`.
+
+Struct assignment copies every field. Passing a struct to a function copies it too, so mutations inside the callee are invisible to the caller unless a pointer is passed.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func birthday(u User) {
+	u.Age++
+}
+
+func birthdayPtr(u *User) {
+	u.Age++
+}
+
+func main() {
+	u := User{Name: "Ada", Age: 36}
+	birthday(u)
+	fmt.Println(u.Age) // 36
+
+	birthdayPtr(&u)
+	fmt.Println(u.Age) // 37
+}
+```
+
+Copying is shallow: slices, maps, and pointers inside the struct are copied as references, so both copies still share the underlying data.
+
+## Comparison
+
+Structs are comparable with `==` when every field is comparable. Comparison is field by field, and structs can be used as map keys under the same condition.
+
+```go
+package main
+
+import "fmt"
+
+type Point struct {
+	X, Y int
+}
+
+func main() {
+	a := Point{1, 2}
+	b := Point{1, 2}
+	c := Point{1, 3}
+
+	fmt.Println(a == b, a == c) // true false
+
+	// A slice field makes the whole struct uncomparable:
+	// var r1, r2 struct{ Tags []string }
+	// fmt.Println(r1 == r2) // compile error
+}
+```
+
+For structs containing slices or maps, compare the comparable fields and use `slices.Equal` or `maps.Equal` for the rest.
+
+## Anonymous structs
+
+A struct type can be declared inline without a name. Anonymous structs are useful for one-off shapes: table-driven test cases, JSON payloads, and intermediate results that do not deserve a named type.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func main() {
+	event := struct {
+		Name string `json:"name"`
+		At   int64  `json:"at"`
+	}{
+		Name: "signup",
+		At:   1700000000,
+	}
+
+	b, err := json.Marshal(event)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(string(b)) // {"name":"signup","at":1700000000}
+}
+```
+
+Two anonymous structs with identical fields and tags have the same type, so they are assignable. If the shape is used in more than one function signature, give it a name.
+
+## Struct tags
+
+A tag is a string literal after the field type, conventionally a space-separated list of `key:"value"` pairs. The compiler ignores tags; libraries read them with `reflect.StructTag`.
+
+```go
+type Product struct {
+	ID    int     `json:"id" db:"product_id"`
+	Name  string  `json:"name" validate:"required"`
+	Price float64 `json:"price" validate:"gte=0"`
+}
+```
+
+Tags are metadata, not enforcement. A typo in a tag compiles and silently changes behavior at runtime. Keep tag keys consistent across a codebase and test serialization where it matters.
+
+## Embedding at a glance
+
+A struct can embed another type by declaring it without a field name. The embedded type's fields and methods are promoted to the outer struct. This is composition, not inheritance, and is covered in depth on the [Embedding](/docs/fundamentals/embedding) page.
+
+## Constructors
+
+Go has no constructors, but the `NewX` convention provides validation, default values, and a stable initialization point. Return a pointer when the struct is large or must be shared; return a value when it is small and immutable.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Config struct {
+	Host string
+	Port int
+}
+
+func NewConfig(host string, port int) (*Config, error) {
+	if host == "" {
+		return nil, errors.New("host is required")
+	}
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("port %d out of range", port)
+	}
+	return &Config{Host: host, Port: port}, nil
+}
+
+func main() {
+	c, err := NewConfig("localhost", 8080)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(c.Host, c.Port) // localhost 8080
+}
+```
+
+For many optional settings, use functional options rather than a constructor with ten parameters; see [Variadic Functions](/docs/fundamentals/variadic-functions).
+
+## Practical examples
+
+### Mutating a slice of structs
+
+`range` yields a copy of each element. To modify the slice in place, index into it or use pointers.
+
+```go
+package main
+
+import "fmt"
+
+type Task struct {
+	Title string
+	Done  bool
+}
+
+func main() {
+	tasks := []Task{
+		{Title: "write docs"},
+		{Title: "review code"},
+	}
+
+	for _, t := range tasks {
+		t.Done = true // modifies the copy only
+	}
+	fmt.Println(tasks[0].Done) // false
+
+	for i := range tasks {
+		tasks[i].Done = true
+	}
+	fmt.Println(tasks[0].Done, tasks[1].Done) // true true
+}
+```
+
+### Table-driven test data
+
+Anonymous structs keep test cases local and readable. The same pattern works in `_test.go` files with `t.Run`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	cases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "upper", input: "go", want: "GO"},
+		{name: "trim", input: "  go  ", want: "go"},
+	}
+
+	for _, tc := range cases {
+		got := strings.TrimSpace(tc.input)
+		if tc.name == "upper" {
+			got = strings.ToUpper(got)
+		}
+		fmt.Printf("%s: got=%q want=%q ok=%t\n", tc.name, got, tc.want, got == tc.want)
+	}
+}
+```
+
+## Common mistakes
+
+- **Using positional literals in exported APIs.** Adding a field breaks every caller. Use named fields.
+- **Expecting a function to mutate a struct argument.** Pass a pointer.
+- **Assuming a struct copy is deep.** Slices, maps, and pointers inside are shared.
+- **Comparing structs with uncomparable fields.** The compiler rejects `==`; compare fields individually.
+- **Taking a pointer to a range variable.** Before Go 1.22 this was a classic bug; since Go 1.22 the loop variable is per-iteration, but storing `&v` still gives a pointer to a copy, not the slice element.
+
+## Best practices
+
+- Use named-field literals everywhere except tiny local structs.
+- Return values for small immutable data, pointers for large or shared mutable data.
+- Provide `NewX` constructors when zero values are not valid, and validate there.
+- Document whether a struct is safe to copy (for example, one containing a `sync.Mutex` is not).
+
+<RelatedTopics
+  links={[
+    { title: 'Embedding', href: '/docs/fundamentals/embedding', description: 'Promoted fields and composition.' },
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Behavior attached to struct types.' },
+    { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Sharing and mutating struct values.' },
+    { title: 'Zero Values', href: '/docs/fundamentals/zero-values', description: 'Why usable zero values matter.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'How structs satisfy behavior contracts.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Struct types](https://go.dev/ref/spec#Struct_types)
+- [Go blog: JSON and Go](https://go.dev/blog/json)
+- [Package `encoding/json`](https://pkg.go.dev/encoding/json)
+- [Package `reflect` (StructTag)](https://pkg.go.dev/reflect#StructTag)

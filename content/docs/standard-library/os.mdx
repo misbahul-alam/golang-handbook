@@ -1,0 +1,302 @@
+---
+title: "OS"
+description: "Read arguments and environment variables, work with files and directories, handle permissions, and exit cleanly in Go."
+---
+
+The `os` package is the standard library's bridge to the operating system. It exposes command-line arguments, environment
+variables, files, directories, process control, and the standard streams. Most programs touch `os` on the first line of
+`main` and again when they shut down.
+
+## Overview
+
+The package is broad, but day-to-day work concentrates on a few areas:
+
+| Area | Main API |
+| --- | --- |
+| Arguments | `os.Args` |
+| Environment | `os.Getenv`, `os.LookupEnv`, `os.Setenv`, `os.Environ` |
+| Whole-file I/O | `os.ReadFile`, `os.WriteFile` |
+| Streaming file I/O | `os.Open`, `os.Create`, `os.OpenFile` |
+| Directories | `os.Mkdir`, `os.MkdirAll`, `os.MkdirTemp`, `os.ReadDir` |
+| Metadata | `os.Stat`, `os.Lstat`, `os.FileInfo` |
+| Process control | `os.Exit`, `os.Getpid`, `os.Getwd` |
+| Standard streams | `os.Stdin`, `os.Stdout`, `os.Stderr` |
+
+Errors from `os` are `*os.PathError` values that wrap the underlying cause. Test them with `errors.Is`, for example
+`errors.Is(err, fs.ErrNotExist)`, rather than comparing strings.
+
+## Arguments and environment variables
+
+`os.Args` is a slice where the first element is the program name as invoked. Everything after it is passed to your code
+unparsed. For anything beyond a couple of positional arguments, use the `flag` package or a CLI library.
+
+Environment variables are strings. `os.Getenv` returns an empty string both when a variable is unset and when it is set
+to the empty value; `os.LookupEnv` distinguishes the two.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: envdemo NAME")
+		os.Exit(2)
+	}
+	name := os.Args[1]
+
+	if value, ok := os.LookupEnv(name); ok {
+		fmt.Printf("%s=%q\n", name, value)
+	} else {
+		fmt.Printf("%s is not set\n", name)
+	}
+
+	if err := os.Setenv("APP_MODE", "production"); err != nil {
+		fmt.Fprintln(os.Stderr, "setenv:", err)
+		os.Exit(1)
+	}
+	fmt.Println("APP_MODE:", os.Getenv("APP_MODE"))
+
+	for _, key := range []string{"APP_MODE", "HOME"} {
+		fmt.Printf("%s is set to %q\n", key, os.Getenv(key))
+	}
+}
+```
+
+Common environment patterns:
+
+- **Required value**: `LookupEnv` plus an error when the variable is missing.
+- **Default value**: `Getenv` and a fallback when the result is empty.
+- **Duration or number**: parse with `time.ParseDuration` or `strconv.Atoi` and fail with a clear message.
+- **Expansion**: `os.ExpandEnv("$HOME/bin")` substitutes variables; prefer `filepath.Join` for paths.
+- **Bulk inspection**: `os.Environ()` returns `KEY=value` strings, useful for logging redacted configuration.
+
+Never log secrets from the environment. A short allow-list of keys is safer than dumping `os.Environ()`.
+
+## Reading and writing files
+
+For files that fit comfortably in memory, `os.ReadFile` and `os.WriteFile` are the simplest correct choice. They handle
+opening, closing, and error propagation for you. `os.WriteFile` creates or truncates the file and applies the permission
+bits only when the file is created.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	dir, err := os.MkdirTemp("", "osdemo-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "temp dir:", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(dir)
+
+	path := filepath.Join(dir, "config.txt")
+	if err := os.WriteFile(path, []byte("mode=dev\n"), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "write:", err)
+		os.Exit(1)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "read:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("read %d bytes: %q\n", len(data), data)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "stat:", err)
+		os.Exit(1)
+	}
+	fmt.Println("size:", info.Size(), "mode:", info.Mode())
+
+	if _, err := os.Stat(filepath.Join(dir, "missing.txt")); errors.Is(err, fs.ErrNotExist) {
+		fmt.Println("missing file reported as not exist")
+	}
+}
+```
+
+For larger data, streaming with `os.Open` and an `io.Reader` avoids holding the whole file in memory. `os.Create` is
+shorthand for `os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)`. The explicit form makes intent readable:
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	f, err := os.OpenFile("app.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer f.Close()
+
+	for i := 1; i <= 3; i++ {
+		if _, err := fmt.Fprintf(f, "line %d\n", i); err != nil {
+			fmt.Fprintln(os.Stderr, "write:", err)
+			os.Exit(1)
+		}
+	}
+	fmt.Println("wrote app.log")
+}
+```
+
+Always check the error from `Close` when the file was opened for writing; buffered data and delayed write failures can
+surface only at close time. For read-only files, ignoring `Close` is acceptable.
+
+## Directories and permissions
+
+`os.Mkdir` creates one directory and fails if the parent is missing. `os.MkdirAll` creates the whole chain and is the
+usual choice. `os.MkdirTemp` creates a uniquely named directory and returns its path; pair it with `defer os.RemoveAll`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	root, err := os.MkdirTemp("", "workspace-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "temp:", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(root)
+
+	cache := filepath.Join(root, "cache", "v1")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "mkdirall:", err)
+		os.Exit(1)
+	}
+
+	for _, name := range []string{"a.tmp", "b.tmp"} {
+		path := filepath.Join(cache, name)
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "write:", err)
+			os.Exit(1)
+		}
+	}
+
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "readdir:", err)
+		os.Exit(1)
+	}
+	for _, entry := range entries {
+		fmt.Println(entry.Name(), "dir:", entry.IsDir())
+	}
+}
+```
+
+Permission bits are Unix-style octal numbers. In Go 1.13 and later the `0o` prefix is idiomatic:
+
+| Mode | Typical use |
+| --- | --- |
+| `0o600` | Private files such as keys and tokens |
+| `0o644` | Regular files readable by everyone |
+| `0o700` | Private directories |
+| `0o755` | Directories and executables |
+
+The process umask can remove bits from the requested mode, and the mode is ignored for existing files. To change an
+existing file, call `os.Chmod` explicitly. On Windows, only the read-only bit is meaningfully supported.
+
+## Process control and signals
+
+`os.Exit` terminates immediately with the given status code. Deferred functions do not run, buffers are not flushed, and
+temporary files are not cleaned up. Keep `os.Exit` at the top level of `main` and return normally from everything else.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	fmt.Println("working; press Ctrl+C to stop")
+	select {
+	case <-time.After(5 * time.Second):
+		fmt.Println("work finished")
+	case <-ctx.Done():
+		fmt.Println("interrupted:", ctx.Err())
+	}
+}
+```
+
+`signal.NotifyContext` is the modern way to translate `SIGINT` and `SIGTERM` into context cancellation. It works with
+servers, workers, and `http.Server.Shutdown`. For lower-level control, `signal.Notify` delivers values on a channel you
+own. Note that `syscall.SIGTERM` is Unix-specific; if portability matters, guard it with build tags or use
+`os.Interrupt` only.
+
+<Callout type="warn" title="os.Exit skips defers">
+A common bug is `defer cleanup()` followed by `os.Exit(1)` in a helper. The cleanup never runs. Return an error to
+`main`, log it there, and exit once at the end.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Ignoring `Close` errors on writers | Lost data reported as success | Check `f.Close()` or use `defer` with a named error |
+| Treating any `Stat` error as "not found" | Permission and I/O errors are hidden | `errors.Is(err, fs.ErrNotExist)` |
+| Using `os.Getenv` for required config | Empty value silently accepted | `os.LookupEnv` and validate |
+| `os.Mkdir` for nested paths | Fails when the parent is absent | `os.MkdirAll` |
+| `os.Exit` inside library code | Skips cleanup and makes testing hard | Return errors |
+| `0o777` permissions | World-writable files | Use the narrowest mode that works |
+| Forgetting `RemoveAll` on temp dirs | Disk fills up over time | `defer os.RemoveAll(dir)` |
+
+## Best practices
+
+- Resolve configuration at startup, validate it once, and pass typed values into the rest of the program.
+- Prefer `os.ReadFile`/`os.WriteFile` for small files and explicit streams for large ones.
+- Use `filepath.Join` rather than string concatenation for paths.
+- Wrap OS errors with context: `fmt.Errorf("read config %s: %w", path, err)`.
+- Return errors from helpers; reserve `os.Exit` for `main`.
+- Use `signal.NotifyContext` and graceful shutdown rather than abrupt termination.
+- Keep temporary directories scoped and always cleaned up with `defer`.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'IO', href: '/docs/standard-library/io', description: 'Streaming readers, writers, and copying data.' },
+    { title: 'Bufio', href: '/docs/standard-library/bufio', description: 'Buffered reading and writing on top of os.File.' },
+    { title: 'Embed', href: '/docs/standard-library/embed', description: 'Ship static files inside the binary instead of reading them at runtime.' },
+    { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where configuration and data files belong in a Go repository.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Graceful shutdown and server lifecycle.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `os`](https://pkg.go.dev/os)
+- [`os.FileMode`](https://pkg.go.dev/os#FileMode)
+- [Package `os/signal`](https://pkg.go.dev/os/signal)
+- [Package `io/fs`](https://pkg.go.dev/io/fs)
+- [Package `path/filepath`](https://pkg.go.dev/path/filepath)

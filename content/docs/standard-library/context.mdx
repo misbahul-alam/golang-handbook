@@ -1,0 +1,332 @@
+---
+title: "context"
+description: "Carry deadlines, cancellation signals and request-scoped values across Go APIs with context, including WithCancel, WithTimeout, WithValue and Cause."
+---
+
+The `context` package lets a function signal that work should stop, and lets callers attach a deadline, a cancellation reason, or request-scoped data to a call tree. It is the standard way to propagate cancellation through HTTP handlers, database queries, RPCs, and goroutines.
+
+## Overview
+
+A `context.Context` is immutable and safe for concurrent use. Each derived context has a parent: cancelling or timing out the parent cancels every descendant automatically. Cancellation flows down the tree; values passed with `WithValue` are visible to descendants and lookups walk up the tree.
+
+```text
+Background / TODO  (root, never cancelled)
+        |
+        +-- WithCancel ---------> cancel() / cancel(cause)
+        |
+        +-- WithTimeout(2s) ----> DeadlineExceeded
+        |
+        +-- WithDeadline(t) ----> DeadlineExceeded
+        |
+        +-- WithValue(k, v) ----> available to all children of this node
+                 |
+                 +-- derived contexts cancel together with their parent
+```
+
+A `Context` has four methods: `Deadline() (time.Time, bool)`, `Done() <-chan struct{}`, `Err() error`, and `Value(key any) any`. `Done` returns nil for `Background` and `TODO`; for all derived contexts it returns a channel that is closed when the context is cancelled.
+
+## Package API
+
+| Function | Since | Purpose |
+| --- | --- | --- |
+| `context.Background()` | 1.7 | empty root context for `main`, tests, top-level requests |
+| `context.TODO()` | 1.7 | placeholder when a function does not yet take a context |
+| `WithCancel(parent)` | 1.7 | returns a context and a `CancelFunc` |
+| `WithCancelCause(parent)` | 1.20 | like `WithCancel`, plus a cause stored on cancel |
+| `WithTimeout(parent, d)` | 1.7 | cancels with `DeadlineExceeded` after duration `d` |
+| `WithTimeoutCause(parent, d, cause)` | 1.21 | timeout that records a custom cause |
+| `WithDeadline(parent, t)` | 1.7 | cancels at an absolute time |
+| `WithDeadlineCause(parent, t, cause)` | 1.21 | deadline that records a custom cause |
+| `WithValue(parent, key, val)` | 1.7 | attaches request-scoped data |
+| `WithoutCancel(parent)` | 1.21 | keeps values, detaches from cancellation and deadlines |
+| `AfterFunc(ctx, f)` | 1.21 | calls `f` in its own goroutine when `ctx` is done |
+| `Cause(ctx)` | 1.20 | the error explaining why `ctx` was cancelled |
+
+`Background` and `TODO` differ only in intent: use `Background` when you are at the top of a call chain, and `TODO` when temporarily moving a function that should later receive a context from its caller. Neither can be cancelled.
+
+## Cancellation and causes
+
+`WithCancel` returns a derived context and a `CancelFunc`. Calling it cancels the context and all its children; it is safe to call more than once and from multiple goroutines. `WithCancelCause` returns a `CancelCauseFunc` that accepts an error, which `context.Cause` returns to explain the cancellation.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var errQuotaExceeded = errors.New("quota exceeded")
+
+func worker(ctx context.Context, out chan<- string) {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("worker stopped:", ctx.Err(), "cause:", context.Cause(ctx))
+			return
+		case out <- "tick":
+		}
+	}
+}
+
+func main() {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	out := make(chan string)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		worker(ctx, out)
+	}()
+
+	for i := 0; i < 3; i++ {
+		<-out
+	}
+
+	cancel(errQuotaExceeded)
+	<-finished
+	<-ctx.Done()
+
+	fmt.Println("ctx.Err():", ctx.Err())
+	fmt.Println("is canceled:", errors.Is(ctx.Err(), context.Canceled))
+	fmt.Println("cause:", context.Cause(ctx))
+}
+```
+
+Because the cancel function is deferred, the context is always cleaned up, even if the function returns before the work finishes. `ctx.Err()` reports the standard sentinel `context.Canceled`; the specific reason is available from `context.Cause`.
+
+## Timeouts and deadlines
+
+`WithTimeout(parent, d)` is shorthand for `WithDeadline(parent, time.Now().Add(d))`. When the timer fires, `Done()` closes, `Err()` returns `context.DeadlineExceeded`, and `Cause` returns either the custom cause (if one was set) or the deadline error.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+func slowLookup(ctx context.Context, item string) (string, error) {
+	result := make(chan string, 1)
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		result <- "value of " + item
+	}()
+
+	select {
+	case v := <-result:
+		return v, nil
+	case <-ctx.Done():
+		return "", fmt.Errorf("lookup %q: %w", item, ctx.Err())
+	}
+}
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+
+	deadline, ok := ctx.Deadline()
+	fmt.Println("has deadline:", ok, "within 100ms:", time.Until(deadline) < 100*time.Millisecond)
+
+	_, err := slowLookup(ctx, "settings")
+	fmt.Println("timeout:", err)
+	fmt.Println("deadline exceeded:", errors.Is(err, context.DeadlineExceeded))
+
+	// A longer timeout lets the work finish.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	v, err := slowLookup(ctx2, "settings")
+	fmt.Println("success:", v, err)
+}
+```
+
+Reading `ctx.Deadline()` before starting work lets you reject a request that already has too little time left, or shorten a downstream timeout. A zero or past deadline cancels immediately.
+
+## Request-scoped values
+
+`WithValue` attaches data to a context for the duration of one request: a request ID, an authenticated user, a trace span. Use a private, comparable key type — usually an unexported struct or integer type — to avoid collisions with other packages.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+)
+
+type ctxKey int
+
+const requestIDKey ctxKey = iota
+
+func withRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey, id)
+}
+
+func requestID(ctx context.Context) string {
+	if id, ok := ctx.Value(requestIDKey).(string); ok {
+		return id
+	}
+	return "unknown"
+}
+
+func handle(ctx context.Context, msg string) {
+	fmt.Printf("[%s] %s\n", requestID(ctx), msg)
+}
+
+func main() {
+	base := context.Background()
+	ctx := withRequestID(base, "req-42")
+
+	handle(ctx, "started")
+	handle(base, "started without id")
+
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	handle(child, "derived context still sees the value")
+}
+```
+
+Values are inherited by derived contexts but never flow upward. Do not use `WithValue` for optional parameters or dependencies; pass those explicitly. `WithValue` should only carry data whose lifetime is the request itself.
+
+## HTTP cancellation
+
+Both `net/http` servers and clients already understand contexts. On the server, `r.Context()` is cancelled when the client disconnects or the handler returns; on the client, `http.NewRequestWithContext` aborts the request when the context ends. Passing the incoming request context to downstream calls means a disconnect cancels the database query or RPC too.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(200 * time.Millisecond):
+			fmt.Fprintln(w, "slow response")
+		case <-r.Context().Done():
+			fmt.Println("server saw cancellation:", r.Context().Err())
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		fmt.Println("request:", err)
+		return
+	}
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		fmt.Println("client error:", err)
+		fmt.Println("deadline exceeded:", ctx.Err() == context.DeadlineExceeded)
+		return
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	fmt.Printf("status=%d body=%q err=%v\n", resp.StatusCode, body, err)
+}
+```
+
+The client gives up after 50 ms and the server handler wakes on `r.Context().Done()`, so no work is wasted after the caller has left.
+
+## Running cleanup when a context ends
+
+`context.AfterFunc` registers a function to run in its own goroutine once the context is done. It returns a stop function that unregisters the callback if it has not run yet.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+var errJobAborted = errors.New("job aborted")
+
+func main() {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		fmt.Println("cleanup ran, cause matches:", context.Cause(ctx) == errJobAborted)
+		close(done)
+	})
+	defer stop()
+
+	cancel(errJobAborted)
+	<-done
+
+	fmt.Println("ctx.Err():", ctx.Err())
+	fmt.Println("cause:", context.Cause(ctx))
+
+	// WithoutCancel keeps values but ignores cancellation of its parent.
+	detached := context.WithoutCancel(ctx)
+	fmt.Println("detached err:", detached.Err(), "done nil:", detached.Done() == nil)
+}
+```
+
+`WithoutCancel` is useful for best-effort cleanup or audit logging that must complete even after the request is cancelled. Use it deliberately, and bound the detached work with its own timeout.
+
+## Best practices
+
+- Accept `ctx context.Context` as the first parameter of every function that does I/O or may block; name it `ctx`.
+- Never pass `nil`; use `context.TODO()` if you do not have a context yet.
+- Do not store a `Context` in a struct. Pass it per call so cancellation and deadlines follow the call, not the object.
+- Always call the returned cancel function, usually with `defer cancel()`, even when a timeout is set. Skipping it leaks timer and child references until the parent is cancelled.
+- Derive from the caller's context instead of calling `context.Background()` inside library or handler code.
+- Check `<-ctx.Done()` in a `select` rather than polling `ctx.Err()`.
+- Use `errors.Is(err, context.Canceled)` and `errors.Is(err, context.DeadlineExceeded)` to distinguish cancellation from real failures.
+- Keep keys unexported and typed; provide helper functions to set and read values.
+- Do not start a goroutine that outlives the request without giving it a derived context or a way to stop.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| `defer` placed after a blocking call that uses the context | Cancel called too late | `defer cancel()` immediately after creation |
+| Reusing a context with `WithValue` across requests | Cross-request data leaks | Derive a fresh context per request |
+| Using a string key like `"user"` | Collisions between packages | Private typed key |
+| Checking `ctx.Err()` only at the end | Work continues after cancellation | Check `Done()` in loops and before I/O |
+| Treating `DeadlineExceeded` as a fatal bug | Confuses slow dependencies with failures | Return a timeout-specific error, retry if safe |
+| Spawning a goroutine that writes to a channel after the caller returns | Goroutine leak, blocked send | Buffer the channel or select on `ctx.Done()` |
+| Storing contexts in struct fields | Deadlines and values become stale | Pass `ctx` as an argument |
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Request contexts and client timeouts.' },
+    { title: 'Concurrency: context', href: '/docs/concurrency/context', description: 'Cancellation patterns with goroutines.' },
+    { title: 'sync', href: '/docs/standard-library/sync', description: 'WaitGroups and mutexes used with cancellation.' },
+    { title: 'Error handling', href: '/docs/standard-library/errors', description: 'Checking context errors with errors.Is.' },
+    { title: 'Worker pool', href: '/docs/concurrency/worker-pool', description: 'Cancelling a pool of workers cleanly.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/context](https://pkg.go.dev/context)
+- [Go blog: Go Concurrency Patterns: Context](https://go.dev/blog/context)
+- [Go blog: Contexts and structs](https://go.dev/blog/context-and-structs)
+- [Go 1.21 release notes](https://go.dev/doc/go1.21)

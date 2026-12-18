@@ -1,0 +1,339 @@
+---
+title: "Table-Driven Testing"
+description: "Write Go tests as tables of inputs and expectations, run them as subtests, and compare results with clear diffs."
+---
+
+A table-driven test expresses many cases as data instead of code. Instead of copying a test function for every input, you declare a slice (or map) of cases and loop over it, running each case as a subtest with `t.Run`. This is the dominant style in the Go standard library and in most Go projects.
+
+## Overview
+
+The pattern has three parts:
+
+1. A table: a slice or map of anonymous structs holding inputs and expected outputs.
+2. A loop: iterate the table and call `t.Run` for each entry.
+3. Assertions: compare actual and expected values, reporting which case failed.
+
+```go
+tests := []struct {
+	name  string
+	input string
+	want  int
+}{
+	{name: "empty", input: "", want: 0},
+	{name: "single", input: "a", want: 1},
+}
+
+for _, tt := range tests {
+	t.Run(tt.name, func(t *testing.T) {
+		if got := len(tt.input); got != tt.want {
+			t.Errorf("len(%q) = %d, want %d", tt.input, got, tt.want)
+		}
+	})
+}
+```
+
+## A complete example
+
+Consider a function that parses an age from user input:
+
+```go title="age.go"
+package profile
+
+import (
+	"errors"
+	"strconv"
+)
+
+// ErrInvalidAge reports an age that is not a number in the range 0-150.
+var ErrInvalidAge = errors.New("invalid age")
+
+// ParseAge converts a decimal string into a valid age.
+func ParseAge(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, ErrInvalidAge
+	}
+	if n < 0 || n > 150 {
+		return 0, ErrInvalidAge
+	}
+	return n, nil
+}
+```
+
+The test table covers the happy path, the boundaries, and each failure mode:
+
+```go title="age_test.go"
+package profile
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestParseAge(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    int
+		wantErr error
+	}{
+		{name: "valid", input: "42", want: 42},
+		{name: "lower bound", input: "0", want: 0},
+		{name: "upper bound", input: "150", want: 150},
+		{name: "not a number", input: "abc", wantErr: ErrInvalidAge},
+		{name: "empty", input: "", wantErr: ErrInvalidAge},
+		{name: "negative", input: "-1", wantErr: ErrInvalidAge},
+		{name: "too large", input: "151", wantErr: ErrInvalidAge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseAge(tt.input)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("ParseAge(%q) error = %v, want %v", tt.input, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("ParseAge(%q) = %d, want %d", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+```
+
+`errors.Is(err, nil)` is true exactly when `err` is `nil`, so the same check works for success and failure cases without an `if tt.wantErr != nil` branch.
+
+## Struct fields worth including
+
+A good case struct carries everything needed to diagnose a failure:
+
+| Field | Purpose |
+|---|---|
+| `name` | Subtest name; shown in `go test -v` output |
+| `input` / `args` | Values passed to the function |
+| `want` / `wantErr` | Expected result or expected error |
+| `setup` | Optional hook for per-case state |
+
+Avoid sharing a mutable `setup` result across cases. If a case needs a fresh fixture, create it inside the subtest body.
+
+## Error cases
+
+Assert on error identity with `errors.Is` and on error type with `errors.As`, never on the exact message. Messages change; sentinel values and types are part of the contract.
+
+```go title="age_test.go"
+func TestParseAgeErrorType(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "word", input: "old"},
+		{name: "float", input: "1.5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseAge(tt.input)
+			if err == nil {
+				t.Fatalf("ParseAge(%q) = nil error, want %v", tt.input, ErrInvalidAge)
+			}
+			if !errors.Is(err, ErrInvalidAge) {
+				t.Errorf("ParseAge(%q) error = %v, want errors.Is(_, ErrInvalidAge)", tt.input, err)
+			}
+		})
+	}
+}
+```
+
+If the function returns errors that wrap the sentinel with context, `errors.Is` still matches:
+
+```go
+// In the implementation:
+return 0, fmt.Errorf("parse age %q: %w", s, ErrInvalidAge)
+```
+
+## Slice-based vs map-based tables
+
+Both are idiomatic. Choose based on what the table needs:
+
+```go title="slug_test.go"
+package profile
+
+import (
+	"strings"
+	"testing"
+)
+
+func Slugify(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), "-")
+}
+
+func TestSlugifyMap(t *testing.T) {
+	tests := map[string]struct {
+		input string
+		want  string
+	}{
+		"spaces":       {input: "Hello World", want: "hello-world"},
+		"padded":       {input: "  Go  ", want: "go"},
+		"already slug": {input: "already-ok", want: "already-ok"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := Slugify(tt.input); got != tt.want {
+				t.Errorf("Slugify(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+```
+
+| Table type | Strengths | Weaknesses |
+|---|---|---|
+| Slice | Ordered, allows duplicate names, easy to generate | Names must be written by hand |
+| Map | Keys are unique by construction, concise | Random iteration order, not suitable when order matters |
+
+Use a slice when cases must run in a defined order or when you generate them programmatically. Use a map when the case name is the natural key and order is irrelevant.
+
+## Parallel subtests
+
+Subtests can run concurrently. Call `t.Parallel()` inside the subtest closure:
+
+```go title="age_parallel_test.go"
+package profile
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestParseAgeParallel(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    int
+		wantErr error
+	}{
+		{name: "valid", input: "42", want: 42},
+		{name: "zero", input: "0", want: 0},
+		{name: "negative", input: "-1", wantErr: ErrInvalidAge},
+		{name: "too large", input: "151", wantErr: ErrInvalidAge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseAge(tt.input)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("ParseAge(%q) error = %v, want %v", tt.input, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("ParseAge(%q) = %d, want %d", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+```
+
+<Callout type="info" title="No copy needed since Go 1.22">
+Code written before Go 1.22 needed `tt := tt` before `t.Run` because all closures shared one loop variable. Since Go 1.22, each iteration declares a new variable, so the copy is redundant. Keep it only if the module's `go` directive is below 1.22.
+</Callout>
+
+Do not mark subtests parallel if they mutate shared state, use `t.Setenv`, or depend on execution order. Parallel subtests run after the parent function returns, so the parent must not clean up shared resources before then; use `t.Cleanup` instead of a deferred call in the parent.
+
+## Comparing complex values
+
+For structs, slices, and maps, `reflect.DeepEqual` works but produces unhelpful output:
+
+```go title="user_test.go"
+package profile
+
+import (
+	"reflect"
+	"testing"
+)
+
+type User struct {
+	ID   int
+	Name string
+}
+
+func TestUsersEqual(t *testing.T) {
+	got := []User{{ID: 1, Name: "Ada"}, {ID: 2, Name: "Grace"}}
+	want := []User{{ID: 1, Name: "Ada"}, {ID: 2, Name: "Grace"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("users = %+v, want %+v", got, want)
+	}
+}
+```
+
+`reflect.DeepEqual` treats `NaN` as unequal to itself and compares unexported fields, which can surprise you. The optional `github.com/google/go-cmp` package produces a readable diff:
+
+```go title="user_cmp_test.go"
+package profile
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestUsersDiff(t *testing.T) {
+	got := []User{{ID: 1, Name: "Ada"}, {ID: 2, Name: "Grace"}}
+	want := []User{{ID: 1, Name: "Ada"}, {ID: 2, Name: "Grace"}}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("users mismatch (-want +got):\n%s", diff)
+	}
+}
+```
+
+`cmp.Diff` panics on unexported fields unless you pass `cmp.AllowUnexported(User{})` or a `cmpopts` option. For small structs with exported fields it needs no configuration. Use whichever the project already depends on; do not add `go-cmp` just for one test.
+
+## Naming subtests
+
+- Use lowercase phrases describing the scenario: `"empty input"`, `"wraps sentinel"`.
+- `go test -run` matches the slash-separated path; spaces are shown as underscores in output but can be matched with spaces or underscores depending on the version. Prefer names without regex metacharacters.
+- Keep names stable. They appear in CI logs and in `-run` filters people copy.
+- Avoid `"case 1"`, `"test 2"`; a failing case name should tell you what broke.
+
+```bash
+# Run one subtest by path.
+go test -run 'TestParseAge/too_large' ./...
+```
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Only checking `err != nil` | Wrong error type passes | Assert with `errors.Is` / `errors.As` |
+| Sharing mutable fixtures across cases | Order-dependent failures | Build fixtures inside `t.Run` |
+| Marking all subtests parallel | Races and flaky failures | Parallelize only pure cases |
+| No `name` field | Useless `--- FAIL` output | Always name cases |
+| Copying the whole test for one new input | Drift and duplication | Add a table row |
+
+## Best practices
+
+1. **Start with the table even for two cases.** Adding a third is then a one-line change.
+2. **Include boundary and invalid inputs.** Empty strings, zero, negative numbers, and maximum values catch most defects.
+3. **Keep case structs flat.** If a case needs ten fields, the function under test probably takes too many parameters.
+4. **Assert one behavior per subtest.** Split result and error assertions only when both are part of the same contract.
+5. **Prefer `t.Errorf` over `t.Fatalf` for value checks** so all failing cases in a subtest report at once; use `t.Fatalf` when a `nil` would panic.
+6. **Put the table in the test, not in a global.** Shared tables hide which cases belong to which behavior.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'The testing package basics.' },
+    { title: 'Test Coverage', href: '/docs/testing/test-coverage', description: 'Find untested table branches.' },
+    { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Table-driven benchmarks with b.Run.' },
+    { title: 'Testing (standard library)', href: '/docs/standard-library/testing', description: 'API reference for t.Run and friends.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`](https://pkg.go.dev/testing)
+- [Go blog: Using Subtests and Sub-benchmarks](https://go.dev/blog/subtests)
+- [Go wiki: TableDrivenTests](https://go.dev/wiki/TableDrivenTests)
+- [`go-cmp` documentation](https://pkg.go.dev/github.com/google/go-cmp/cmp)
+- [`go test` flags](https://pkg.go.dev/cmd/go#hdr-Testing_flags)

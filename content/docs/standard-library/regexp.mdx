@@ -1,0 +1,258 @@
+---
+title: "Regexp"
+description: "Compile RE2 regular expressions once, validate and extract text, replace safely, and know the syntax limits of Go's regexp package."
+---
+
+`regexp` implements regular expressions using the RE2 engine. Matching runs in time linear in the size of the input, so
+there is no catastrophic backtracking. The cost of that guarantee is a few features missing compared with
+backtracking engines such as PCRE or Python's `re`: no lookahead, no lookbehind, and no backreferences.
+
+## Overview
+
+| API | Purpose |
+| --- | --- |
+| `regexp.Compile` / `regexp.MustCompile` | Compile a pattern once into a `*Regexp` |
+| `regexp.QuoteMeta` | Escape a literal string for use in a pattern |
+| `MatchString`, `Match` | Test whether the pattern occurs anywhere |
+| `FindString`, `FindStringSubmatch`, `FindAllString` | Extract matched text and capture groups |
+| `FindStringIndex`, `FindStringSubmatchIndex` | Return byte offsets instead of substrings |
+| `ReplaceAllString`, `ReplaceAllStringFunc`, `ReplaceAllLiteralString` | Replace matches |
+| `Split` | Split around matches |
+| `SubexpNames`, `SubexpIndex`, `NumSubexp` | Inspect capture groups |
+
+A compiled `*Regexp` is immutable and safe for concurrent use by multiple goroutines. Compile at package initialization
+or once with `sync.Once`; never compile inside a hot loop. `MustCompile` panics on an invalid pattern, which is appropriate
+for patterns written as constants in source code. Use `Compile` for patterns that depend on configuration or user input.
+
+## Syntax essentials
+
+Go's RE2 syntax is mostly Perl-compatible for the common constructs:
+
+| Construct | Meaning |
+| --- | --- |
+| `.` | Any character except newline (unless `(?s)`) |
+| `[abc]`, `[^abc]`, `[a-z]` | Character class, negated class, range |
+| `\d`, `\w`, `\s` | ASCII digit, word character, whitespace |
+| `\p{L}`, `\pN`, `[[:alpha:]]` | Unicode and POSIX classes |
+| `^`, `$` | Start and end of text (not line, unless `(?m)`) |
+| `\A`, `\z`, `\b` | Start of text, end of text, word boundary |
+| `*`, `+`, `?`, `{n,m}` | Greedy repetition |
+| `*?`, `+?`, `??`, `{n,m}?` | Non-greedy repetition |
+| `x\|y` | Alternation |
+| `(re)` | Capturing group |
+| `(?:re)` | Non-capturing group |
+| `(?P<name>re)` or `(?<name>re)` | Named capturing group |
+| `(?i)`, `(?m)`, `(?s)`, `(?U)` | Flag settings inside the pattern |
+
+`^` and `$` anchor to the whole text by default, not to each line. Add `(?m)` to enable multiline anchors. `.` does not
+match a newline unless you enable `(?s)`. `\d`, `\w`, and `\b` are ASCII-only; use `\p{Nd}` or other Unicode properties for
+Unicode text.
+
+## Validation and extraction
+
+`MatchString` is unanchored: it reports whether the pattern matches **anywhere** in the string. For full-string validation,
+anchor the pattern with `^` and `$` (or `\A` and `\z`). Use `FindStringSubmatch` to get the full match plus capture
+groups, and `FindAllStringSubmatch` with `-1` to get every match.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+func main() {
+	re := regexp.MustCompile(`(?P<user>[a-z0-9_]+)@(?P<domain>[a-z0-9.-]+\.[a-z]{2,})`)
+	userIdx := re.SubexpIndex("user")
+	domainIdx := re.SubexpIndex("domain")
+
+	const input = "ada@example.com, grace@sub.example.org, invalid"
+	for _, m := range re.FindAllStringSubmatch(input, -1) {
+		fmt.Printf("full=%q user=%q domain=%q\n", m[0], m[userIdx], m[domainIdx])
+	}
+
+	fmt.Println("names:", re.SubexpNames())
+}
+```
+
+`FindAllString(s, n)` returns at most `n` matches; `n == -1` returns all, and `n == 0` returns nil. `FindStringSubmatch`
+returns `nil` when there is no match, so index the result only after checking. Optional or non-participating groups appear
+as empty strings in the result, not as absent slots.
+
+For tight loops, `FindStringIndex` and `FindStringSubmatchIndex` return byte offsets instead of allocating substrings. Slice
+the original string with those offsets when you need the text.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+var (
+	dateRe  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	emailRe = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`)
+)
+
+func main() {
+	for _, s := range []string{"2024-03-15", "2024-3-5", "15/03/2024"} {
+		fmt.Printf("%-12s date=%v\n", s, dateRe.MatchString(s))
+	}
+	for _, e := range []string{"ada@example.com", "ada@example", "grace@sub.example.org"} {
+		fmt.Printf("%-22s email=%v\n", e, emailRe.MatchString(e))
+	}
+
+	unanchored := regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+	fmt.Println("unanchored matches inside text:", unanchored.MatchString("due 2024-03-15!"))
+}
+```
+
+Each `Find`/`Replace` method has a `...Bytes` variant for `[]byte` input. Regular expressions operate on UTF-8; invalid
+bytes are treated as U+FFFD during matching. Offsets are always byte offsets.
+
+## Replacing text
+
+`ReplaceAllString` treats `$` in the replacement as a capture reference. `$1` and `${1}` are the first group, `$name` refers
+to a named group, and `$$` inserts a literal dollar sign. Use `ReplaceAllLiteralString` when the replacement may contain
+dollar signs, or `ReplaceAllStringFunc` when the replacement depends on the matched text.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+func main() {
+	spaces := regexp.MustCompile(`\s+`)
+	fmt.Printf("%q\n", spaces.ReplaceAllString("  hello   world\tagain ", " "))
+
+	template := regexp.MustCompile(`\{(\w+)\}`)
+	values := map[string]string{"name": "Ada", "id": "42"}
+	out := template.ReplaceAllStringFunc("user {name} has id {id}", func(match string) string {
+		key := strings.Trim(match, "{}")
+		if v, ok := values[key]; ok {
+			return v
+		}
+		return match
+	})
+	fmt.Println(out)
+
+	digits := regexp.MustCompile(`\d+`)
+	fmt.Println("expand: ", digits.ReplaceAllString("id=42, count=7", "N"))
+	fmt.Println("literal:", digits.ReplaceAllLiteralString("id=42, count=7", "$$"))
+	fmt.Println("func:   ", digits.ReplaceAllStringFunc("id=42, count=7", func(s string) string {
+		return "[" + s + "]"
+	}))
+}
+```
+
+A common bug is a replacement like `"$1.50"`: the engine reads `$1` as a group reference and `.50` as literal text, which
+is probably intended, but `"$1,000"` reads `$1` and prints `,000`. Use `${1}000` or `ReplaceAllLiteralString` to make it
+explicit.
+
+## Splitting and quoting
+
+`Regexp.Split` splits around matches and returns the fields between them, including empty fields. For simple separators,
+`strings.Split` and `strings.Fields` are faster and clearer.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+func main() {
+	sep := regexp.MustCompile(`\s*[,;]\s*`)
+	parts := sep.Split("red, green; blue ,yellow", -1)
+	fmt.Printf("%q\n", parts)
+
+	trim := regexp.MustCompile(`^\s+|\s+$`)
+	for _, s := range []string{"  padded  ", "\ttabbed\n"} {
+		fmt.Printf("%q -> %q\n", s, trim.ReplaceAllString(s, ""))
+	}
+
+	literal := "a.b(c)"
+	re, err := regexp.Compile(regexp.QuoteMeta(literal))
+	if err != nil {
+		fmt.Println("compile:", err)
+		return
+	}
+	fmt.Println("quoted match:", re.MatchString("x a.b(c) y"))
+	fmt.Println("replaced:   ", re.ReplaceAllLiteralString("find a.b(c) here", "X"))
+
+	_, err = regexp.Compile(`a(b`)
+	fmt.Println("invalid pattern error:", err != nil)
+}
+```
+
+`QuoteMeta` escapes all metacharacters in a literal string. Use it whenever a search term or configuration value becomes
+part of a pattern. It protects the syntax; it does not replace validating the input semantically.
+
+## Performance notes
+
+RE2 runs a finite-state machine and guarantees linear time in the input length. Pattern construction time and memory are
+linear in the pattern size, with repetition counts capped at 1000 per `{n,m}`. That makes `regexp` safe on untrusted input
+in a way backtracking engines are not, but regular expressions are still slower than direct string operations.
+
+- Prefer `strings.Contains`, `HasPrefix`, `HasSuffix`, `Index`, `Cut`, and `Split` when they express the rule.
+- Compile patterns once in a package-level variable. Compiling a pattern on every request is expensive.
+- Use `bytes` regexp methods for byte slices, or `FindStringIndex` to avoid allocations.
+- Anchor patterns used for validation; unanchored patterns scan the entire input.
+- For parsing structured formats such as JSON, XML, CSV, URLs, or HTML, use the dedicated parser instead of a regex.
+- Bound the size of inputs you match against, and cache compiled patterns per configuration value if patterns are dynamic.
+
+<Callout type="warn" title="No lookaround or backreferences">
+Patterns such as `(?!foo)`, `(?<=bar)`, and `(a)\1` fail to compile with `regexp.Compile`. Rewrite them with explicit
+alternation, by finding matches and checking context in Go code, or by using a different parser. This restriction is what
+makes matching linear-time.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Forgetting anchors | `MatchString` succeeds on a substring | Wrap validation patterns with `^...$` |
+| Compiling inside a request or loop | High CPU and allocations | Compile once at package level |
+| Using greedy `.*` with a suffix | Consumes too much | Use non-greedy `.*?` or a negated class |
+| Assuming `^`/`$` are per line | Default is whole text | Add `(?m)` |
+| Expecting `\d` to match non-ASCII digits | `\d` is ASCII-only | Use `\p{Nd}` or a class |
+| Unescaped user input in a pattern | Unexpected matches or invalid patterns | `regexp.QuoteMeta` |
+| `$` in replacement text | Interpreted as a capture reference | Escape as `$$` or use the literal variant |
+| Using regex to parse nested structures | Impossible in general and slow | Use a real parser |
+
+## Best practices
+
+- Keep patterns named and documented: `var versionRe = regexp.MustCompile(...)`.
+- Use `MustCompile` only for constant patterns; return an error for configuration-driven patterns.
+- Validate with anchors and report failures with the field name, not just "invalid format".
+- Prefer capture groups with names, and look up indexes once with `SubexpIndex`.
+- Use `ReplaceAllStringFunc` when replacements need lookups, formatting, or escaping.
+- Keep regular expressions shallow and readable; complex patterns deserve comments and tests.
+- Test patterns with a table of positive, negative, and edge-case inputs.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'Faster string operations for many matching tasks.' },
+    { title: 'Strconv', href: '/docs/standard-library/strconv', description: 'Parse numbers and booleans without regex.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Path parameters and routing without regex.' },
+    { title: 'Testing', href: '/docs/standard-library/testing', description: 'Table-driven tests for patterns.' },
+    { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'Use a parser instead of regex for structured data.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `regexp`](https://pkg.go.dev/regexp)
+- [`regexp.Regexp`](https://pkg.go.dev/regexp#Regexp)
+- [Package `regexp/syntax`](https://pkg.go.dev/regexp/syntax)
+- [`regexp.QuoteMeta`](https://pkg.go.dev/regexp#QuoteMeta)
+- [Go by Example: Regular Expressions](https://gobyexample.com/regular-expressions)

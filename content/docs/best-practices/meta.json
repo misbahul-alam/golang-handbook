@@ -1,0 +1,14 @@
+{
+  "title": "Best Practices",
+  "icon": "ShieldCheck",
+  "pages": [
+    "naming-conventions",
+    "project-organization",
+    "error-handling",
+    "dependency-management",
+    "performance",
+    "memory-management",
+    "code-review",
+    "idiomatic-go"
+  ]
+}

@@ -1,0 +1,291 @@
+---
+title: "Pointers"
+description: "Address-of and dereference operators, new, nil pointers, passing pointers for mutation, and when Go values should stay values."
+---
+
+A pointer stores the memory address of a value. Go pointers are typed, garbage-collected, and free of arithmetic, which removes most of the hazards of pointers in C while keeping the ability to share and mutate data efficiently.
+
+## Overview
+
+```go
+x := 42
+p := &x    // p has type *int and points to x
+fmt.Println(*p) // 42: dereference
+*p = 43    // modify x through p
+fmt.Println(x)  // 43
+```
+
+The two operators are `&` (address of) and `*` (dereference). The zero value of a pointer is `nil`; dereferencing nil panics.
+
+| Declaration | Meaning |
+|---|---|
+| `var p *T` | nil pointer to T |
+| `&v` | pointer to addressable value `v` |
+| `new(T)` | pointer to a new zeroed `T` |
+| `&T{...}` | pointer to a struct literal (common) |
+| `*p` | the value `p` points to |
+| `*T` | type: pointer to T |
+
+Go has no pointer arithmetic, no implicit conversions between pointer types, and no way to turn an arbitrary integer into a pointer. `unsafe.Pointer` exists for low-level code and FFI but is not needed in ordinary application code.
+
+## new versus literals
+
+`new(T)` allocates a zeroed `T` and returns its pointer. For structs, `&T{...}` is more common because it also sets fields in the same expression.
+
+```go
+package main
+
+import "fmt"
+
+type Point struct {
+	X, Y int
+}
+
+func main() {
+	n := new(int)
+	fmt.Println(*n) // 0
+	*n = 7
+	fmt.Println(*n) // 7
+
+	p := &Point{X: 1, Y: 2}
+	fmt.Println(p.X, p.Y) // 1 2 — dot access auto-dereferences
+	(*p).Y = 5
+	fmt.Println(p.Y) // 5
+}
+```
+
+`new(int)` is occasionally useful when a function needs a pointer to a zero value, but `&Point{}` and `new(Point)` are equivalent for structs. Go's escape analysis decides whether the allocation lives on the stack or the heap; returning a pointer to a local variable is always safe and common.
+
+## Pointers to structs
+
+Selectors automatically dereference pointers, and methods with pointer receivers can be called through pointers just like through values. You can write `p.Name` and `p.Save()` without writing `(*p).Name`.
+
+```go
+package main
+
+import "fmt"
+
+type Counter struct {
+	n int
+}
+
+func (c *Counter) Inc() {
+	c.n++
+}
+
+func (c Counter) Value() int {
+	return c.n
+}
+
+func main() {
+	c := &Counter{}
+	c.Inc()
+	c.Inc()
+	fmt.Println(c.Value()) // 2
+	fmt.Println(c.n)       // 2
+
+	var nilCounter *Counter
+	// nilCounter.Inc() // panics when the method dereferences c
+	_ = nilCounter
+}
+```
+
+A method can be called on a nil pointer if it checks for nil before dereferencing. That pattern is useful for optional tree nodes and linked structures; otherwise guard against nil at the boundary.
+
+## Passing pointers
+
+Passing a pointer lets the callee mutate the caller's value without copying it. Passing a value gives the callee an independent copy. This is the central design decision in Go APIs.
+
+```go
+package main
+
+import "fmt"
+
+func swap(a, b *int) {
+	*a, *b = *b, *a
+}
+
+func double(n int) int {
+	return n * 2
+}
+
+func main() {
+	x, y := 1, 2
+	swap(&x, &y)
+	fmt.Println(x, y) // 2 1
+
+	v := 10
+	v = double(v)
+	fmt.Println(v) // 20
+}
+```
+
+Pointers also express optionality: a `*int` field or parameter may be nil, while an `int` always has a value. Do not use pointers just to avoid copying tiny values such as `int`, `bool`, or small structs — a pointer is also a load of indirection and an extra allocation concern.
+
+## Pointers to arrays versus slices
+
+A pointer to an array `*[N]T` passes a single machine word while still addressing the fixed-size array. A slice already contains a pointer, length, and capacity, so `[]T` is also cheap to pass.
+
+```go
+package main
+
+import "fmt"
+
+func sum(a *[4]int) int {
+	total := 0
+	for _, v := range a {
+		total += v
+	}
+	return total
+}
+
+func mutate(s []int) {
+	s[0] = 99
+}
+
+func main() {
+	nums := [4]int{1, 2, 3, 4}
+	fmt.Println(sum(&nums)) // 10, no array copy
+
+	nums[0] = 10
+	fmt.Println(sum(&nums)) // 19
+
+	mutate(nums[:])
+	fmt.Println(nums[0]) // 99
+}
+```
+
+Indexing and ranging over a pointer to an array work directly (`a[i]`, `for range a`). In practice, use a slice unless the fixed length is part of the contract; if a function must be able to replace the caller's slice header (for example, to append), pass a pointer to the slice `*[]T` or return the new slice.
+
+## Linked structures
+
+Pointers make self-referential structs possible. Trees, linked lists, and graphs are built from structs with pointer fields.
+
+```go
+package main
+
+import "fmt"
+
+type Node struct {
+	Value int
+	Next  *Node
+}
+
+func (n *Node) Len() int {
+	count := 0
+	for cur := n; cur != nil; cur = cur.Next {
+		count++
+	}
+	return count
+}
+
+func main() {
+	head := &Node{Value: 1, Next: &Node{Value: 2, Next: &Node{Value: 3}}}
+
+	fmt.Println(head.Value, head.Next.Value) // 1 2
+	fmt.Println(head.Len())                  // 3
+	fmt.Println(head.Next.Next.Next == nil)  // true
+}
+```
+
+A nil pointer marks the end of the chain. Recursive algorithms on such structures must handle nil at every level to avoid panics.
+
+## Practical examples
+
+### Optional configuration values
+
+A pointer field distinguishes "not set" from "set to zero". This is the standard way to express optional numeric settings without a separate boolean.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type ServerConfig struct {
+	Addr    string
+	Timeout *time.Duration // nil means use default
+}
+
+func timeoutOrDefault(t *time.Duration) time.Duration {
+	if t == nil {
+		return 30 * time.Second
+	}
+	return *t
+}
+
+func main() {
+	cfg := ServerConfig{Addr: ":8080"}
+	fmt.Println(timeoutOrDefault(cfg.Timeout)) // 30s
+
+	d := 5 * time.Second
+	cfg.Timeout = &d
+	fmt.Println(timeoutOrDefault(cfg.Timeout)) // 5s
+}
+```
+
+### Mutating a struct through a pointer
+
+When a method or function must update state, take a pointer receiver or parameter.
+
+```go
+package main
+
+import "fmt"
+
+type Account struct {
+	Owner   string
+	Balance int
+}
+
+func (a *Account) Deposit(amount int) {
+	if amount > 0 {
+		a.Balance += amount
+	}
+}
+
+func main() {
+	acc := &Account{Owner: "ada", Balance: 100}
+	acc.Deposit(50)
+	fmt.Println(acc.Balance) // 150
+}
+```
+
+## Common mistakes
+
+- **Dereferencing a nil pointer.** Check for nil before `*p` or field access. Nil pointer panics are runtime errors, not compile errors.
+- **Taking the address of a map element.** `&m[k]` is not addressable and does not compile.
+- **Taking the address of a loop variable when you mean the slice element.** Since Go 1.22 each iteration has its own variable, but `&v` is still a copy; use `&slice[i]` to point at the element.
+- **Passing a pointer to a slice when you do not need to.** Pass `[]T` when only elements change; pass `*[]T` only when the header must be replaced.
+- **Using pointers for every field.** It hurts cache locality and readability; use pointers for optionality, mutation, or large values.
+- **Assuming pointer equality compares values.** `p == q` compares addresses; dereference to compare contents.
+- **Returning a pointer to a local and worrying about lifetime.** It is safe in Go; the GC keeps the value alive.
+
+## Best practices
+
+- Use value semantics by default for small data; switch to pointers for mutation, optionality, and large structs.
+- Make pointer receivers consistent within a type.
+- Document nil handling for pointer parameters and fields.
+- Return `nil`-safe methods only when nil has a clear meaning.
+- Keep `unsafe.Pointer` out of application code; it bypasses the type system and GC guarantees.
+- With `go build -gcflags='-m'`, check whether hot-path values escape to the heap.
+
+<RelatedTopics
+  links={[
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Pointer receivers and automatic address-taking.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Value semantics and struct copies.' },
+    { title: 'Arrays', href: '/docs/fundamentals/arrays', description: 'Pointers to fixed-size arrays.' },
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'A slice already holds a pointer, length, and capacity.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'When a value or pointer satisfies an interface.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Pointer types](https://go.dev/ref/spec#Pointer_types)
+- [Go language spec: Address operators](https://go.dev/ref/spec#Address_operators)
+- [Effective Go: Pointers vs. Values](https://go.dev/doc/effective_go#pointers_vs_values)
+- [Go FAQ: Should I define methods on values or pointers?](https://go.dev/doc/faq#methods_on_values_or_pointers)
+- [Package `unsafe`](https://pkg.go.dev/unsafe)

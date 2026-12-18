@@ -1,0 +1,410 @@
+---
+title: "Mocking"
+description: "Design testable Go code with small interfaces, then replace dependencies using hand-written fakes, function injection, testify, or gomock."
+---
+
+A mock is a stand-in for a dependency that records or controls how it is used. In Go, mocking starts with design: if a type depends on a narrow interface rather than a concrete client, a test can supply a fake with a few lines of code and no framework. Frameworks such as [testify](/docs/essential-packages/testify) and [gomock](/docs/essential-packages/gomock) help when expectations become complex, but they are optional.
+
+## Overview
+
+The flow is always the same:
+
+1. The code under test depends on an interface it defines (or a function value).
+2. The test provides an implementation of that interface.
+3. The test asserts on the observable result, and optionally on how the dependency was called.
+
+| Technique | Cost | Best for |
+|---|---|---|
+| Hand-written fake | Low | Small interfaces, stateful behavior |
+| Function injection | Very low | Clocks, random sources, one-method dependencies |
+| `httptest.Server` | Low | HTTP clients and external APIs |
+| `testify/mock` | Medium | Dynamic expectations and argument matchers |
+| `go.uber.org/mock` | Medium-high | Large interfaces, generated mocks, strict call counts |
+
+## Design for testability first
+
+Go's guidance is to define interfaces where they are consumed, not where they are implemented. A service that needs to look up users should declare the one method it needs:
+
+```go title="notify.go"
+package notify
+
+import "context"
+
+type User struct {
+	ID    string
+	Email string
+}
+
+// UserStore is the subset of storage the notifier needs.
+type UserStore interface {
+	UserByID(ctx context.Context, id string) (User, error)
+}
+
+// Sender delivers a message to an address.
+type Sender interface {
+	Send(ctx context.Context, to, subject, body string) error
+}
+
+type Service struct {
+	users  UserStore
+	sender Sender
+}
+
+func New(users UserStore, sender Sender) *Service {
+	return &Service{users: users, sender: sender}
+}
+
+func (s *Service) SendWelcome(ctx context.Context, userID string) error {
+	u, err := s.users.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return s.sender.Send(ctx, u.Email, "Welcome", "Hello "+u.Email)
+}
+```
+
+Neither interface mentions a database driver, an SMTP client, or a specific vendor. Any implementation satisfies them, including a five-line fake.
+
+## Hand-written fakes
+
+For small interfaces, a hand-written fake is clearer than a framework. It is ordinary Go: readable, debuggable, and free of generated code.
+
+```go title="notify_test.go"
+package notify
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+type fakeUsers map[string]User
+
+func (f fakeUsers) UserByID(ctx context.Context, id string) (User, error) {
+	u, ok := f[id]
+	if !ok {
+		return User{}, errors.New("user not found")
+	}
+	return u, nil
+}
+
+type recordingSender struct {
+	sent []string
+	err  error
+}
+
+func (r *recordingSender) Send(ctx context.Context, to, subject, body string) error {
+	if r.err != nil {
+		return r.err
+	}
+	r.sent = append(r.sent, to)
+	return nil
+}
+
+func TestSendWelcome(t *testing.T) {
+	users := fakeUsers{"u1": {ID: "u1", Email: "ada@example.com"}}
+	sender := &recordingSender{}
+	svc := New(users, sender)
+
+	if err := svc.SendWelcome(context.Background(), "u1"); err != nil {
+		t.Fatalf("SendWelcome: %v", err)
+	}
+	if len(sender.sent) != 1 || sender.sent[0] != "ada@example.com" {
+		t.Errorf("sent = %v, want [ada@example.com]", sender.sent)
+	}
+}
+```
+
+Fakes shine when you need to simulate state or failure. The `err` field lets a test exercise the error path without a mocking framework:
+
+```go title="notify_error_test.go"
+package notify
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestSendWelcomeSenderFailure(t *testing.T) {
+	wantErr := errors.New("smtp unavailable")
+	users := fakeUsers{"u1": {ID: "u1", Email: "ada@example.com"}}
+	svc := New(users, &recordingSender{err: wantErr})
+
+	err := svc.SendWelcome(context.Background(), "u1")
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("SendWelcome error = %v, want %v", err, wantErr)
+	}
+}
+```
+
+Keep fakes in `_test.go` files or an `internal/testutil` package so they never ship in production binaries.
+
+## Function injection
+
+When a dependency is a single function, make it a field instead of an interface. This is the standard trick for time:
+
+```go title="token.go"
+package auth
+
+import "time"
+
+type TokenService struct {
+	now func() time.Time
+	ttl time.Duration
+}
+
+func NewTokenService(ttl time.Duration) *TokenService {
+	return &TokenService{now: time.Now, ttl: ttl}
+}
+
+func (s *TokenService) Expired(issued time.Time) bool {
+	return s.now().Sub(issued) > s.ttl
+}
+```
+
+```go title="token_test.go"
+package auth
+
+import (
+	"testing"
+	"time"
+)
+
+func TestExpired(t *testing.T) {
+	fixed := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+	svc := NewTokenService(time.Hour)
+	svc.now = func() time.Time { return fixed }
+
+	if svc.Expired(fixed.Add(-30 * time.Minute)) {
+		t.Error("token issued 30m ago should not be expired")
+	}
+	if !svc.Expired(fixed.Add(-2 * time.Hour)) {
+		t.Error("token issued 2h ago should be expired")
+	}
+}
+```
+
+The same pattern works for ID generators, random sources, and retry delays. It requires no interface and no framework.
+
+## Faking HTTP with httptest
+
+For HTTP clients, do not mock the client interface. Point it at a local `httptest.Server` and exercise the real serialization, headers, and status handling.
+
+```go title="rates.go"
+package rates
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+)
+
+type Client struct {
+	baseURL string
+	http    *http.Client
+}
+
+func NewClient(baseURL string) *Client {
+	return &Client{baseURL: baseURL, http: http.DefaultClient}
+}
+
+func (c *Client) Rate(ctx context.Context, currency string) (float64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/rates/"+currency, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("rates: unexpected status %d", resp.StatusCode)
+	}
+
+	var body struct {
+		Rate float64 `json:"rate"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return 0, err
+	}
+	return body.Rate, nil
+}
+```
+
+```go title="rates_test.go"
+package rates
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func newStubRates(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rates/USD" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"currency":"USD","rate":1.08}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestFetchRate(t *testing.T) {
+	srv := newStubRates(t)
+
+	c := NewClient(srv.URL)
+	rate, err := c.Rate(t.Context(), "USD")
+	if err != nil {
+		t.Fatalf("Rate: %v", err)
+	}
+	if rate != 1.08 {
+		t.Errorf("rate = %v, want 1.08", rate)
+	}
+}
+```
+
+`t.Context()` requires Go 1.24; on older versions pass `context.Background()`.
+
+## testify/mock
+
+`github.com/stretchr/testify/mock` records expectations on a struct that embeds `mock.Mock`. Implementations call `m.Called(...)` and return the configured values.
+
+```go title="sender_mock_test.go"
+package notify
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/mock"
+)
+
+type MockSender struct {
+	mock.Mock
+}
+
+func (m *MockSender) Send(ctx context.Context, to, subject, body string) error {
+	args := m.Called(ctx, to, subject, body)
+	return args.Error(0)
+}
+
+func TestSendWelcomeWithTestify(t *testing.T) {
+	users := fakeUsers{"u1": {ID: "u1", Email: "ada@example.com"}}
+	sender := new(MockSender)
+	sender.On("Send", mock.Anything, "ada@example.com", "Welcome", mock.AnythingOfType("string")).Return(nil)
+
+	svc := New(users, sender)
+	if err := svc.SendWelcome(context.Background(), "u1"); err != nil {
+		t.Fatalf("SendWelcome: %v", err)
+	}
+	sender.AssertExpectations(t)
+}
+```
+
+Strengths: no code generation, expressive argument matchers, easy to configure per test. Weaknesses: expectations are strings checked at runtime, so a renamed method fails at test time rather than compile time, and mocks with many methods become noisy.
+
+## go.uber.org/mock (gomock)
+
+The `github.com/golang/mock` project is archived. The maintained implementation is `go.uber.org/mock`, installed with `go install go.uber.org/mock/mockgen@latest`. `mockgen` generates typed mocks from an interface or a source file:
+
+```bash
+# Generate mocks for every interface in notify.go.
+mockgen -source=notify.go -destination=mock_notify_test.go -package=notify
+```
+
+```go title="notify_mock_test.go"
+package notify
+
+import (
+	"context"
+	"testing"
+
+	"go.uber.org/mock/gomock"
+)
+
+func TestSendWelcomeWithGoMock(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	users := NewMockUserStore(ctrl)
+	sender := NewMockSender(ctrl)
+
+	users.EXPECT().UserByID(gomock.Any(), "u1").
+		Return(User{ID: "u1", Email: "ada@example.com"}, nil)
+	sender.EXPECT().Send(gomock.Any(), "ada@example.com", "Welcome", gomock.Any()).
+		Return(nil)
+
+	svc := New(users, sender)
+	if err := svc.SendWelcome(context.Background(), "u1"); err != nil {
+		t.Fatalf("SendWelcome: %v", err)
+	}
+}
+```
+
+`NewMockUserStore` and `NewMockSender` are generated by `mockgen`, not written by hand. When the controller is created with `*testing.T`, unmet expectations fail the test automatically at cleanup. gomock is a good fit for large interfaces and for tests that must assert exact call counts and ordering.
+
+<Callout type="info" title="Generated code and interfaces">
+Generated mocks must be regenerated when the interface changes. Commit them or generate them in CI, and keep the `mockgen` version pinned in `tools.go` or your build scripts so output stays stable.
+</Callout>
+
+## Choosing an approach
+
+| Question | Recommendation |
+|---|---|
+| Is the interface one or two methods? | Write a fake by hand |
+| Is the dependency a function (clock, ID, retry)? | Inject a function value |
+| Is the dependency an HTTP API? | Use `httptest.Server` |
+| Do you need argument matchers or strict call counts? | Use testify or gomock |
+| Is the dependency a database? | Prefer a real database in integration tests |
+| Is the dependency in the standard library? | Use it directly |
+
+Mocks verify that your code calls a collaborator in a specific way. That is useful for protocols and side effects, and harmful when it locks down implementation details. If a refactor that preserves behavior breaks dozens of mocks, the mocks are testing the wrong thing.
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+|---|---|---|
+| Mocking types you do not own | Mocks drift from the real API | Wrap the third party in your own interface |
+| A 15-method interface | Every fake must implement everything | Split into focused interfaces |
+| Asserting call order by default | Brittle tests | Assert only when order is part of the contract |
+| Mocking everything | Tests pass, production wiring breaks | Add integration tests for real dependencies |
+| Defining the interface in the producer package | Forces all consumers to depend on it | Define interfaces in the consumer |
+| Leaving fakes in production code | Dead code and import cycles | Keep fakes in `_test.go` or `internal/testutil` |
+
+## Best practices
+
+1. **Prefer a fake over a mock.** Assert on outcomes first; assert on interactions only when the interaction is the behavior.
+2. **Keep interfaces small.** One or two methods make fakes trivial and keep coupling low.
+3. **Inject dependencies through the constructor.** Hidden globals make tests order-dependent.
+4. **Do not mock data structures.** Use real values; only behavior needs a stand-in.
+5. **Use `t.Cleanup` for stub servers and controllers.** Leaked goroutines from `httptest` servers cause confusing failures later.
+6. **Test the adapter, not just the mock.** A repository fake cannot catch a broken SQL query; cover that with an integration test.
+7. **Review mocks in code review.** Over-specified expectations are a common source of maintenance cost.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Testify', href: '/docs/essential-packages/testify', description: 'Assertions, mocks, and suites.' },
+    { title: 'GoMock', href: '/docs/essential-packages/gomock', description: 'Generated mocks with go.uber.org/mock.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Helpers, cleanup, and parallel tests.' },
+    { title: 'Integration Testing', href: '/docs/testing/integration-testing', description: 'When to test against the real dependency.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'How Go interfaces enable test doubles.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`](https://pkg.go.dev/testing)
+- [Package `net/http/httptest`](https://pkg.go.dev/net/http/httptest)
+- [testify documentation](https://pkg.go.dev/github.com/stretchr/testify)
+- [gomock documentation](https://pkg.go.dev/go.uber.org/mock/gomock)
+- [Go wiki: Go Test Comments](https://go.dev/wiki/TestComments)

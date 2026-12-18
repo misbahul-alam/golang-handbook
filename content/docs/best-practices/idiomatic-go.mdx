@@ -1,0 +1,470 @@
+---
+title: "Idiomatic Go"
+description: "Core Go idioms: small interfaces, useful zero values, io composition, explicit errors, defer cleanup, context first, and simple code."
+---
+
+Idiomatic Go is less about memorizing rules and more about a few consistent preferences: simple code over clever code, explicit behavior over hidden magic, small interfaces, and values that work without elaborate setup. This page collects the idioms that experienced Go reviewers expect to see and shows the reasoning behind each one.
+
+## Overview
+
+| Idiom | Summary |
+|---|---|
+| Accept interfaces, return structs | Keep function inputs flexible and outputs concrete |
+| Make the zero value useful | Types should work without a constructor where possible |
+| Compose with `io.Reader` / `io.Writer` | Small interfaces compose into powerful pipelines |
+| Errors are values | Return, check, wrap, and handle them explicitly |
+| Small interfaces | One or two methods, defined by the consumer |
+| Composition over inheritance | Embed types to reuse behavior without hierarchies |
+| `defer` cleanup | Release resources on every return path |
+| `context` first | Anything doing I/O takes a context as its first parameter |
+| Simple over clever | Early returns, short names, no unnecessary abstraction |
+
+## Accept interfaces, return structs
+
+Functions should accept the smallest interface that covers what they need and return concrete types. The caller can always assign a concrete result to an interface; it cannot go the other way without a type assertion.
+
+```go title="notify.go"
+package notify
+
+import "io"
+
+// Notify accepts the minimal interface it needs.
+func Notify(w io.Writer, name string) error {
+	_, err := io.WriteString(w, "Welcome, "+name+"!\n")
+	return err
+}
+
+// Greeter stores a concrete dependency and is returned as a pointer.
+type Greeter struct {
+	w io.Writer
+}
+
+// NewGreeter returns a concrete type, not an interface.
+func NewGreeter(w io.Writer) *Greeter {
+	return &Greeter{w: w}
+}
+
+func (g *Greeter) Greet(name string) error {
+	return Notify(g.w, name)
+}
+```
+
+**Caveat:** define an interface only when you actually need polymorphism — a second implementation, or a test double. Creating `UserService` interfaces for a type that will always have one implementation adds indirection and hides the real API. Let the consumer declare the interface it needs, and accept it in that consumer's own package.
+
+## Make the zero value useful
+
+A type whose zero value is ready to use needs no constructor and cannot be left partially initialized. `bytes.Buffer`, `sync.Mutex`, `strings.Builder`, and `sync.Map` all follow this principle.
+
+```go title="counter.go"
+package counter
+
+import "sync"
+
+// Counter is usable immediately: var c Counter works.
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *Counter) Add(delta int) {
+	c.mu.Lock()
+	c.n += delta
+	c.mu.Unlock()
+}
+
+func (c *Counter) Value() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// Broken: the zero value is not usable because the map is nil.
+type BrokenCounter struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func NewBrokenCounter() *BrokenCounter {
+	return &BrokenCounter{counts: make(map[string]int)}
+}
+```
+
+If a type needs initialization, provide a constructor (`New`) and document that the zero value is not valid. Prefer lazy initialization in methods when it is cheap: `if c.counts == nil { c.counts = make(map[string]int) }`.
+
+## Compose with io.Reader and io.Writer
+
+`io.Reader` and `io.Writer` are the most reused abstractions in Go. Programming to them lets files, network connections, buffers, compressors, and hashers compose without adapter code.
+
+```go title="streams.go"
+package streams
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"io"
+	"strings"
+)
+
+// Pipe strings through a hasher and copy the result to w.
+func HashTo(w io.Writer, input string) error {
+	h := sha256.New()
+	if _, err := io.Copy(h, strings.NewReader(input)); err != nil {
+		return err
+	}
+	_, err := w.Write(h.Sum(nil))
+	return err
+}
+
+// Tee writes a copy of the stream to a buffer while forwarding to w.
+func Tee(w io.Writer, input string) (string, error) {
+	var buf bytes.Buffer
+	r := io.TeeReader(strings.NewReader(input), &buf)
+	if _, err := io.Copy(w, r); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// Compress wraps a writer with gzip and writes the input through it.
+func Compress(w io.Writer, input string) error {
+	gz := gzip.NewWriter(w)
+	if _, err := io.WriteString(gz, input); err != nil {
+		return err
+	}
+	return gz.Close() // flushes the gzip trailer; must not be skipped
+}
+```
+
+Composition replaces inheritance: `gzip.Writer` wraps any `io.Writer`; `io.MultiWriter` duplicates output to several destinations; `io.LimitReader` caps input. When writing a new component, implement `io.Reader` or `io.Writer` where it fits and it will work with the entire ecosystem.
+
+## Errors are values
+
+Treat errors as ordinary values that flow through your program: return them, inspect them with `errors.Is` and `errors.As`, wrap them with context, and handle them once.
+
+```go title="parse.go"
+package parse
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+// ErrInvalid is returned when the input cannot be parsed.
+var ErrInvalid = errors.New("invalid input")
+
+func ParseInt(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("parse int %q: %w", s, ErrInvalid)
+	}
+	return n, nil
+}
+
+func IsInvalid(err error) bool {
+	return errors.Is(err, ErrInvalid)
+}
+```
+
+Combining errors is equally direct with `errors.Join`:
+
+```go title="validate.go"
+package parse
+
+import "errors"
+
+var (
+	ErrEmpty = errors.New("empty")
+	ErrRange = errors.New("out of range")
+)
+
+func Validate(n int) error {
+	var errs []error
+	if n == 0 {
+		errs = append(errs, ErrEmpty)
+	}
+	if n < -100 || n > 100 {
+		errs = append(errs, ErrRange)
+	}
+	return errors.Join(errs...)
+}
+```
+
+Avoid using errors only as control flow hidden in strings, and do not panic where returning an error communicates failure better. See [Error Handling Best Practices](/docs/best-practices/error-handling).
+
+## Small interfaces and composition
+
+Small interfaces are satisfied accidentally. That is a feature: a type with a `Write([]byte) (int, error)` method already works anywhere an `io.Writer` is expected.
+
+```go title="logger.go"
+package logger
+
+import "io"
+
+// Printer is a minimal consumer-side interface.
+type Printer interface {
+	Printf(format string, args ...any)
+}
+
+type Service struct {
+	out Printer
+}
+
+func NewService(out Printer) *Service {
+	return &Service{out: out}
+}
+
+func (s *Service) Start() {
+	s.out.Printf("service started\n")
+}
+
+// Compile-time check that a value satisfies an interface.
+var _ io.Writer = (*safeWriter)(nil)
+
+type safeWriter struct {
+	out io.Writer
+}
+
+func (w *safeWriter) Write(p []byte) (int, error) {
+	return w.out.Write(p)
+}
+```
+
+Prefer embedding structural types to class-like hierarchies:
+
+```go title="server.go"
+package httpd
+
+import (
+	"log/slog"
+	"net/http"
+)
+
+// Base carries shared dependencies.
+type Base struct {
+	logger *slog.Logger
+}
+
+func (b Base) Logger() *slog.Logger { return b.logger }
+
+// Users embeds Base: its fields and methods are promoted.
+type Users struct {
+	Base
+	mux *http.ServeMux
+}
+
+func NewUsers(logger *slog.Logger) *Users {
+	return &Users{
+		Base: Base{logger: logger},
+		mux:  http.NewServeMux(),
+	}
+}
+
+func (u *Users) Handler() http.Handler { return u.mux }
+```
+
+Embedding is reuse by composition, not subclassing: `Users` does not override `Base`, and code can still depend on `Base` explicitly. If an embedded method must not be promoted, define the field without embedding instead.
+
+## defer, context, and resource cleanup
+
+`defer` guarantees cleanup runs on every return path, including panics. Register it immediately after acquiring the resource:
+
+```go title="readconfig.go"
+package readconfig
+
+import (
+	"encoding/json"
+	"os"
+)
+
+func ReadConfig(path string, out any) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	return json.NewDecoder(f).Decode(out)
+}
+```
+
+For writable resources such as files or buffered writers, check the error from `Close` on the success path: a deferred `Close` discards its error because the function is already returning. Use a named return or an explicit close before returning success when data loss is possible.
+
+Functions that perform I/O take `context.Context` as their first parameter:
+
+```go title="fetch.go"
+package fetch
+
+import (
+	"context"
+	"net/http"
+)
+
+func Get(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return client.Do(req)
+}
+```
+
+Do not store a context in a struct, do not pass `nil` contexts, and do not create `context.Background()` inside library functions that should honor a caller's deadline.
+
+## Do not overuse getters and setters
+
+Exported struct fields are fine for data records with no invariants to protect. Getters and setters add ceremony without value and make JSON or comparison code more awkward.
+
+```go title="user.go"
+package user
+
+import "errors"
+
+// User is a plain data record: exported fields are idiomatic.
+type User struct {
+	ID    string
+	Name  string
+	Email string
+}
+
+// Account hides its balance because it enforces an invariant.
+type Account struct {
+	balance int64
+}
+
+func (a *Account) Deposit(amount int64) error {
+	if amount <= 0 {
+		return errors.New("deposit must be positive")
+	}
+	a.balance += amount
+	return nil
+}
+
+func (a *Account) Balance() int64 { return a.balance }
+```
+
+When a getter exists, omit `Get`: `Balance()` is idiomatic, `GetBalance()` is not. Use a getter when computing a value, enforcing immutability, or returning a copy of internal data.
+
+## Channels vs mutexes
+
+Use channels to transfer ownership of data or coordinate goroutines; use mutexes to protect state. Do not force every synchronization problem into channels.
+
+```go title="counter.go"
+package counter
+
+import "sync"
+
+// Protect shared state with a mutex.
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *Counter) Inc() {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+}
+
+func (c *Counter) Value() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+```
+
+```go title="pipeline.go"
+package pipeline
+
+import "context"
+
+// Use channels for pipelines: a generator feeds a worker, cancellation stops it.
+func Generator(ctx context.Context, values ...int) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for _, v := range values {
+			select {
+			case out <- v:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+```
+
+A useful rule from Go's documentation: use channels for passing data between goroutines, and mutexes for guarding caches, counters, and maps. Both are correct; pick the one that makes the ownership obvious.
+
+## Simplicity and explicit code
+
+- **Return early.** Handle errors and edge cases first; keep the happy path unindented.
+- **Avoid `else` after `return` or `continue`.** It adds nesting with no benefit.
+- **Short names in small scopes.** `i`, `n`, `ok`, `err` are clearer than long names in a five-line loop; use descriptive names for exported identifiers and larger scopes.
+- **Run `gofmt`.** Formatting is not a style choice; it removes a whole class of review noise.
+- **Avoid unnecessary generics.** Use type parameters when they remove real duplication across types, not to make a single function look reusable.
+- **Avoid unnecessary abstraction.** An interface with one implementation and no test double is just indirection. Write the concrete version first; abstract when a second case appears.
+
+```go title="classify.go"
+package classify
+
+func Classify(n int) string {
+	switch {
+	case n < 0:
+		return "negative"
+	case n == 0:
+		return "zero"
+	default:
+		return "positive"
+	}
+}
+```
+
+`switch` with no expression is a clean way to express multi-branch conditions. For a simple two-way condition, an early return with `if` is even shorter.
+
+## Common mistakes
+
+| Mistake | Symptom | Idiomatic alternative |
+|---|---|---|
+| Returning interfaces | Callers cannot use concrete methods | Return structs and pointers |
+| Defining interfaces up front | Speculative abstraction | Define at the consumer when needed |
+| Structs requiring constructors | Nil maps and uninitialized fields panic | Useful zero values or documented `New` |
+| Ignoring `Close` errors on writes | Silent data loss | Check on success path |
+| `context.Background()` inside libraries | Deadlines and cancellation ignored | Accept `ctx` as first parameter |
+| Getter/setter for every field | Noise, no encapsulation benefit | Export fields for plain data |
+| Channels for simple counters | Harder to read than a mutex | Use `sync.Mutex` |
+| Long names everywhere | Verbose loops and closures | Short names in small scopes |
+| Wrapping single calls in interfaces | Layers with no behavior | Call the concrete type directly |
+
+## Best practices
+
+1. **Write the simplest code that works, then refactor when a second case appears.**
+2. **Accept interfaces at the boundary, return concrete types from constructors.**
+3. **Design zero values to be usable**, or make invalid states impossible through constructors.
+4. **Handle errors explicitly and once.** Values, wrapping, `errors.Is`/`As`.
+5. **Prefer composition and embedding over type hierarchies.**
+6. **Use `defer` immediately after acquiring a resource.**
+7. **Use `context` for cancellation and deadlines**, passed as the first parameter.
+8. **Format with `gofmt`, vet with `go vet`, and keep functions short enough to read on one screen.**
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Naming Conventions', href: '/docs/best-practices/naming-conventions', description: 'Names that fit Go style.' },
+    { title: 'Error Handling Best Practices', href: '/docs/best-practices/error-handling', description: 'Errors as values in depth.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Implicit satisfaction and small interfaces.' },
+    { title: 'Embedding', href: '/docs/fundamentals/embedding', description: 'Composition through struct embedding.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Simplicity applied to repository layout.' },
+  ]}
+/>
+
+## Official references
+
+- [Effective Go](https://go.dev/doc/effective_go)
+- [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
+- [Go blog: Errors are values](https://go.dev/blog/errors-are-values)
+- [Go blog: Organizing Go code](https://go.dev/blog/organizing-go-code)
+- [Go documentation: A Guide to the Go Garbage Collector](https://go.dev/doc/gc-guide)

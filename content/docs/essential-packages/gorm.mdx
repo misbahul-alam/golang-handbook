@@ -1,0 +1,453 @@
+---
+title: "GORM"
+description: "Model tables and run CRUD, associations, transactions, hooks, and safe migrations with GORM and the PostgreSQL driver in Go."
+---
+
+GORM is a full-featured ORM for Go. You define Go structs, and GORM maps them to tables, generates SQL, handles associations and soft deletes, and runs callbacks around create, update, and delete operations. It trades some transparency and performance for a significant reduction in boilerplate on CRUD-heavy applications.
+
+<PackageCard
+  name="GORM"
+  description="ORM for Go with struct-based models, associations, hooks, transactions, soft deletes and a PostgreSQL driver."
+  repo="https://github.com/go-gorm/gorm"
+  docs="https://gorm.io/docs/"
+  install="go get gorm.io/gorm gorm.io/driver/postgres"
+  importPath="gorm.io/gorm"
+  tags={['Database', 'ORM', 'PostgreSQL']}
+/>
+
+## Overview
+
+GORM lives in `gorm.io/gorm`, with database drivers in separate modules. This page uses the PostgreSQL driver:
+
+```go
+import (
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+```
+
+The central type is `*gorm.DB`. It is a chainable handle: methods such as `Where`, `Model`, `Preload`, and `WithContext` return a new `*gorm.DB` carrying accumulated state. Execution happens when you call a finisher like `First`, `Find`, `Create`, `Update`, or `Delete`, and the result is reported through the `.Error` field.
+
+`*gorm.DB` is safe for concurrent use because it wraps a `*sql.DB` pool.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/shop
+go get gorm.io/gorm
+go get gorm.io/driver/postgres
+```
+
+### Go version support
+
+Check the `go.mod` file in the GORM repository for the minimum Go version of the release you use. GORM added a generics-based API in recent releases, which requires Go 1.18 or newer in any case; confirm the exact requirement from the module file before upgrading.
+
+## Connecting
+
+```go title="db.go"
+package main
+
+import (
+	"log"
+	"time"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func openDB(dsn string) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+		Logger:         logger.Default.LogMode(logger.Warn),
+		TranslateError: true,
+		NowFunc:        func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxOpenConns(25)
+	sqlDB.SetMaxIdleConns(25)
+	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+
+	return db, nil
+}
+
+func main() {
+	dsn := "host=localhost user=app password=secret dbname=shop port=5432 sslmode=disable TimeZone=UTC"
+	db, err := openDB(dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := db.Exec("SELECT 1").Error; err != nil {
+		log.Fatal(err)
+	}
+	log.Println("database ready")
+}
+```
+
+`TranslateError: true` converts driver errors into GORM sentinels such as `gorm.ErrDuplicatedKey` and `gorm.ErrForeignKeyViolated`, which lets your code use `errors.Is` without importing the driver.
+
+The PostgreSQL driver also accepts a URL DSN such as `postgres://app:secret@localhost:5432/shop?sslmode=disable`, and it can be constructed with `postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})` when you need options.
+
+## Models and conventions
+
+```go title="models.go"
+package main
+
+import (
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+type User struct {
+	ID         uint           `gorm:"primaryKey"`
+	Email      string         `gorm:"uniqueIndex;not null"`
+	Name       string         `gorm:"size:100;not null"`
+	Age        int            `gorm:"default:0"`
+	OrderCount int            `gorm:"not null;default:0"`
+	Orders     []Order        `gorm:"constraint:OnDelete:CASCADE"`
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	DeletedAt  gorm.DeletedAt `gorm:"index"`
+}
+
+type Order struct {
+	ID        uint   `gorm:"primaryKey"`
+	UserID    uint   `gorm:"index;not null"`
+	Amount    int64  `gorm:"not null"`
+	Status    string `gorm:"type:varchar(20);not null;default:pending"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (u *User) BeforeCreate(tx *gorm.DB) error {
+	u.Email = strings.ToLower(strings.TrimSpace(u.Email))
+	return nil
+}
+```
+
+### Conventions
+
+| Convention | Effect |
+| --- | --- |
+| `ID` field | Primary key by default; auto-incremented for integer types |
+| Struct name `User` | Table name `users` (plural snake_case) |
+| `CreatedAt`, `UpdatedAt` | Set automatically on create and update |
+| `DeletedAt gorm.DeletedAt` | Enables soft delete; queries add `deleted_at IS NULL` |
+| Embedded `gorm.Model` | Adds `ID`, `CreatedAt`, `UpdatedAt`, `DeletedAt` |
+
+Rename a table with `func (User) TableName() string { return "app_users" }` or configure `gorm.Config{NamingStrategy: schema.NamingStrategy{SingularTable: true}}`.
+
+### Common tags
+
+| Tag | Purpose |
+| --- | --- |
+| `primaryKey` | Mark the primary key |
+| `autoIncrement` | Control auto-increment explicitly |
+| `uniqueIndex` / `index` | Create indexes; compose with `idx_name,priority` |
+| `not null` | Add a NOT NULL constraint |
+| `default:value` | Database default for zero values |
+| `column:name` | Override the column name |
+| `type:varchar(20)` | Override the SQL type |
+| `-` | Ignore the field, or `-:migration` to skip only migrations |
+
+### AutoMigrate caveat
+
+`db.AutoMigrate(&User{}, &Order{})` creates missing tables, columns, and indexes. It does **not** drop removed columns, reliably rename things, or run data migrations, and its schema diffing is not a substitute for versioned migrations. Use it for development and tests, and use a migration tool (for example Atlas, golang-migrate, or goose) with reviewed SQL files in production.
+
+## CRUD
+
+```go title="store.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+var (
+	ErrNotFound  = errors.New("record not found")
+	ErrDuplicate = errors.New("duplicate record")
+)
+
+func createUser(ctx context.Context, db *gorm.DB, email, name string) (*User, error) {
+	u := &User{Email: email, Name: name}
+	if err := db.WithContext(ctx).Create(u).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return nil, fmt.Errorf("email %q: %w", email, ErrDuplicate)
+		}
+		return nil, fmt.Errorf("create user: %w", err)
+	}
+	return u, nil
+}
+
+func getUser(ctx context.Context, db *gorm.DB, id uint) (*User, error) {
+	var u User
+	if err := db.WithContext(ctx).First(&u, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	return &u, nil
+}
+
+func listAdultUsers(ctx context.Context, db *gorm.DB, minAge int) ([]User, error) {
+	var users []User
+	err := db.WithContext(ctx).
+		Where("age >= ?", minAge).
+		Order("created_at DESC").
+		Limit(50).
+		Find(&users).Error
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return users, nil
+}
+
+func renameUser(ctx context.Context, db *gorm.DB, id uint, name string) error {
+	// Struct updates skip zero values, map updates always write the fields present.
+	res := db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Updates(map[string]any{
+		"name": name,
+	})
+	if res.Error != nil {
+		return fmt.Errorf("update user: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func deleteUser(ctx context.Context, db *gorm.DB, id uint) error {
+	res := db.WithContext(ctx).Delete(&User{}, id)
+	if res.Error != nil {
+		return fmt.Errorf("delete user: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+```
+
+Notes on the CRUD methods:
+
+- `First(&u, id)` orders by primary key; `Take` does not add ordering; `Last` orders descending.
+- `Find(&slice)` returns no error when nothing matches. Only `First`, `Take`, and `Last` return `gorm.ErrRecordNotFound`.
+- `Save(&u)` updates every field and inserts when the primary key is zero.
+- `Model(&User{}).Update("name", name)` works, but always add a `Where` clause; without one GORM rejects global updates unless `AllowGlobalUpdate` is set.
+- `Delete(&User{}, id)` performs a soft delete when the model embeds `gorm.DeletedAt`. Use `Unscoped().Delete(...)` to remove rows permanently, and `Unscoped().Find(...)` to include deleted rows.
+
+## Transactions
+
+```go title="tx.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+func placeOrder(ctx context.Context, db *gorm.DB, userID uint, amount int64) (*Order, error) {
+	var order Order
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var u User
+		if err := tx.First(&u, userID).Error; err != nil {
+			return err
+		}
+
+		order = Order{UserID: userID, Amount: amount, Status: "pending"}
+		if err := tx.Create(&order).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&User{}).
+			Where("id = ?", userID).
+			Update("order_count", gorm.Expr("order_count + ?", 1)).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("place order: %w", err)
+	}
+	return &order, nil
+}
+```
+
+`Transaction` commits when the callback returns `nil` and rolls back on any error, including panics. Use manual `db.Begin()`, `tx.Commit()`, and `tx.Rollback()` when the transaction boundary must span multiple functions. Always pass `tx` (not the original `db`) inside the callback.
+
+`gorm.Expr` embeds raw SQL into the update. The placeholder is still bound safely.
+
+## Associations and Preload
+
+```go title="preload.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+func usersWithRecentOrders(ctx context.Context, db *gorm.DB) ([]User, error) {
+	var users []User
+	err := db.WithContext(ctx).
+		Preload("Orders", func(db *gorm.DB) *gorm.DB {
+			return db.Order("orders.created_at DESC")
+		}).
+		Where("EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id AND orders.deleted_at IS NULL)").
+		Limit(50).
+		Find(&users).Error
+	if err != nil {
+		return nil, fmt.Errorf("load users: %w", err)
+	}
+	return users, nil
+}
+```
+
+`Preload("Orders")` issues a second query with `WHERE user_id IN (...)` and assembles the slices in Go. That avoids a cartesian join but is still two round trips. Two caveats: putting `Limit` inside the preload callback limits the total number of child rows across all parents, not per parent, and preloading many parents multiplies IDs in the `IN` clause. `Joins("Company")` performs a SQL JOIN for belongs-to relations and lets you filter on the joined table. Match the association strategy to the access pattern instead of defaulting to `Preload` everywhere.
+
+## Raw SQL
+
+```go title="raw.go"
+func topCustomers(ctx context.Context, db *gorm.DB) ([]struct {
+	Email string
+	Total int64
+}, error) {
+	var rows []struct {
+		Email string
+		Total int64
+	}
+	err := db.WithContext(ctx).
+		Raw(`SELECT u.email, COALESCE(SUM(o.amount), 0) AS total
+		     FROM users u
+		     LEFT JOIN orders o ON o.user_id = u.id
+		     WHERE u.deleted_at IS NULL
+		     GROUP BY u.email
+		     ORDER BY total DESC
+		     LIMIT 10`).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+```
+
+`Raw(...).Scan(&dest)` maps result columns to struct fields by name. `Exec` runs statements that return no rows and exposes `RowsAffected`. Raw SQL is the right tool for reports and complex aggregates, but it skips GORM's soft-delete scope, so you must add `deleted_at IS NULL` yourself.
+
+## Hooks and context
+
+Hook methods on your model run inside GORM's callbacks:
+
+| Hook | When it runs |
+| --- | --- |
+| `BeforeSave` / `BeforeCreate` / `BeforeUpdate` | Before writing |
+| `AfterSave` / `AfterCreate` / `AfterUpdate` | After writing |
+| `BeforeDelete` / `AfterDelete` | Around delete |
+| `AfterFind` | After loading a record |
+
+Hooks receive `*gorm.DB` and should return an error to abort. Keep them short and side-effect free: sending emails or calling external services inside a hook couples transaction lifetime to network latency. Prefer explicit service functions and use `tx.Statement.Context` if a hook needs the request context.
+
+`db.WithContext(ctx)` attaches the context to the session so that query cancellation and deadlines propagate to the driver. Call it on every request-scoped chain.
+
+## Logging and error handling
+
+```go title="errors.go"
+package main
+
+import (
+	"errors"
+
+	"gorm.io/gorm"
+)
+
+func explain(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return "not found"
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		return "duplicate key"
+	case errors.Is(err, gorm.ErrForeignKeyViolated):
+		return "foreign key violation"
+	case errors.Is(err, gorm.ErrInvalidTransaction):
+		return "invalid transaction state"
+	default:
+		return "database error: " + err.Error()
+	}
+}
+```
+
+Set `Logger` in `gorm.Config` to control verbosity and slow-query thresholds. In production, log at `logger.Warn` or `logger.Error` and add your own structured logging around repository calls. Note that `logger.Info` prints every SQL statement and parameter, which can leak sensitive data and hurt throughput.
+
+## Production practices
+
+- Disable implicit transactions for read-only workloads with `SkipDefaultTransaction: true` if you measure the overhead.
+- Configure the underlying `*sql.DB` pool with `SetMaxOpenConns`, `SetMaxIdleConns`, and `SetConnMaxLifetime`.
+- Use `PrepareStmt: true` only when the workload repeats the same queries and you have measured the benefit.
+- Use versioned SQL migrations in production; reserve `AutoMigrate` for tests and local development.
+- Add `WithContext(ctx)` to every chain and propagate `context.Context` from HTTP handlers.
+- Prefer `Updates(map[string]any{...})` when zero values must be written, and struct updates when partial updates are intended.
+- Inspect `RowsAffected` for update and delete operations to distinguish "not found" from success.
+- Use `clause.OnConflict` for upserts rather than raw SQL strings.
+- Avoid putting business logic in hooks; use explicit transactions in service code.
+
+## Limitations
+
+- Reflection-based mapping and callback dispatch add overhead compared with hand-written `pgx` or generated `sqlc` code.
+- Generated SQL can be hard to predict for complex associations and leads to N+1 or unexpectedly large joins.
+- `AutoMigrate` cannot express full schema management, renames, or data backfills.
+- Soft delete affects every query and unique index (a soft-deleted row still occupies a unique email), requiring partial indexes for correctness.
+- Error translation depends on configuration and is not uniform across drivers.
+- The generics API and legacy chain API coexist, so codebases can mix styles; choose one per project.
+- Debugging requires `db.Debug()` or logger output, since SQL is hidden behind method chains.
+
+## Comparison with pgx and sqlc
+
+| Aspect | GORM | pgx | sqlc |
+| --- | --- | --- | --- |
+| Abstraction | ORM and query builder | Hand-written SQL | Generated from SQL |
+| Typing | Runtime mapping | Runtime scanning | Compile-time structs |
+| Schema | `AutoMigrate` helper | External migrations | External migrations |
+| Associations | Built-in `Preload` / `Joins` | Manual | Manual SQL joins |
+| Performance | Reflection and callback overhead | Very low | Very low |
+| SQL visibility | Implicit | Explicit | Explicit |
+| Best for | CRUD-heavy apps, fast delivery | Tuned PostgreSQL services | SQL-first, type-safe code |
+
+Many teams use GORM for administrative CRUD while using pgx or sqlc for hot paths. Mixing access layers against the same database is fine as long as migrations are owned in one place.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'pgx', href: '/docs/essential-packages/pgx', description: 'Native PostgreSQL driver with pooling and COPY.' },
+    { title: 'sqlc', href: '/docs/essential-packages/sqlc', description: 'Generate type-safe Go from SQL queries.' },
+    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'The standard pool and query interfaces GORM uses.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Propagating cancellation into database calls.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Sentinel and typed errors with errors.Is.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/go-gorm/gorm
+- Documentation: https://gorm.io/docs/
+- Package reference: https://pkg.go.dev/gorm.io/gorm
+- PostgreSQL driver: https://github.com/go-gorm/postgres

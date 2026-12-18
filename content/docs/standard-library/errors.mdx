@@ -1,0 +1,278 @@
+---
+title: "errors"
+description: "Create, wrap, join and inspect errors in Go with the errors package: sentinel errors, custom types, errors.Is, errors.As and Unwrap."
+---
+
+The `errors` package is small but central to idiomatic Go. It creates simple errors, wraps them with context, joins several errors into one, and walks an error chain to find a specific sentinel or type. Errors are ordinary values; the package gives you the tools to carry and inspect them without string matching.
+
+## Overview
+
+An error is a value with an `Error() string` method. `errors.New` creates one from a message; `fmt.Errorf` creates one from a format string and can wrap another error with `%w`. A wrapped error keeps the original reachable through an `Unwrap` method.
+
+The package exports four functions and one interface:
+
+| Item | Since | Purpose |
+| --- | --- | --- |
+| `errors.New(text)` | always | a simple sentinel or ad-hoc error |
+| `errors.Is(err, target)` | 1.13 | does the chain contain `target`? |
+| `errors.As(err, target)` | 1.13 | find the first error assignable to `*target` |
+| `errors.Unwrap(err)` | 1.13 | the next error in the chain, or nil |
+| `errors.Join(errs...)` | 1.20 | combine errors into one; nil if all are nil |
+
+`errors.New` always returns a new distinct pointer, so two calls with the same text are different errors. Declare sentinels at package level as `var` so there is exactly one to compare against.
+
+## Sentinel errors with wrapping
+
+A sentinel is a package-level error used as a marker, such as `os.ErrNotExist` or `io.EOF`. Wrap it with `fmt.Errorf("context: %w", err)` to add detail while keeping `errors.Is` working.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+var (
+	ErrNotFound     = errors.New("not found")
+	ErrUnauthorized = errors.New("unauthorized")
+)
+
+func findUser(id int) error {
+	if id == 0 {
+		return fmt.Errorf("find user: invalid id %d: %w", id, ErrNotFound)
+	}
+	if id == 2 {
+		return fmt.Errorf("find user %d: %w", id, os.ErrPermission)
+	}
+	return nil
+}
+
+func main() {
+	for _, id := range []int{1, 0, 2} {
+		err := findUser(id)
+		fmt.Println(id, err)
+		fmt.Println("  not found:", errors.Is(err, ErrNotFound),
+			"permission:", errors.Is(err, os.ErrPermission),
+			"unauthorized:", errors.Is(err, ErrUnauthorized))
+	}
+
+	err := findUser(0)
+	fmt.Println("unwrapped:", errors.Unwrap(err))
+}
+```
+
+For a nil error, `errors.Is(nil, anything)` is false and `errors.Unwrap(nil)` is nil. `errors.Is` uses `==` only for comparable targets; for a target that defines `Is(error) bool`, it calls that method instead, which allows custom matching logic.
+
+## Typed errors with errors.As
+
+When callers need structured details — which field failed, which status code, which path — define a struct that implements `error` and extract it with `errors.As`.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type ValidationError struct {
+	Field string
+	Value string
+	Rule  string
+}
+
+func (e *ValidationError) Error() string {
+	return fmt.Sprintf("validation failed: %s=%q violates %s", e.Field, e.Value, e.Rule)
+}
+
+func validate(age int) error {
+	if age < 0 {
+		return &ValidationError{Field: "age", Value: fmt.Sprint(age), Rule: "non-negative"}
+	}
+	return nil
+}
+
+func main() {
+	err := validate(-3)
+	fmt.Println(err)
+
+	var verr *ValidationError
+	if errors.As(err, &verr) {
+		fmt.Printf("field=%s rule=%s\n", verr.Field, verr.Rule)
+	}
+
+	wrapped := fmt.Errorf("create account: %w", err)
+	fmt.Println("still matches:", errors.As(wrapped, &verr))
+	fmt.Println("same value:", verr.Field == "age")
+}
+```
+
+`errors.As` requires a non-nil pointer to a type that implements `error`. Passing the error type itself, or a pointer to an interface other than `error`, will not do what you expect. Since Go 1.26, the generic helper `errors.AsType[T]` is also available; `errors.As` remains the portable choice.
+
+## Joining errors
+
+`errors.Join` collects multiple errors into one whose message is the messages joined by newlines. It returns `nil` when every argument is nil, which makes it convenient in validation functions.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+type Config struct {
+	Host string
+	Port int
+}
+
+func (c Config) Validate() error {
+	var errs []error
+	if c.Host == "" {
+		errs = append(errs, errors.New("host is required"))
+	}
+	if c.Port <= 0 || c.Port > 65535 {
+		errs = append(errs, fmt.Errorf("port %d: %w", c.Port, strconv.ErrRange))
+	}
+	return errors.Join(errs...)
+}
+
+func main() {
+	cfg := Config{Host: "", Port: 70000}
+	err := cfg.Validate()
+	fmt.Println(err)
+	fmt.Println()
+
+	for _, e := range children(err) {
+		fmt.Println("-", e)
+	}
+
+	fmt.Println("range:", errors.Is(err, strconv.ErrRange))
+	fmt.Println("join nil:", errors.Join(nil, nil))
+
+	fmt.Println("valid config:", Config{Host: "localhost", Port: 5432}.Validate())
+}
+
+func children(err error) []error {
+	if u, ok := err.(interface{ Unwrap() []error }); ok {
+		return u.Unwrap()
+	}
+	if err == nil {
+		return nil
+	}
+	return []error{err}
+}
+```
+
+A joined error implements `Unwrap() []error` rather than `Unwrap() error`. `errors.Is` and `errors.As` traverse every child, so `errors.Is(joined, strconv.ErrRange)` succeeds if any branch matches. A direct call to `errors.Unwrap` returns nil for joined errors.
+
+## Custom wrappers
+
+Any type can join the chain by implementing `Unwrap() error` or `Unwrap() []error`. This is how you add structured context, such as an operation name or retry classification, without losing the underlying cause.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+)
+
+type OpError struct {
+	Op  string
+	Err error
+}
+
+func (e *OpError) Error() string { return e.Op + ": " + e.Err.Error() }
+func (e *OpError) Unwrap() error { return e.Err }
+
+type RetryableError struct {
+	Err error
+}
+
+func (e RetryableError) Error() string { return "retryable: " + e.Err.Error() }
+func (e RetryableError) Unwrap() error { return e.Err }
+
+func fetch() error {
+	err := &OpError{Op: "fetch", Err: RetryableError{Err: io.ErrUnexpectedEOF}}
+	return fmt.Errorf("worker: %w", err)
+}
+
+func main() {
+	err := fetch()
+	fmt.Println(err)
+
+	fmt.Println("unexpected EOF:", errors.Is(err, io.ErrUnexpectedEOF))
+	fmt.Println("not exist:", errors.Is(err, os.ErrNotExist))
+
+	var opErr *OpError
+	if errors.As(err, &opErr) {
+		fmt.Println("failed op:", opErr.Op)
+	}
+
+	var retryErr RetryableError
+	if errors.As(err, &retryErr) {
+		fmt.Println("retryable:", retryErr.Unwrap())
+	}
+}
+```
+
+The chain here is `fmt.wrapError` → `*OpError` → `RetryableError` → `io.ErrUnexpectedEOF`. Both `Is` and `As` walk all four levels.
+
+## Choosing an error style
+
+| Style | Use when | Example |
+| --- | --- | --- |
+| Sentinel `var ErrX = errors.New(...)` | callers only need to branch on a condition | `errors.Is(err, ErrNotFound)` |
+| Typed error struct | callers need details or behaviour | `errors.As(err, &verr)` |
+| Opaque wrapped error | internal detail, callers just log it | `fmt.Errorf("read header: %w", err)` |
+| Joined error | several independent failures must be reported | `errors.Join(errs...)` |
+
+Export sentinels and typed errors that callers are meant to test. Keep everything else unexported so you can change it without breaking users.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| `if err.Error() == "not found"` | Breaks on rewording or wrapping | `errors.Is(err, ErrNotFound)` |
+| `fmt.Errorf("...: %v", err)` when callers need the cause | Chain broken | Use `%w` |
+| `errors.New(fmt.Sprintf(...))` | Needlessly indirect, loses wrapping | `fmt.Errorf` |
+| `errors.As(err, &MyError{})` | Target must be a pointer to a variable | `var e *MyError; errors.As(err, &e)` |
+| Defining `Error()` on a value receiver and matching a pointer type | `As` misses | Keep receiver types consistent |
+| Checking `err == nil` after `%w` with a nil cause | Confusing message, not nil | Return nil explicitly when there is no cause |
+| Using `panic` for expected failures | Crashes callers | Return an error |
+| Logging and returning the same error at several levels | Duplicate log lines | Log once at the boundary |
+
+## Best practices
+
+- Add context with `%w` as the error travels up; keep messages lowercase and without a trailing period.
+- Give each error message the information you would want in a log line: operation, identifier, and cause.
+- Wrap only when the extra context helps; return sentinels directly when there is nothing to add.
+- Define sentinels with the `Err` prefix and document which ones callers may test.
+- Implement `Is` only when equality is not enough, for example to match several sentinels with one target.
+- Use `errors.Join` in validation and batch operations instead of returning only the first failure.
+- Match errors with `errors.Is` and `errors.As`; never with string comparison.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'fmt', href: '/docs/standard-library/fmt', description: 'Errorf and the %w verb.' },
+    { title: 'Error handling syntax', href: '/docs/fundamentals/error-handling', description: 'The error type and the basics of returning errors.' },
+    { title: 'Error handling strategy', href: '/docs/best-practices/error-handling', description: 'Wrapping, boundaries and logging once.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Why the error type is an interface.' },
+    { title: 'log/slog', href: '/docs/standard-library/log-slog', description: 'Logging errors once with structured context.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/errors](https://pkg.go.dev/errors)
+- [Go blog: Working with Errors in Go 1.13](https://go.dev/blog/go1.13-errors)
+- [Go blog: Errors are values](https://go.dev/blog/errors-are-values)
+- [Go blog: Error handling and Go](https://go.dev/blog/error-handling-and-go)

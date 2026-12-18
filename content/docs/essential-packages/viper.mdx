@@ -1,0 +1,309 @@
+---
+title: "Configuration with Viper"
+description: "Load, merge and validate Go configuration with Viper: defaults, files, environment variables, flags and struct unmarshalling."
+---
+
+`github.com/spf13/viper` solves the "where does this value come from?" problem. It reads YAML, JSON, TOML, HCL, INI, properties and `.env` files, overlays environment variables and command-line flags, applies defaults, and can decode the merged result into a struct. It is the usual companion to Cobra.
+
+<PackageCard
+  name="Viper"
+  description="Configuration solution for Go applications with layered sources, live reload and struct decoding."
+  repo="https://github.com/spf13/viper"
+  docs="https://pkg.go.dev/github.com/spf13/viper"
+  install="go get github.com/spf13/viper"
+  importPath="github.com/spf13/viper"
+  tags={['Configuration', 'CLI', 'YAML']}
+/>
+
+## Installation
+
+```bash
+go get github.com/spf13/viper
+```
+
+Viper itself has no CLI, no code generation and no schema. It is a lookup and merge engine; validation is your job.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. Viper is pure Go and builds on all platforms that Go supports.
+
+## Configuration precedence
+
+Viper resolves a key by checking sources in this order, highest priority first:
+
+1. `v.Set(key, value)` — explicit override in code.
+2. Bound `pflag` flags, but only when the user actually set the flag.
+3. Environment variables, including `BindEnv` and `AutomaticEnv`.
+4. The config file.
+5. A remote key/value store, if configured.
+6. `v.SetDefault(key, value)`.
+
+This order means a flag beats an environment variable, which beats the file. Defaults are the floor, not a fallback that hides missing required values — validate after decoding.
+
+```text
+Set() > changed pflag > env > config file > remote KV > default
+```
+
+## Formats
+
+`ReadInConfig` infers the parser from the file extension. `SetConfigType` is required when the file has no extension or an unusual one.
+
+| Format | Extension | Notes |
+| --- | --- | --- |
+| YAML | `.yaml`, `.yml` | Most common for service configuration. |
+| JSON | `.json` | Good for machine-generated config. |
+| TOML | `.toml` | Popular for CLI tools. |
+| HCL | `.hcl` | HashiCorp configuration language. |
+| INI | `.ini` | Simple key/value sections. |
+| Properties | `.properties` | Java-style key/value files. |
+| env file | `.env` | `KEY=value` lines. |
+
+## Core API
+
+| Call | Purpose |
+| --- | --- |
+| `viper.New()` | Create an isolated instance. Prefer this over the package-level global. |
+| `v.SetConfigName("config")` | Base name without extension. |
+| `v.AddConfigPath(dir)` | Add a search directory; call it multiple times. |
+| `v.SetConfigFile(path)` | Use one exact file and skip the search. |
+| `v.SetConfigType("yaml")` | Force the parser, needed for extensionless files. |
+| `v.ReadInConfig()` | Load the file and return a `*fs.PathError` if it is missing. |
+| `v.ConfigFileUsed()` | Path of the file that was actually read. |
+| `v.AutomaticEnv()` | Check the environment for every key Viper knows about. |
+| `v.SetEnvPrefix("APP")` | Prefix env lookups, e.g. `APP_SERVER_ADDR`. |
+| `v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))` | Map `server.addr` to `SERVER_ADDR`. |
+| `v.BindEnv("db.dsn", "DATABASE_URL")` | Bind one key to one or more env variables. |
+| `v.BindPFlag("server.addr", flag)` | Let a flag override a config key. |
+| `v.SetDefault("server.addr", ":8080")` | Provide a default. |
+| `v.GetString/GetInt/GetBool/GetDuration/GetStringSlice` | Read a single typed value. |
+| `v.IsSet("db.dsn")` | Check presence, useful for required values. |
+| `v.Unmarshal(&cfg)` | Decode everything into a struct using `mapstructure` tags. |
+| `v.WatchConfig()` | Reload on file change; pair with `OnConfigChange`. |
+
+## Practical examples
+
+### A configuration file
+
+```yaml title="config.yaml"
+server:
+  addr: ":8080"
+  read_timeout: 5s
+  shutdown_timeout: 10s
+database:
+  dsn: "postgres://app:secret@localhost:5432/app?sslmode=disable"
+  max_open_conns: 25
+log:
+  level: info
+  format: json
+debug: false
+```
+
+Durations such as `5s` are decoded by `mapstructure` through its `StringToTimeDurationHookFunc`, which Viper enables by default.
+
+### A complete config loader
+
+```go title="internal/config/config.go"
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/viper"
+)
+
+type Config struct {
+	Server   Server   `mapstructure:"server"`
+	Database Database `mapstructure:"database"`
+	Log      Log      `mapstructure:"log"`
+	Debug    bool     `mapstructure:"debug"`
+}
+
+type Server struct {
+	Addr            string        `mapstructure:"addr"`
+	ReadTimeout     time.Duration `mapstructure:"read_timeout"`
+	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+}
+
+type Database struct {
+	DSN          string `mapstructure:"dsn"`
+	MaxOpenConns int    `mapstructure:"max_open_conns"`
+}
+
+type Log struct {
+	Level  string `mapstructure:"level"`
+	Format string `mapstructure:"format"`
+}
+
+func (c Config) Validate() error {
+	if c.Database.DSN == "" {
+		return fmt.Errorf("database.dsn is required")
+	}
+	if c.Server.Addr == "" {
+		return fmt.Errorf("server.addr is required")
+	}
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("log.level %q is not one of debug, info, warn, error", c.Log.Level)
+	}
+	return nil
+}
+
+func Load(path string) (*Config, error) {
+	v := viper.New()
+	v.SetConfigFile(path)
+	v.SetConfigType("yaml")
+
+	v.SetDefault("server.addr", ":8080")
+	v.SetDefault("server.read_timeout", 5*time.Second)
+	v.SetDefault("server.shutdown_timeout", 10*time.Second)
+	v.SetDefault("database.dsn", "")
+	v.SetDefault("database.max_open_conns", 25)
+	v.SetDefault("log.level", "info")
+	v.SetDefault("log.format", "json")
+
+	v.SetEnvPrefix("APP")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, fmt.Errorf("decode config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	return &cfg, nil
+}
+
+func main() {
+	cfg, err := Load("config.yaml")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("listening on %s (debug=%t, log=%s)\n", cfg.Server.Addr, cfg.Debug, cfg.Log.Level)
+}
+```
+
+`AutomaticEnv` only resolves keys Viper already knows about — from defaults, the config file or an explicit `BindEnv`. That is why every key in this example has a default. Without one, `APP_DATABASE_DSN` would be invisible to `Unmarshal`.
+
+### Discovering a config file
+
+```go title="discover.go"
+func discover(name string) (*viper.Viper, error) {
+	v := viper.New()
+	v.SetConfigName(name) // no extension: try every supported format
+	v.SetConfigType("yaml")
+	v.AddConfigPath(".")
+	v.AddConfigPath("$HOME/.config/todo")
+	v.AddConfigPath("/etc/todo")
+
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+
+	fmt.Println("using", v.ConfigFileUsed())
+	return v, nil
+}
+```
+
+Search order follows the order of `AddConfigPath` calls. Treat a missing file as fatal for a service (you want deterministic deploys) and as optional for a CLI that has sensible defaults — check with `errors.As(err, new(*fs.PathError))` if you need to distinguish.
+
+### Binding Cobra flags
+
+```go title="flags.go"
+func bindFlags(v *viper.Viper, cmd *cobra.Command) error {
+	if err := v.BindPFlag("server.addr", cmd.Flags().Lookup("addr")); err != nil {
+		return fmt.Errorf("bind addr flag: %w", err)
+	}
+	if err := v.BindPFlag("debug", cmd.Flags().Lookup("debug")); err != nil {
+		return fmt.Errorf("bind debug flag: %w", err)
+	}
+	return nil
+}
+```
+
+A bound flag overrides the file only when the user changed it on the command line. That is exactly the behaviour you want: `--addr :9090` wins, but an unset flag does not erase the file value.
+
+### Environment overrides
+
+```bash
+APP_SERVER_ADDR=:9090 \
+APP_DATABASE_DSN='postgres://app:secret@db:5432/app?sslmode=require' \
+APP_LOG_LEVEL=debug \
+  go run ./cmd/todo
+```
+
+Nested keys become underscore-separated uppercase names because of the prefix and the key replacer. Document the mapping in your README; it is not discoverable from the binary.
+
+## Live reload
+
+`v.WatchConfig()` uses `fsnotify` and calls a callback registered with `v.OnConfigChange`. The callback receives an `fsnotify.Event`, so you import `github.com/fsnotify/fsnotify` to name the parameter type. Re-read with `v.ReadInConfig()` and swap the decoded struct atomically — never mutate a config struct that other goroutines are reading. Live reload is convenient for log levels and feature flags; avoid it for values that were already used to open connections or allocate pools.
+
+## Production use cases
+
+- Services that ship a default YAML file in the container image and let the platform inject secrets through environment variables.
+- CLI tools with a config file plus `--flag` overrides and a `TODO_*` environment namespace.
+- Test harnesses that build an isolated `viper.New()` instance per test instead of mutating globals.
+- Twelve-factor deployments where the same binary runs in staging and production with different env values.
+
+## Best practices
+
+- **Use `viper.New()` in libraries and tests.** The package-level functions share global state across tests and make precedence bugs hard to reproduce.
+- **Decode once into a typed struct.** Pass `*Config` around; do not sprinkle `viper.GetString` through business logic.
+- **Validate after decoding.** Viper merges but does not enforce; a missing `dsn` silently becomes `""`.
+- **Prefer explicit `BindEnv` for critical keys.** It makes the environment contract visible in code and avoids `AutomaticEnv` gaps.
+- **Give every key a default or mark it required.** This keeps `AutomaticEnv` and `Unmarshal` predictable.
+- **Keep key names lowercase and consistent.** Viper treats keys case-insensitively.
+- **Never log the merged config** without redacting DSNs, tokens and passwords.
+- **Fail fast on parse errors.** A typo in a YAML key is not reported by `Unmarshal`; consider strict decoding or a schema check for critical files.
+
+## Limitations
+
+- **Keys are case-insensitive.** `server.addr` and `Server.Addr` are the same key, and struct field names are not used for matching — only `mapstructure` tags (or lowercased field names) are.
+- **`AutomaticEnv` and `Unmarshal` interact poorly** for keys that are not already known; bind them explicitly.
+- **No strict unknown-field detection.** Misspelled keys in the file are ignored silently.
+- **Weak typing on decode.** `"25"` can decode into an `int`, and `"true"` into a bool, which hides configuration mistakes.
+- **Precedence surprises.** A bound flag that was never set does not override, but `v.Set` always does, including in tests that forgot to reset the instance.
+- **No schema, no secrets management, no validation tags.** Pair with `go-playground/validator` or hand-written checks.
+- **Watch mode needs `fsnotify`** and does not work on every filesystem, notably some network mounts.
+
+## Comparison with envconfig and koanf
+
+| Aspect | Viper | kelseyhightower/envconfig | knadh/koanf |
+| --- | --- | --- | --- |
+| Sources | Files, env, flags, remote KV | Environment only | Pluggable providers |
+| Precedence | Built in | N/A | Explicit, provider order |
+| Struct decoding | `Unmarshal` + `mapstructure` | `Process` with `envconfig` tags | `Unmarshal` + `koanf` tags |
+| Dependencies | Relatively large | Tiny | Small, modular |
+| Live reload | Built in | No | Via file provider |
+| Best fit | Apps already using Cobra | Twelve-factor services | Teams wanting explicit layering |
+
+If you only read environment variables, `envconfig` is simpler and has fewer moving parts. If Viper's precedence rules feel opaque, `koanf` exposes the merge order explicitly. Viper remains the pragmatic default for Cobra-based tools.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Cobra', href: '/docs/essential-packages/cobra', description: 'Binding command-line flags to configuration keys.' },
+    { title: 'Validator', href: '/docs/essential-packages/validator', description: 'Validating decoded configuration structs.' },
+    { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where to place config packages.' },
+    { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Evaluating Viper\'s dependency footprint.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Isolating configuration in tests.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/spf13/viper](https://github.com/spf13/viper)
+- Package documentation: [pkg.go.dev/github.com/spf13/viper](https://pkg.go.dev/github.com/spf13/viper)
+- mapstructure: [pkg.go.dev/github.com/go-viper/mapstructure/v2](https://pkg.go.dev/github.com/go-viper/mapstructure/v2)
+- fsnotify: [pkg.go.dev/github.com/fsnotify/fsnotify](https://pkg.go.dev/github.com/fsnotify/fsnotify)

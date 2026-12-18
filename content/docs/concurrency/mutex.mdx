@@ -1,0 +1,386 @@
+---
+title: "Mutex"
+description: "Protect shared state with sync.Mutex: critical sections, defer Unlock, lock ordering, and the pitfalls of copying a mutex."
+---
+
+`sync.Mutex` provides mutual exclusion: only one goroutine at a time can hold the lock. Every read and write of the
+protected state happens inside a **critical section** bracketed by `Lock` and `Unlock`, which turns unsynchronized
+accesses into a happens-before chain and eliminates data races on that state.
+
+## Overview
+
+A `sync.Mutex` has two states, locked and unlocked. Its zero value is an unlocked, ready-to-use mutex, so a mutex
+normally lives as a field in the struct it protects and needs no initialization.
+
+| Method | Behavior |
+|---|---|
+| `Lock()` | Blocks until the mutex is acquired |
+| `Unlock()` | Releases the mutex; panics if called when not locked |
+| `TryLock()` | Attempts to acquire without blocking; reports success (Go 1.18+) |
+
+A mutex is **not reentrant**: a goroutine that calls `Lock` twice on the same mutex deadlocks itself. It is also not
+tied to a goroutine; however, the standard pattern is to lock and unlock in the same function using `defer`.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *Counter) Inc() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+
+func (c *Counter) Value() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+func main() {
+	var counter Counter
+
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 1000 {
+				counter.Inc()
+			}
+		}()
+	}
+	wg.Wait()
+
+	fmt.Println("count:", counter.Value()) // 100000
+}
+```
+
+Without the mutex, the read-modify-write of `c.n` from 100 goroutines is a textbook data race: increments overlap and
+the total is lower than 100,000, and the race detector reports conflicting accesses. With the mutex, every increment
+is serialized; `wg.Wait()` establishes that all increments happen before `Value()` reads the final count.
+
+`Value` also locks, rather than reading `c.n` directly. Once a field is guarded by a mutex, **every** access must go
+through the guard — a single unprotected read reintroduces a race even if it only reads. The matching guarantee comes
+from the mutex: an unlock happens before a later lock of the same mutex, so the reading goroutine sees all writes made
+inside earlier critical sections.
+
+## Critical sections
+
+The critical section is the code between `Lock` and `Unlock`. Its size is a performance and correctness decision.
+
+Keep it small and focused:
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Cache struct {
+	mu   sync.Mutex
+	data map[string]string
+}
+
+func NewCache() *Cache {
+	return &Cache{data: make(map[string]string)}
+}
+
+// Set stores a value; the lock protects only the map access.
+func (c *Cache) Set(key, value string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.data[key] = value
+}
+
+// Get looks up a value under the lock.
+func (c *Cache) Get(key string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.data[key]
+	return v, ok
+}
+
+func main() {
+	cache := NewCache()
+
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			key := fmt.Sprintf("k%d", id%10)
+			cache.Set(key, fmt.Sprintf("v%d", id))
+			if v, ok := cache.Get(key); ok {
+				_ = v // use v
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	v, ok := cache.Get("k3")
+	fmt.Println("k3:", v, ok)
+}
+```
+
+Two rules for guarding composite state:
+
+- **Invariants span the whole operation.** If two fields must stay consistent (a map and its size counter, a balance
+  and a history slice), update both inside one critical section.
+- **Do not block, sleep, do network or disk I/O, or send/receive on channels while holding a mutex** unless you can
+  prove the other side never needs the same lock. Blocking inside a critical section serializes unrelated work and
+  creates deadlock opportunities. Prepare data outside the lock, then swap under it.
+
+### Returning internal data
+
+A lock protects accesses, not the objects that escape. Returning `c.data` or a slice element lets the caller read or
+mutate guarded memory without the lock. Return copies, or document that the caller owns the value after the copy.
+The same applies to channels: sending a pointer to guarded state transfers a reference that the receiver will touch
+without holding your mutex.
+
+## Lock ordering and deadlocks
+
+Two deadlock patterns dominate mutex code.
+
+**Self-deadlock (non-reentrant lock).** Go's `sync.Mutex` does not track ownership, so locking twice in one goroutine
+hangs:
+
+```go title="deadlock.go"
+package main
+
+import "sync"
+
+func main() {
+	var mu sync.Mutex
+
+	mu.Lock()
+	mu.Lock() // blocks forever: the same goroutine already holds mu
+	mu.Unlock()
+	mu.Unlock()
+}
+```
+
+The runtime prints `fatal error: all goroutines are asleep - deadlock!`. This often appears when an exported method
+locks and then calls another method that locks the same mutex. Split code into exported methods that lock and
+unexported helpers that assume the lock is held, with names like `incLocked`.
+
+**Lock-order inversion (AB-BA).** Two goroutines each hold one mutex and wait for the other. The fix is a global lock
+ordering: always acquire mutexes in a fixed order (for example, by account ID).
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Account struct {
+	ID      int
+	mu      sync.Mutex
+	balance int
+}
+
+func (a *Account) Balance() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.balance
+}
+
+func transfer(from, to *Account, amount int) bool {
+	if from.ID == to.ID {
+		return false
+	}
+
+	// Always lock the lower ID first so concurrent transfers cannot deadlock.
+	first, second := from, to
+	if first.ID > second.ID {
+		first, second = second, first
+	}
+	first.mu.Lock()
+	defer first.mu.Unlock()
+	second.mu.Lock()
+	defer second.mu.Unlock()
+
+	if from.balance < amount {
+		return false
+	}
+	from.balance -= amount
+	to.balance += amount
+	return true
+}
+
+func main() {
+	a := &Account{ID: 1, balance: 100}
+	b := &Account{ID: 2, balance: 50}
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			transfer(a, b, 1)
+		}()
+		go func() {
+			defer wg.Done()
+			transfer(b, a, 1)
+		}()
+	}
+	wg.Wait()
+
+	fmt.Println("a:", a.Balance(), "b:", b.Balance()) // a: 100 b: 50
+}
+```
+
+Because both transfer directions acquire `a.mu` before `b.mu`, no cycle exists. The deferred unlocks release in
+reverse order, which is conventional but not what prevents the deadlock — consistent acquisition order is. Note also
+that `from.balance` is checked and debited inside the same critical section: checking outside would race.
+
+Deadlocks with mutexes do not always involve two locks: a goroutine holding a lock may wait on a channel whose sender
+needs the same lock. Avoid channel operations inside critical sections, or ensure the channel protocol never calls
+back into the guarded type.
+
+## Copying a mutex
+
+A `sync.Mutex` must not be copied after first use. Copying duplicates the lock state, so the copy and the original
+protect **different** state and provide no mutual exclusion. The most common cause is a value receiver:
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+// Inc has a value receiver: each call copies the Counter, including its mutex.
+func (c Counter) Inc() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+
+func main() {
+	var c Counter
+	c.Inc()
+	c.Inc()
+	fmt.Println("count:", c.n) // 0: increments happened on copies
+}
+```
+
+This compiles and runs, but increments the copy's field and then discards it, so the output is `0`. `go vet` reports
+this as `Inc passes lock by value: main.Counter contains sync.Mutex`. The fix is a pointer receiver:
+
+```go
+func (c *Counter) Inc() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+```
+
+The same restriction applies to the whole struct: never pass a struct containing a mutex by value, never store it in a
+`map[string]Counter` and then modify a copy, and never return it by value from a constructor if it contains a lock.
+Constructors that need a mutex should return a pointer, as `NewCache` does above. `go vet`'s `copylocks` analyzer
+catches most mistakes; run it in CI.
+
+## Embedding versus a named field
+
+You can either embed `sync.Mutex` or keep it as a named field:
+
+```go
+// Embedded: Lock and Unlock become part of the exported API.
+type Store struct {
+	sync.Mutex
+	data map[string]string
+}
+
+// Named: locking stays an implementation detail.
+type SafeMap struct {
+	mu   sync.Mutex
+	data map[string]string
+}
+```
+
+Embedding promotes `Lock` and `Unlock` to methods of the outer type. That lets callers lock your type from outside —
+usually undesirable, because they may not know which fields the lock protects, and it makes the type satisfy
+interfaces that include locking methods accidentally. Embedding is common when the mutex is anonymous in a small
+private struct where the methods themselves are the lock boundaries, but a **named field is the safer default** for
+exported types. Prefer `mu sync.Mutex` with methods that handle locking internally.
+
+## Mutexes, cancellation, and races
+
+`Lock` has no context variant; a goroutine waiting for a mutex cannot respond to cancellation. This is one reason
+critical sections must stay short: long waits on a lock are invisible to the rest of the shutdown machinery.
+`TryLock` can be used for opportunistic acquisition (for example, skip a cache refresh if another goroutine is already
+doing it), but busy retry loops with `TryLock` waste CPU and should back off with a timer or use a channel instead.
+
+Cancellation should be observed **before** taking the lock and **after** releasing it, never while holding it. If the
+guarded operation is itself long-running (a network call, a query), do not hold the mutex across it: use an
+in-flight map of callers, a channel, or a singleflight-style pattern so other goroutines are not serialized behind one
+call.
+
+For read-heavy workloads where many goroutines read and few write, a `sync.Mutex` serializes readers unnecessarily; see
+[RWMutex](/docs/concurrency/rwmutex) for the reader/writer alternative and its trade-offs. For single counters, flags,
+or pointers, [atomic](/docs/concurrency/atomic) operations are often simpler and faster. Use `go test -race ./...` on
+every package that shares state; the detector will catch any access that forgot the lock.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Reading or writing a guarded field outside the lock | Data race, torn invariants | Lock in every accessor; keep fields unexported |
+| Value receiver or copying a struct with a mutex | Copies lock separate from original | Pointer receivers; pass pointers; run `go vet` |
+| Locking the same mutex twice | Self-deadlock | Lock at one level; use `*Locked` helper methods |
+| Inconsistent lock order across functions | AB-BA deadlock | Document and enforce a global lock ordering |
+| Holding the lock during I/O or channel operations | Long serialization, deadlock cycles | Prepare outside the lock; swap under it |
+| Returning a map/slice/pointer to guarded data | Caller accesses without lock | Return copies or transfer ownership explicitly |
+| Forgetting `Unlock` on an error path | Lock leaked forever | `defer mu.Unlock()` immediately after `Lock()` |
+| Embedding `sync.Mutex` in an exported struct | Callers can lock directly | Use a named `mu` field |
+
+## Best practices
+
+- Pair `Lock` with `defer Unlock` on the next line; avoid manual unlocks that can be skipped by early returns.
+- Keep mutexes unexported and fields they guard unexported too.
+- Keep critical sections short and free of blocking calls, channel operations, and callbacks.
+- Establish and document lock ordering when a type holds more than one mutex or calls into other types.
+- Guard invariants, not just individual fields; update related fields in one critical section.
+- Prefer channels for ownership transfer and coordination; reach for a mutex for protecting a small piece of state
+  accessed by many goroutines.
+- Run `go test -race` and `go vet ./...` (for `copylocks`) regularly.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'RWMutex', href: '/docs/concurrency/rwmutex', description: 'Reader/writer locking for read-heavy state.' },
+    { title: 'Atomic operations', href: '/docs/concurrency/atomic', description: 'Lock-free counters, flags, and pointers.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Communicate ownership instead of sharing memory.' },
+    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Mutex copying and deadlock bugs.' },
+    { title: 'sync package', href: '/docs/standard-library/sync', description: 'Mutex, RWMutex, WaitGroup, and more.' },
+  ]}
+/>
+
+## Official references
+
+- [`sync` package: Mutex](https://pkg.go.dev/sync#Mutex)
+- [Effective Go: Sharing memory](https://go.dev/doc/effective_go#sharing)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Introducing the Go Race Detector (Go blog)](https://go.dev/blog/race-detector)
+- [Go blog: Share Memory By Communicating](https://go.dev/blog/codelab-share)

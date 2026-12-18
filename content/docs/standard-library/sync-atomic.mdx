@@ -1,0 +1,277 @@
+---
+title: "sync/atomic"
+description: "Reference for Go's sync/atomic package: typed atomics, Pointer, Value, CompareAndSwap, Add, Load and Store, and memory ordering basics."
+---
+
+The `sync/atomic` package provides low-level atomic memory operations on integers, booleans, pointers, and values. Since Go 1.19 the package exposes typed wrappers such as `atomic.Int64` and `atomic.Pointer[T]` that remove the unsafe casts and alignment pitfalls of the older function-based API.
+
+## Overview
+
+Atomic operations are indivisible: another goroutine sees either the old value or the new one, never a partial result. They are the building blocks for counters, flags, and lock-free publication of immutable data. They are not a replacement for a mutex when an invariant spans several fields.
+
+| Type | Since | Methods |
+| --- | --- | --- |
+| `atomic.Bool` | 1.19 | `Load`, `Store`, `Swap`, `CompareAndSwap` |
+| `atomic.Int32`, `atomic.Int64` | 1.19 | those plus `Add`, `And`, `Or` (Go 1.23) |
+| `atomic.Uint32`, `atomic.Uint64`, `atomic.Uintptr` | 1.19 | same as signed integers |
+| `atomic.Pointer[T]` | 1.19 | `Load`, `Store`, `Swap`, `CompareAndSwap` |
+| `atomic.Value` | 1.4 | `Load`, `Store`, `Swap`, `CompareAndSwap` (1.17) |
+
+The package also keeps the original function forms: `atomic.AddInt64(&n, 1)`, `atomic.LoadPointer(&p)`, `atomic.CompareAndSwapInt32(&n, old, new)`, and so on. Prefer the typed wrappers in new code: they are type-safe, cannot be misaligned, and avoid converting pointers to `unsafe.Pointer` and `uintptr`.
+
+The zero value of every typed wrapper is ready to use: `atomic.Int64{}` holds 0, `atomic.Bool{}` holds false, and `atomic.Pointer[T]{}` holds nil. Like `sync` types, atomic values must not be copied after first use; `go vet` reports copies.
+
+## Counters and flags
+
+`Add` returns the new value, `Swap` returns the previous value, and `CompareAndSwap(old, new)` replaces the value only if it currently equals `old`, reporting whether the swap happened.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	var hits atomic.Int64
+	var wg sync.WaitGroup
+
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			hits.Add(1)
+		}()
+	}
+	wg.Wait()
+
+	fmt.Println("hits:", hits.Load())
+	fmt.Println("swap to 0, old:", hits.Swap(0))
+	fmt.Println("after swap:", hits.Load())
+	fmt.Println("cas 0->1:", hits.CompareAndSwap(0, 1), "value:", hits.Load())
+}
+```
+
+Atomic wrappers do not support the `++` operator: write `hits.Add(1)` instead of `hits++`. A plain `Load` after all writers have finished is enough to read the final total.
+
+### Boolean flags and one-time claims
+
+`CompareAndSwap(false, true)` on an `atomic.Bool` is the standard way to elect a single winner among goroutines without a lock.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+type Worker struct {
+	running atomic.Bool
+	leader  atomic.Bool
+}
+
+func main() {
+	w := &Worker{}
+	w.running.Store(true)
+
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			if w.leader.CompareAndSwap(false, true) {
+				wins.Add(1)
+				fmt.Println("leader is goroutine", id)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	fmt.Println("leaders elected:", wins.Load())
+	fmt.Println("running:", w.running.Load(), "leader set:", w.leader.Load())
+
+	w.running.Store(false)
+	fmt.Println("stopped:", !w.running.Load())
+}
+```
+
+Exactly one goroutine prints its leader message, and `wins.Load()` is always 1. The same trick works for "claim this job once" logic when you do not need to wait for the winner.
+
+## Atomic pointers
+
+`atomic.Pointer[T]` stores a typed pointer. The common pattern is publishing a new immutable configuration or lookup table: writers build a fresh value and swap the pointer, readers load the pointer once and use that snapshot.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+type Config struct {
+	Host    string
+	Timeout int
+}
+
+func main() {
+	var cfg atomic.Pointer[Config]
+	cfg.Store(&Config{Host: "localhost", Timeout: 5})
+
+	c := cfg.Load()
+	fmt.Println("initial:", c.Host, c.Timeout)
+
+	old := cfg.Swap(&Config{Host: "db.internal", Timeout: 30})
+	fmt.Println("old host:", old.Host, "new host:", cfg.Load().Host)
+
+	replacement := &Config{Host: "db.internal", Timeout: 10}
+	fmt.Println("cas against current:", cfg.CompareAndSwap(cfg.Load(), replacement))
+	fmt.Println("timeout now:", cfg.Load().Timeout)
+
+	var empty atomic.Pointer[Config]
+	fmt.Println("zero value loads nil:", empty.Load() == nil)
+}
+```
+
+The struct behind the pointer must be treated as read-only after publication. Never mutate fields of a published `*Config`; allocate a new one and swap the pointer. `Store(nil)` is allowed; `CompareAndSwap` compares pointer identity, not the values behind the pointers.
+
+## atomic.Value
+
+`atomic.Value` stores any value, but every `Store` must use the same concrete type. A mismatch panics with "inconsistent type". `Store(nil)` also panics. `Swap` and `CompareAndSwap` compare the interface values, so they are convenient for immutable snapshots stored by value.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+type Snapshot struct {
+	Version int
+	Region  string
+}
+
+func main() {
+	var current atomic.Value
+
+	current.Store(Snapshot{Version: 1, Region: "eu-west"})
+	snap := current.Load().(Snapshot)
+	fmt.Printf("v%d %s\n", snap.Version, snap.Region)
+
+	old := current.Swap(Snapshot{Version: 2, Region: "us-east"})
+	fmt.Println("old version:", old.(Snapshot).Version)
+
+	// The stored value is now v2, so a swap expecting snap (v1) fails.
+	fmt.Println("stale cas:", current.CompareAndSwap(snap, Snapshot{Version: 3, Region: "ap-south"}))
+
+	if current.CompareAndSwap(current.Load(), Snapshot{Version: 4, Region: "eu-west"}) {
+		fmt.Println("now:", current.Load().(Snapshot))
+	}
+}
+```
+
+`atomic.Pointer[T]` is generally preferable to `atomic.Value`: it is type-safe, and readers do not need a type assertion.
+
+## CompareAndSwap loops
+
+When an update depends on the current value, read it, compute the new value, and retry until `CompareAndSwap` succeeds. For a counter, `Add` is simpler and always correct; the loop is for computed values such as a running maximum.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	var maxVal atomic.Int64
+	var wg sync.WaitGroup
+
+	values := []int64{3, 41, 7, 19, 88, 12, 56}
+	for _, v := range values {
+		wg.Add(1)
+		go func(v int64) {
+			defer wg.Done()
+			for {
+				cur := maxVal.Load()
+				if v <= cur {
+					return
+				}
+				if maxVal.CompareAndSwap(cur, v) {
+					return
+				}
+			}
+		}(v)
+	}
+	wg.Wait()
+
+	fmt.Println("max:", maxVal.Load())
+}
+```
+
+The loop is lock-free but not wait-free: under contention a goroutine may retry several times. Keep the computation between the `Load` and the `CompareAndSwap` free of side effects, because it can run more than once.
+
+## Memory ordering
+
+Go's memory model defines a *happens-before* relation. The typed atomic operations are sequentially consistent: if a goroutine observes a value written by an atomic `Store`, then everything that happened before that `Store` in program order happens before everything after the observing `Load`.
+
+```text
+Goroutine A                         Goroutine B
+-----------                         -----------
+config = &Config{Timeout: 5}        if ready.Load() {
+ready.Store(true)      ──────────►      c := config      // sees the new config
+                                        _ = c.Timeout
+                                    }
+```
+
+In this sketch, `ready` is an `atomic.Bool` and `config` is an ordinary variable written only by A before setting the flag. B is guaranteed to see the new `config` only if B acts after observing `ready == true`. Without that happens-before edge, accessing `config` would be a data race. For multi-field state, publish a pointer to a fully built immutable struct or hold a mutex; atomics guarantee ordering, not that several fields change together.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| `hits++` or `hits = hits + 1` on `atomic.Int64` | Does not compile | `hits.Add(1)` |
+| Copying an atomic wrapper after use | Two independent copies, `go vet` warning | Keep atomics in place, pass pointers |
+| Reading a related non-atomic field without synchronization | Data race | Publish through an atomic pointer or lock |
+| Storing different concrete types in one `atomic.Value` | Panic at runtime | Use `atomic.Pointer[T]` or a single type |
+| `atomic.Value.Store(nil)` | Panic | Store a typed zero value |
+| Using atomics to protect an invariant across fields | Torn state | Use `sync.Mutex` |
+| `CompareAndSwap` loop with no early exit | Busy spin under contention | Return when `cur` already satisfies the goal |
+| Passing `unsafe.Pointer` to legacy functions | Alignment and lifetime bugs | `atomic.Pointer[T]` |
+
+## Best practices
+
+- Use the typed wrappers (`atomic.Int64`, `atomic.Bool`, `atomic.Pointer[T]`) rather than the function forms.
+- Reserve atomics for a single independent word: metrics counters, stop flags, immutable snapshot pointers.
+- Use `Add` for counters, `Swap` for take-and-replace, and `CompareAndSwap` only when the update is conditional.
+- Keep atomics unexported and expose methods so callers cannot copy or misuse them.
+- Do not embed atomic wrappers in structs that are copied; use pointer receivers for methods that modify them.
+- Benchmark before choosing atomics over a mutex; uncontended mutexes are fast and far easier to reason about.
+- Verify with `go test -race`, which detects unsynchronized access but cannot prove your happens-before reasoning is complete.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'sync', href: '/docs/standard-library/sync', description: 'Mutexes, WaitGroups, Pool and OnceValue.' },
+    { title: 'Concurrency: atomic', href: '/docs/concurrency/atomic', description: 'Atomic operations in concurrent programs.' },
+    { title: 'Concurrency: mutex', href: '/docs/concurrency/mutex', description: 'When mutual exclusion is the better tool.' },
+    { title: 'Concurrency mistakes', href: '/docs/concurrency/common-mistakes', description: 'Data races and other pitfalls.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Measuring contention and allocations.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/sync/atomic](https://pkg.go.dev/sync/atomic)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Go 1.19 release notes](https://go.dev/doc/go1.19)
+- [Go 1.23 release notes](https://go.dev/doc/go1.23)

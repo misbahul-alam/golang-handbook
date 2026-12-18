@@ -1,0 +1,205 @@
+---
+title: "Arrays"
+description: "Fixed-size arrays in Go, their value semantics, comparison rules, iteration, and when to prefer slices instead."
+---
+
+An array is a numbered sequence of elements of a single type with a length fixed at compile time. Arrays are values: assigning or passing one copies every element. That property makes them predictable and comparable, but also expensive for large data.
+
+## Overview
+
+The length is part of the type, so `[3]int` and `[4]int` are different types and cannot be assigned to each other. Arrays are declared with the length before the element type:
+
+```go
+var a [3]int              // [0 0 0]
+var grid [2][3]float64    // 2 rows, 3 columns
+
+b := [3]string{"a", "b", "c"}
+c := [...]int{1, 2, 3, 4} // length inferred as 4
+d := [5]int{1: 10, 4: 50} // indexed elements, rest zero
+```
+
+`[...]T{...}` lets the compiler count the elements. Indexing is bounds-checked at runtime, and `len(a)` is a constant for arrays.
+
+## Value semantics
+
+Every assignment, function argument, and return value copies the array. There is no shared backing storage, so modifying the copy never affects the original.
+
+```go
+package main
+
+import "fmt"
+
+type Point [2]float64
+
+func main() {
+	a := [3]int{1, 2, 3}
+	b := a // full copy
+	b[0] = 99
+	fmt.Println(a) // [1 2 3]
+	fmt.Println(b) // [99 2 3]
+
+	p := Point{1.5, 2.5}
+	q := p
+	q[0] = 0
+	fmt.Println(p) // [1.5 2.5]
+	fmt.Println(q) // [0 2.5]
+}
+```
+
+The same rule applies inside structs: a struct containing an array copies that array when the struct is copied. For a small fixed buffer such as a hash digest this is exactly what you want.
+
+## Comparison and map keys
+
+Arrays are comparable with `==` and `!=` when their element type is comparable. Comparison is element-wise, and arrays can therefore be used as map keys.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	a := [3]int{1, 2, 3}
+	b := [3]int{1, 2, 3}
+	c := [3]int{1, 2, 4}
+
+	fmt.Println(a == b, a == c) // true false
+
+	seen := map[[2]int]string{
+		{0, 0}: "origin",
+		{1, 2}: "target",
+	}
+	fmt.Println(seen[[2]int{1, 2}]) // target
+}
+```
+
+Arrays whose elements are slices, maps, or functions are not comparable, so they cannot be used as map keys either. Structs containing such arrays inherit the restriction.
+
+## Iteration and multidimensional arrays
+
+`range` yields the index and a copy of each element. For large element types, iterate by index and take a pointer if you need to mutate:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var grid [3][3]int
+	for i := 0; i < len(grid); i++ {
+		for j := 0; j < len(grid[i]); j++ {
+			grid[i][j] = i*3 + j
+		}
+	}
+	grid[1][1] = 99
+
+	for i := range grid {
+		for j := range grid[i] {
+			grid[i][j] *= 2
+		}
+	}
+
+	for _, row := range grid {
+		fmt.Println(row)
+	}
+}
+```
+
+A multidimensional array is an array of arrays, not a slice of slices. Its rows are contiguous in memory, and the inner length must be part of the type. Slices of slices are usually more flexible for dynamic matrices.
+
+## Arrays versus slices
+
+| Property | Array `[N]T` | Slice `[]T` |
+|---|---|---|
+| Length | Fixed, part of the type | Dynamic, stored in the header |
+| Assignment | Copies all elements | Copies the header (shares data) |
+| Comparison | `==` if elements comparable | Only `nil` comparison |
+| Map key | Allowed if comparable | Not allowed |
+| Growth | Not possible | `append` |
+| Function argument | Copy unless pointer | Header copy, shares backing array |
+
+Use arrays when the size is genuinely fixed and known at compile time: hash digests (`[32]byte`), UUIDs (`[16]byte`), small coordinates, fixed protocol headers, lookup tables. Use slices for almost everything else.
+
+## Passing arrays by value
+
+An array argument is copied. For a `[1000]int` that is roughly 8 KB copied on every call, which shows up in profiles and stresses the stack. Pass a pointer when the callee needs to mutate, or when the array is large and read-only.
+
+```go
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+)
+
+func zero(a *[4]int) {
+	*a = [4]int{}
+}
+
+func total(a [4]int) int {
+	sum := 0
+	for _, v := range a {
+		sum += v
+	}
+	return sum
+}
+
+func main() {
+	nums := [4]int{1, 2, 3, 4}
+	fmt.Println(total(nums)) // 10
+
+	zero(&nums)
+	fmt.Println(nums) // [0 0 0 0]
+
+	digest := sha256.Sum256([]byte("hello")) // [32]byte
+	fmt.Printf("%x\n", digest)
+}
+```
+
+`sha256.Sum256` returns an array rather than a slice because the size is fixed and callers often want a comparable value.
+
+## Converting an array to a slice
+
+Slicing an array produces a slice that aliases the array's storage:
+
+```go
+a := [4]int{1, 2, 3, 4}
+s := a[:]        // len=4 cap=4, shares memory with a
+s[0] = 100       // a[0] is now 100
+copyOf := append([]int(nil), a[:]...)
+```
+
+This is useful for passing an array to APIs that accept slices. Remember that the slice remains valid only while the array is alive; if the array was a local variable and the slice escapes, the array is heap-allocated by the compiler.
+
+## Common mistakes
+
+- **Expecting a function to modify an array argument.** The callee receives a copy; pass `*[N]T` or a slice instead.
+- **Assuming arrays grow.** `append` requires a slice; convert with `a[:]` first.
+- **Using `[...]` with a dynamic length.** The length must be known at compile time; a variable inside the brackets is invalid.
+- **Copying large arrays in hot loops.** Pass pointers or slices, and check escape analysis with `go build -gcflags='-m'`.
+- **Comparing arrays of uncomparable elements.** `[2][]int` cannot be compared with `==`; use `slices.Equal` on the outer slices or compare manually.
+- **Confusing `len` of a multidimensional array.** `len(grid)` is the number of rows, not the total number of elements.
+
+## Best practices
+
+- Default to slices; choose arrays only for fixed-size data with meaningful value semantics.
+- Keep array sizes small when passing by value, or pass a pointer.
+- Use named array types such as `type Digest [32]byte` to attach methods and document intent.
+- Prefer `slices.Equal` when comparing slices, and `==` only for arrays.
+- Use `[N]byte` for wire formats and cryptographic values, converting with `[:]` at API boundaries.
+
+<RelatedTopics
+  links={[
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'Dynamic sequences built on top of arrays.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'How arrays behave inside struct values.' },
+    { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Avoiding array copies with pointers.' },
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'Element types and comparability rules.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Array types](https://go.dev/ref/spec#Array_types)
+- [Go language spec: Composite literals](https://go.dev/ref/spec#Composite_literals)
+- [Effective Go: Arrays](https://go.dev/doc/effective_go#arrays)
+- [Go blog: Arrays, slices (and strings): The mechanics of append](https://go.dev/blog/slices)
+- [Package `crypto/sha256`](https://pkg.go.dev/crypto/sha256)

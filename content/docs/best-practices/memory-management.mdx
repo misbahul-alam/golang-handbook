@@ -1,0 +1,381 @@
+---
+title: "Memory Management"
+description: "Understand stack and heap allocation, escape analysis, Go's concurrent garbage collector, GOGC and GOMEMLIMIT tuning, and common memory leaks."
+---
+
+Go manages memory for you, but it does not make memory behavior invisible. Whether a value lives on the stack or the heap affects allocation cost, and retention bugs — slices pinning large arrays, goroutines blocked forever, maps that only grow — keep memory alive long after it is no longer needed. This page explains the allocation model, the garbage collector, and how to find and fix retention problems.
+
+## Overview
+
+| Concept | Summary |
+|---|---|
+| Stack allocation | Cheap, freed when the function returns; no GC involvement |
+| Heap allocation | Needed when a value outlives its function; managed by the GC |
+| Escape analysis | Compiler decides stack vs heap at compile time |
+| Garbage collector | Concurrent, non-generational, tri-color mark-sweep with short stop-the-world phases |
+| `GOGC` | Target heap growth percentage between collections (default 100) |
+| `GOMEMLIMIT` | Soft limit on total runtime memory (Go 1.19+) |
+| Profiles | `-memprofile` with `pprof` for allocation and retention data |
+
+## Stack vs heap
+
+Every function call gets a stack frame holding local variables that do not escape. Go grows stacks dynamically, so recursion and large locals are fine; when a function returns, its frame is reclaimed instantly with no collector work.
+
+A value must move to the heap when it outlives the function that created it, is referenced by a heap object, is stored in a global, or is too large for the compiler to keep on the stack. The decision is made by escape analysis:
+
+```go title="escape.go"
+package escape
+
+type Item struct {
+	Name string
+}
+
+// Returns a value: the caller copies it and no heap allocation is needed.
+func NewItemValue(name string) Item {
+	return Item{Name: name}
+}
+
+// Returns a pointer: the value escapes to the heap.
+func NewItemPointer(name string) *Item {
+	return &Item{Name: name}
+}
+
+// The compiler can keep this on the stack: nothing refers to it after return.
+func localLength() int {
+	item := Item{Name: "temp"}
+	return len(item.Name)
+}
+
+var sink *Item
+
+// Escapes because the pointer is published to package-level state.
+func Publish(name string) {
+	sink = &Item{Name: name}
+}
+```
+
+Inspect the compiler's decisions with the `-m` flag:
+
+```bash
+go build -gcflags='-m' ./escape
+```
+
+```text
+./escape.go:8:6: can inline NewItemValue
+./escape.go:13:26: &Item{...} escapes to heap
+./escape.go:24:9: &Item{...} escapes to heap
+```
+
+Use `-gcflags='-m=2'` for full reasoning and `-gcflags='-m -l'` to disable inlining so the output is easier to read. Escape analysis is conservative: taking a pointer in a way the compiler cannot prove safe moves the value to the heap. Passing a value to an interface method or a variadic `any` parameter often causes an escape because the compiler cannot know what the callee does with it.
+
+## Value vs pointer semantics
+
+Pointer semantics are appropriate when a value has identity (a server, a connection, a mutex), is mutated by methods, or is large enough that copying it is expensive. Value semantics are appropriate for small immutable data such as points, colors, times, and configuration records.
+
+```go title="config.go"
+package config
+
+type Config struct {
+	Host    string
+	Port    int
+	Timeout int
+}
+
+// WithPort returns a modified copy; callers keep their original untouched.
+func (c Config) WithPort(port int) Config {
+	c.Port = port
+	return c
+}
+
+// Default returns a value, not a pointer: small, immutable-style data.
+func Default() Config {
+	return Config{Host: "localhost", Port: 8080, Timeout: 30}
+}
+```
+
+Pointer-rich data structures allocate more and hurt cache locality. A `[]Item` stores its elements contiguously; a `[]*Item` stores pointers and requires a second indirection for each access. Prefer slices of values unless elements are genuinely shared or too large to copy.
+
+## The garbage collector
+
+Go uses a concurrent tri-color mark-sweep collector:
+
+1. **Mark setup** (brief stop-the-world): enable the write barrier and prepare workers.
+2. **Concurrent mark**: application goroutines run while collector workers trace reachable objects. Objects are colored white (unvisited), grey (visited, children pending), or black (visited, children scanned). The write barrier keeps colors consistent when the application mutates pointers.
+3. **Mark termination** (brief stop-the-world): finish remaining work and disable the barrier.
+4. **Sweep**: free unmarked objects, largely lazily and concurrently.
+
+The collector is non-generational and non-compacting. It targets a heap size derived from live data and `GOGC`, while `GOMEMLIMIT` provides a soft upper bound when live data grows unexpectedly.
+
+| Knob | Meaning | Default |
+|---|---|---|
+| `GOGC` | Collect when heap reaches `(1 + GOGC/100)` times live heap after the last GC | `100` |
+| `GOMEMLIMIT` | Soft limit on Go runtime memory (heap, stacks, globals) | unlimited |
+| `GOGC=off` | Disable automatic GC (use with `GOMEMLIMIT`) | not set |
+
+```bash
+# Collect less often: trade memory for fewer GC cycles.
+GOGC=200 ./app
+
+# Cap runtime memory at 512 MiB; GC runs more often as usage approaches it.
+GOMEMLIMIT=512MiB ./app
+```
+
+`GOMEMLIMIT` is a soft limit, not a hard cap: the runtime will not violate it at the cost of running out of memory, but it will collect aggressively as the process approaches it. Setting both is common: `GOGC` controls throughput at normal load, `GOMEMLIMIT` protects the process from OOM under a container limit.
+
+## Tuning from code
+
+The `runtime/debug` package adjusts the collector at runtime, and `runtime.ReadMemStats` reports heap statistics:
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"runtime/debug"
+)
+
+func main() {
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fmt.Printf("heap in use: %.1f MiB\n", float64(before.HeapAlloc)/(1<<20))
+
+	// Collect when the heap reaches 3x live data (the default, 100, collects at 2x).
+	prevPercent := debug.SetGCPercent(200)
+	defer debug.SetGCPercent(prevPercent)
+
+	// Soft limit of 512 MiB; the runtime collects more often near the limit.
+	prevLimit := debug.SetMemoryLimit(512 << 20)
+	defer debug.SetMemoryLimit(prevLimit)
+
+	buf := make([]byte, 32<<20)
+	buf[0] = 1
+	fmt.Println("buffer bytes:", len(buf))
+
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	fmt.Printf("total allocated: %.1f MiB\n", float64(after.TotalAlloc)/(1<<20))
+	fmt.Printf("completed GC cycles: %d\n", after.NumGC)
+}
+```
+
+Useful `runtime.MemStats` fields:
+
+| Field | Meaning |
+|---|---|
+| `HeapAlloc` | Bytes of live heap objects |
+| `HeapInuse` | Bytes in heap spans in use |
+| `TotalAlloc` | Cumulative bytes allocated (never decreases) |
+| `NumGC` | Number of completed GC cycles |
+| `PauseTotalNs` | Total stop-the-world pause time |
+
+For live processes, `net/http/pprof` exposes `/debug/pprof/heap` and `/debug/pprof/allocs`, with the same `go tool pprof` workflow as tests.
+
+## Common retention and leak patterns
+
+Go's collector frees unreachable memory, so a leak almost always means something still references data you no longer need.
+
+### Slices retain their backing array
+
+A sub-slice shares the original array. Keeping a small slice alive keeps the entire array alive:
+
+```go title="trim.go"
+package trim
+
+// FirstN returns a view of the first n bytes. It does not copy, so the
+// original backing array stays alive as long as the result is referenced.
+func FirstN(data []byte, n int) []byte {
+	if n > len(data) {
+		n = len(data)
+	}
+	return data[:n:n] // full slice expression: append will not touch data[n:]
+}
+
+// CopyFirstN copies the bytes so the original buffer can be collected.
+func CopyFirstN(data []byte, n int) []byte {
+	if n > len(data) {
+		n = len(data)
+	}
+	out := make([]byte, n)
+	copy(out, data[:n])
+	return out
+}
+```
+
+`data[:n:n]` prevents accidental overwrites by `append`, because the capacity is capped. It does not release the backing array. Copy the bytes when the original buffer is large and the view is long-lived.
+
+### Maps that only grow
+
+Deleting from a map frees the referenced values, but the bucket array does not shrink. A map that once held a million keys keeps much of that memory until it is replaced.
+
+```go title="cache.go"
+package cache
+
+import "sync"
+
+type Cache struct {
+	mu    sync.Mutex
+	items map[string][]byte
+}
+
+func New() *Cache {
+	return &Cache{items: make(map[string][]byte)}
+}
+
+func (c *Cache) Delete(key string) {
+	c.mu.Lock()
+	delete(c.items, key)
+	c.mu.Unlock()
+}
+
+func (c *Cache) Reset() {
+	c.mu.Lock()
+	clear(c.items) // Go 1.21+: removes every entry
+	c.mu.Unlock()
+}
+```
+
+If a map grew very large and is now mostly empty, drop the old map so its buckets can be collected: `c.items = make(map[string][]byte)`. Every cache also needs a size bound or expiry; see "Caches without eviction" below.
+
+### Goroutine leaks
+
+A goroutine stays alive until it returns. Blocking forever on a channel send, receive, mutex, or I/O pins its stack and any values it references.
+
+```go title="produce.go"
+package produce
+
+import "context"
+
+// Avoid: if the consumer stops reading, this goroutine blocks on send forever.
+func ProduceLeaky(out chan<- int) {
+	go func() {
+		for i := 0; ; i++ {
+			out <- i
+		}
+	}()
+}
+
+// Prefer: exit when the context is cancelled.
+func Produce(ctx context.Context, out chan<- int) {
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case out <- i:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+```
+
+Give every spawned goroutine a termination path via `context.Context`, a closed channel, or a bounded loop. Test with `go.uber.org/goleak` when leaks are suspected.
+
+### Unstopped tickers and timers
+
+`time.NewTicker` and `time.NewTimer` allocate runtime resources that are not collected while active. Always stop them:
+
+```go title="poll.go"
+package poll
+
+import (
+	"context"
+	"time"
+)
+
+func Poll(ctx context.Context, interval time.Duration, fn func(context.Context) error) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if err := fn(ctx); err != nil {
+				return err
+			}
+		}
+	}
+}
+```
+
+`time.After` in a loop is a related pitfall: each call allocates a timer that lives until it fires. Use a reusable `time.Timer` or `time.Ticker` when looping with a timeout.
+
+### Caches without eviction
+
+An unbounded `map[Key]Value` used as a cache is a memory leak with extra steps. Set a maximum size and evict entries — LRU, LFU, or TTL — or use a bounded cache library. The standard library has no cache type; `container/list` plus a map implements LRU in a few dozen lines, and third-party caches exist for production use. Always cap the value size too: one large value can dominate the budget.
+
+### String and []byte conversions
+
+`string(b)` and `[]byte(s)` copy their input. Doing either inside a hot loop produces garbage proportional to the data:
+
+- Building a string: use `strings.Builder` and call `String()` once.
+- Converting `[]byte` to `string` for map lookups: `m[string(b)]` is optimized by the compiler and does not allocate.
+- Repeated `[]byte(s)` for a constant: convert once and reuse the slice if it is not mutated.
+
+## Profiling the heap
+
+```bash
+# Capture allocation data from a benchmark.
+go test -bench=BenchmarkProcess -memprofile=mem.out ./...
+
+# Sample every allocation (accurate, slower).
+go test -bench=BenchmarkProcess -memprofile=mem.out -memprofilerate=1 ./...
+
+# Allocations made during the run.
+go tool pprof -alloc_space mem.out
+
+# Objects still live when the profile was taken.
+go tool pprof -inuse_space mem.out
+
+# Open the HTML report.
+go tool pprof -http=:8080 mem.out
+```
+
+Use `-inuse_space` to find leaks and retention, and `-alloc_space` to find allocation rate. In the pprof shell, `list FuncName` shows the source lines responsible, and `top -cum` ranks by cumulative cost.
+
+## Common mistakes
+
+| Mistake | Effect | Fix |
+|---|---|---|
+| Keeping a sub-slice of a large buffer | Entire buffer stays reachable | Copy the needed bytes |
+| Never deleting from a long-lived map | Unbounded growth | Delete entries, TTL, bounded cache |
+| Spawning goroutines without cancellation | Stacks and references leak | Tie to `context.Context` |
+| Forgetting `ticker.Stop()` | Runtime timer leak | `defer ticker.Stop()` |
+| Relying on `runtime.GC()` in production | Latency spikes, no guarantee | Tune `GOGC` / `GOMEMLIMIT` |
+| Setting `GOMEMLIMIT` above the container limit | OOM kill by the kernel | Keep it below the container limit |
+| `GOGC=off` without `GOMEMLIMIT` | Unbounded heap growth | Pair them or leave `GOGC` on |
+| Returning pointers everywhere | More heap allocations, worse locality | Use values for small data |
+
+## Best practices
+
+1. **Return values for small, immutable data.** Let the compiler keep it on the stack.
+2. **Measure before tuning.** Use `-memprofile` to confirm leaks or allocation hotspots.
+3. **Copy out of large buffers.** When retaining a small slice, copy it.
+4. **Give every goroutine a lifecycle.** Context cancellation or a closed channel must exist.
+5. **Always stop tickers and timers.** `defer ticker.Stop()` is one line.
+6. **Bound caches.** Size or TTL limits are mandatory for long-running services.
+7. **Set `GOMEMLIMIT` near your container limit**, leaving headroom for non-heap memory and sidecars.
+8. **Do not call `runtime.GC()` in request paths.** The collector is designed to run concurrently; manual collections add pause time.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarks, pprof, and allocations.' },
+    { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Pointer semantics and method receivers.' },
+    { title: 'runtime', href: '/docs/standard-library/runtime', description: 'runtime and runtime/debug APIs.' },
+    { title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Lifecycle and leaks.' },
+    { title: 'slices', href: '/docs/fundamentals/slices', description: 'Backing arrays, capacity, and full slice expressions.' },
+  ]}
+/>
+
+## Official references
+
+- [Go documentation: A Guide to the Go Garbage Collector](https://go.dev/doc/gc-guide)
+- [Package `runtime/debug`](https://pkg.go.dev/runtime/debug)
+- [Package `runtime`](https://pkg.go.dev/runtime)
+- [Go blog: Getting to Go: The Journey of Go's Garbage Collector](https://go.dev/blog/ismmkeynote)
+- [Go documentation: Diagnosing performance issues](https://go.dev/doc/diagnostics)

@@ -1,0 +1,293 @@
+---
+title: "Interfaces"
+description: "Implicit interface satisfaction, type assertions and switches, the nil interface trap, embedding, and small-interface design."
+---
+
+An interface is a type that specifies behavior: a set of method signatures. Any type that implements those methods satisfies the interface automatically — there is no `implements` keyword and no declaration of intent. Interfaces are how Go achieves polymorphism and decoupling.
+
+## Overview
+
+```go
+type Shape interface {
+	Area() float64
+	Name() string
+}
+```
+
+A concrete type satisfies `Shape` by having methods with exactly those names and signatures. Satisfaction is checked by the compiler at the point of assignment, not at the type definition.
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Shape interface {
+	Area() float64
+	Name() string
+}
+
+type Circle struct{ R float64 }
+
+func (c Circle) Area() float64 { return math.Pi * c.R * c.R }
+func (c Circle) Name() string  { return "circle" }
+
+type Rect struct{ W, H float64 }
+
+func (r Rect) Area() float64 { return r.W * r.H }
+func (r Rect) Name() string  { return "rect" }
+
+func main() {
+	shapes := []Shape{Circle{R: 1}, Rect{W: 2, H: 3}}
+	for _, s := range shapes {
+		fmt.Printf("%s: %.2f\n", s.Name(), s.Area())
+	}
+}
+```
+
+An interface value holds two things: a dynamic type and a dynamic value. Calling a method dispatches on the dynamic type. If the interface value is nil, calling a method panics.
+
+## Implicit implementation
+
+Because satisfaction is implicit, a type can satisfy an interface defined later, in another package, without knowing it exists. This enables the standard library pattern where a consumer defines a narrow interface and any producer's type fits. A `type ID int` with `func (id ID) String() string` satisfies `fmt.Stringer` without importing or mentioning it.
+
+The `var _ Interface = (*Type)(nil)` idiom asserts satisfaction at compile time. It is especially useful when the interface is used only through reflection or dependency injection, where a missing method would otherwise surface late. Note the pointer form: `(*Type)(nil)` checks that `*Type` implements the interface. For a value receiver method, `Type` does too, but a pointer receiver method is only in the method set of `*Type`.
+
+## The empty interface and `any`
+
+`any` is an alias for `interface{}`: an interface with no methods, satisfied by every type. It is the right type for genuinely heterogeneous containers and for formatting APIs such as `fmt.Println`, but it discards static type information and requires assertions to get values back.
+
+```go
+package main
+
+import "fmt"
+
+func describe(v any) {
+	switch x := v.(type) {
+	case nil:
+		fmt.Println("nil")
+	case int:
+		fmt.Printf("int %d\n", x)
+	case string:
+		fmt.Printf("string %q\n", x)
+	case []int:
+		fmt.Printf("[]int of len %d\n", len(x))
+	default:
+		fmt.Printf("other %T\n", x)
+	}
+}
+
+func main() {
+	describe(nil)
+	describe(42)
+	describe("go")
+	describe([]int{1, 2})
+	describe(3.14)
+}
+```
+
+Prefer concrete types or a small non-empty interface when the set of operations is known. Reserve `any` for serialization boundaries, logging fields, and generic containers where the caller supplies behavior.
+
+## Type assertions
+
+A type assertion extracts the dynamic value from an interface:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var x any = "hello"
+
+	s, ok := x.(string) // safe form: ok reports success
+	fmt.Println(s, ok)  // hello true
+
+	n, ok := x.(int) // n is the zero value, ok is false
+	fmt.Println(n, ok) // 0 false
+}
+```
+
+Always use the comma-ok form when the dynamic type is not guaranteed. The single-value form panics with a runtime error and is appropriate only after a prior check or when a wrong type is a programming bug that should crash immediately.
+
+Assertions can also target interfaces: `r, ok := v.(io.Reader)` succeeds if the dynamic type implements `io.Reader`.
+
+## Type switches
+
+A type switch compares the dynamic type against several cases; the `describe` function above uses one. Inside each case, the variable has the case's type, so no further assertion is needed. Cases are evaluated in order, and an interface case such as `fmt.Stringer` matches any dynamic type implementing it. A `nil` case matches a nil interface, not an interface holding a typed nil pointer.
+
+## The nil interface trap
+
+An interface is nil only when both its dynamic type and value are nil. Assigning a nil pointer of a concrete type to an interface produces a non-nil interface, because the dynamic type is present.
+
+```go
+package main
+
+import "fmt"
+
+type MyError struct{}
+
+func (e *MyError) Error() string { return "boom" }
+
+func mayFail(fail bool) error {
+	var err *MyError
+	if fail {
+		err = &MyError{}
+	}
+	return err // non-nil interface holding a nil *MyError
+}
+
+func main() {
+	err := mayFail(false)
+	fmt.Println(err == nil) // false
+
+	if err != nil {
+		fmt.Println("error:", err) // error: boom
+	}
+}
+```
+
+The fix is to return an untyped `nil` explicitly when there is no error, or to use a value type whose zero value is meaningful. This bug is common in functions that declare a concrete error variable and return it directly.
+
+## Embedding interfaces
+
+Interfaces can embed other interfaces, composing their method sets. The standard library does this extensively with `io.Reader`, `io.Writer`, `io.Closer`, and combinations such as `io.ReadWriter`.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+)
+
+type ReadWriter interface {
+	io.Reader
+	io.Writer
+}
+
+func main() {
+	var rw ReadWriter = &bytes.Buffer{}
+	fmt.Fprintln(rw, "hello")
+
+	buf := make([]byte, 5)
+	n, err := rw.Read(buf)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Printf("%d %q\n", n, buf) // 5 "hello"
+}
+```
+
+Embedding an interface in a struct is different: it promotes the interface's methods to the struct. That is covered on the [Embedding](/docs/fundamentals/embedding) page.
+
+## Small interfaces
+
+The most useful interfaces in Go have one or two methods. `io.Reader`, `io.Writer`, `fmt.Stringer`, and `error` are all tiny, which makes them easy to implement and easy to substitute in tests.
+
+A large interface forces every implementation to provide every method, even when a caller needs only one. Prefer defining interfaces at the consumer, containing only the methods that consumer calls.
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+func writeReport(w io.Writer) error {
+	_, err := fmt.Fprintln(w, "quarterly report")
+	return err
+}
+
+func main() {
+	if err := writeReport(os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+}
+```
+
+The `io.Writer` parameter accepts files, buffers, network connections, and test doubles without any registration step.
+
+## Practical examples
+
+### A pluggable notifier
+
+Interfaces let a service depend on behavior rather than a concrete transport. Tests can substitute a fake that records calls.
+
+```go
+package main
+
+import "fmt"
+
+type Notifier interface {
+	Notify(userID int, message string) error
+}
+
+type ConsoleNotifier struct{}
+
+func (ConsoleNotifier) Notify(userID int, message string) error {
+	fmt.Printf("user %d: %s\n", userID, message)
+	return nil
+}
+
+type Service struct {
+	notifier Notifier
+}
+
+func (s Service) Welcome(userID int) error {
+	return s.notifier.Notify(userID, "welcome")
+}
+
+func main() {
+	svc := Service{notifier: ConsoleNotifier{}}
+	if err := svc.Welcome(7); err != nil {
+		fmt.Println("error:", err)
+	}
+}
+```
+
+`Service` depends on the one-method `Notifier` interface, so any implementation works, including a mock in tests.
+
+## Common mistakes
+
+- **Returning a typed nil as an error.** The interface is non-nil; return `nil` explicitly.
+- **Comparing interfaces holding uncomparable values.** `==` panics at runtime if the dynamic type is a slice or map.
+- **Using the single-value type assertion without a guarantee.** It panics on mismatch; use comma-ok.
+- **Defining huge interfaces.** They are hard to implement and hard to fake; keep them small and consumer-owned.
+- **Accepting concrete types when behavior is all you need.** Accept interfaces, return concrete structs.
+- **Forgetting pointer receiver method sets.** `T` does not implement an interface whose methods have pointer receivers; `*T` does.
+- **Using `any` everywhere.** It defers type errors to runtime and loses documentation value.
+- **Nil-checking the wrong thing.** Check the interface value, not the concrete pointer stored inside it.
+
+## Best practices
+
+- Define interfaces where they are consumed, not where types are defined.
+- Keep interfaces to one or two methods unless there is a strong reason.
+- Use `var _ I = (*T)(nil)` for compile-time satisfaction checks.
+- Return concrete types from constructors; let callers depend on interfaces.
+- Prefer `any` only at true boundaries: JSON, logging, generic containers.
+- Document whether a method may return a typed nil, and test the nil-interface case.
+
+<RelatedTopics
+  links={[
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Method sets decide interface satisfaction.' },
+    { title: 'Embedding', href: '/docs/fundamentals/embedding', description: 'Embedding interfaces in structs and other interfaces.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'The error interface in practice.' },
+    { title: 'Generics', href: '/docs/fundamentals/generics', description: 'An alternative to interface-based abstraction.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Faking small interfaces in tests.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Interface types](https://go.dev/ref/spec#Interface_types)
+- [Effective Go: Interfaces](https://go.dev/doc/effective_go#interfaces)
+- [Go blog: The Laws of Reflection](https://go.dev/blog/laws-of-reflection)
+- [Package `io`](https://pkg.go.dev/io)
+- [Package `fmt` (Stringer)](https://pkg.go.dev/fmt#Stringer)

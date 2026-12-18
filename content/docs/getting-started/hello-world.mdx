@@ -1,0 +1,253 @@
+---
+title: "Hello, World"
+description: "Write, run, build, and understand your first Go program, step by step."
+---
+
+This page builds a complete Go program from scratch, runs it, compiles it, and explains every part. By the
+end you will understand how Go programs are structured and how to turn a file into a distributable binary.
+
+## Overview
+
+A minimal Go program has three required pieces: a package declaration, an `import` block for any packages
+used, and a `main` function as the entry point. Go programs are compiled ahead of time, so every import must
+actually be used.
+
+## Step 1: Create a project directory
+
+```bash
+mkdir hello
+cd hello
+```
+
+## Step 2: Write the program
+
+Create a file named `main.go`:
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, World!")
+}
+```
+
+Let's break it down:
+
+- `package main` — the compiler treats a package named `main` as an executable program.
+- `import "fmt"` — imports the standard library `fmt` package for formatted I/O.
+- `func main()` — the function that runs when the program starts. It takes no arguments and returns nothing.
+- `fmt.Println` — writes its arguments followed by a newline to standard output.
+
+<InfoCard title="Every import is checked" tone="tip">
+Go refuses to compile if you import a package and do not use it, or if you declare a variable and never use it.
+This keeps code clean and avoids stale imports. Use `_` to import a package for its side effects only, such as
+database drivers.
+</InfoCard>
+
+## Step 3: Run it
+
+```bash
+go run main.go
+```
+
+```text
+Hello, World!
+```
+
+`go run` compiles the program into a temporary binary and executes it. It is ideal during development.
+
+## Step 4: Initialize a module
+
+For anything beyond a single toy file, create a module so the `go` command knows your project's identity and
+dependency requirements:
+
+```bash
+go mod init example.com/hello
+```
+
+This creates `go.mod`:
+
+```text
+module example.com/hello
+
+go 1.24.0
+```
+
+The module path (`example.com/hello`) identifies your project. When you publish code, use the repository
+path where it can be fetched, such as `github.com/yourname/hello`.
+
+## Step 5: Build a binary
+
+```bash
+go build -o hello .
+./hello
+```
+
+```text
+Hello, World!
+```
+
+`go build .` compiles the package in the current directory into an executable named after the directory (or
+after the module for a root `main` package). Pass `-o` to choose the output path. The result is a standalone
+binary with no runtime dependency on Go.
+
+To install the binary into your Go bin directory instead:
+
+```bash
+go install .
+hello
+```
+
+After `go install`, the executable is placed in `$(go env GOPATH)/bin`, which should be on your `PATH`.
+
+## Step 6: Add arguments and formatting
+
+Real programs take input and format output. This example accepts a name and prints a greeting using
+`fmt.Printf` verbs.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	name := "World"
+	if len(os.Args) > 1 {
+		name = strings.Join(os.Args[1:], " ")
+	}
+
+	fmt.Printf("Hello, %s!\n", name)
+}
+```
+
+```bash
+go run . Gopher
+```
+
+```text
+Hello, Gopher!
+```
+
+Note the `if len(os.Args) > 1` check: `os.Args[0]` is the program name, and any extra arguments follow.
+Always validate user input before using it.
+
+## Step 7: Test it
+
+Go treats testing as part of the language. Create `main_test.go` next to `main.go`:
+
+```go title="main_test.go"
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGreetingContainsName(t *testing.T) {
+	name := "Gopher"
+	got := "Hello, " + name + "!"
+
+	if !strings.Contains(got, name) {
+		t.Fatalf("greeting %q does not contain name %q", got, name)
+	}
+}
+```
+
+```bash
+go test ./...
+```
+
+```text
+ok      example.com/hello       0.003s
+```
+
+If the greeting logic grows, extract it into a function like `Greeting(name string) string` so tests can call
+it directly instead of testing `main`.
+
+## Understanding compilation and errors
+
+Because Go is compiled, common mistakes surface immediately:
+
+- **Unused import** — `imported and not used: "strings"`. Remove it or use it.
+- **Unused variable** — `declared and not used: name`. Use it or replace it with `_`.
+- **Missing return** — `missing return at end of function`.
+- **Undefined identifier** — check the package import and spelling.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	x := 42
+	fmt.Println("hello")
+}
+```
+
+Compiling this fails with `x declared and not used`, which catches dead code early.
+
+## Real-world use cases
+
+- **CLI tools** — `main.go` parses flags and calls into internal packages.
+- **HTTP services** — `package main` wires dependencies and starts a server.
+- **Batch jobs** — a small entry point runs a pipeline and exits with a status code.
+
+## Common mistakes
+
+| Mistake | Explanation |
+| --- | --- |
+| Naming the package something other than `main` | Executables require `package main` and `func main()` |
+| Using `go run main.go` with multiple files | Pass `go run .` or list all files; otherwise the other files are ignored |
+| Putting `package main` in a library folder | Libraries should use a descriptive package name |
+| Forgetting `go mod init` before adding imports | Creating a module enables dependency resolution |
+| Calling `os.Exit` in a test or helper | It skips deferred cleanup; return errors instead |
+
+## Best practices
+
+- Keep `func main()` small: parse configuration, construct dependencies, and delegate to a `run()` function
+  that returns an error.
+- Use `go run .` during development and `go build` for release artifacts.
+- Put the entry point in `cmd/<app>/main.go` once a repository contains multiple tools.
+- Run `go vet` and `go test` after every meaningful change.
+
+A slightly more production-friendly entry point:
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	fmt.Println("Hello, World!")
+	return nil
+}
+```
+
+This pattern keeps error handling testable: `run` returns an error instead of calling `os.Exit` directly.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain first.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'Build, run, test, and vet with the go command.' }, { title: 'Modules', href: '/docs/getting-started/modules', description: 'Manage dependencies with go.mod.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Organize a growing Go codebase.' }]} />
+
+## Official references
+
+- [Getting started with Go](https://go.dev/doc/tutorial/getting-started)
+- [A Tour of Go](https://go.dev/tour/welcome/1)
+- [Effective Go: Names and packages](https://go.dev/doc/effective_go)
+- [Go command reference](https://pkg.go.dev/cmd/go)

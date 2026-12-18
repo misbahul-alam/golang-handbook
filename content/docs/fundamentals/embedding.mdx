@@ -1,0 +1,315 @@
+---
+title: "Embedding"
+description: "Struct and interface embedding in Go: promoted fields, method overriding, ambiguity, and why it is composition rather than inheritance."
+---
+
+Embedding declares a field without a name, so the field's type name becomes the field name and its fields and methods are promoted to the outer type. It is Go's mechanism for composition and code reuse, and it deliberately avoids the semantics of class inheritance.
+
+## Overview
+
+```go
+type User struct {
+	ID   int
+	Name string
+}
+
+func (u User) Describe() string {
+	return u.Name
+}
+
+type Admin struct {
+	User        // embedded field; the field name is User
+	Level string
+}
+```
+
+`Admin` now has the fields `ID` and `Name`, the method `Describe`, and its own `Level`. Access is direct: `a.Name`, `a.Describe()`. The embedded value is still a normal field, reachable as `a.User`.
+
+## Promoted fields and methods
+
+Promotion is shallow and purely syntactic: the compiler forwards selectors to the embedded value. It does not create a subtype relationship, and there is no dynamic dispatch through the outer type.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	ID   int
+	Name string
+}
+
+func (u User) Describe() string {
+	return fmt.Sprintf("%s (#%d)", u.Name, u.ID)
+}
+
+type Admin struct {
+	User
+	Level string
+}
+
+func main() {
+	a := Admin{
+		User:  User{ID: 1, Name: "ada"},
+		Level: "root",
+	}
+
+	fmt.Println(a.Name)       // promoted field: ada
+	fmt.Println(a.Describe()) // promoted method: ada (#1)
+
+	a.ID = 2
+	fmt.Println(a.Describe()) // ada (#2)
+}
+```
+
+In a composite literal the embedded field is set with its type name (`User: ...`). You can also set promoted fields individually after construction, but the nested literal is clearer when most fields belong to the embedded type.
+
+## Shadowing and overriding
+
+If the outer type declares a field or method with the same name as a promoted one, the outer declaration wins. The embedded version is still available through an explicit selector.
+
+```go
+package main
+
+import "fmt"
+
+type Base struct {
+	Name string
+}
+
+func (b Base) Greet() string { return "base " + b.Name }
+func (b Base) Hello() string { return "hello " + b.Name }
+
+type Child struct {
+	Base
+}
+
+func (c Child) Greet() string { return "child " + c.Name }
+
+func main() {
+	c := Child{Base{Name: "x"}}
+	fmt.Println(c.Greet())      // child x — outer method wins
+	fmt.Println(c.Hello())      // hello x — promoted
+	fmt.Println(c.Base.Greet()) // base x — explicit embedded call
+}
+```
+
+This looks like overriding but is not: calls to `c.Greet()` are resolved statically at compile time. If a `Base` method calls `b.Greet()` internally, it always calls `Base.Greet`, never the outer method. That difference matters when porting inheritance-based designs.
+
+## Embedded pointers
+
+The embedded field may be a pointer, `*T`. Promoted selectors then dereference automatically, which is convenient for sharing a single value among several outer structs — but a nil embedded pointer panics on access.
+
+```go
+package main
+
+import "fmt"
+
+type Config struct {
+	Host string
+	Port int
+}
+
+type Server struct {
+	*Config
+	TLS bool
+}
+
+func main() {
+	s := Server{
+		Config: &Config{Host: "localhost", Port: 8080},
+		TLS:    true,
+	}
+	fmt.Println(s.Host, s.Port, s.TLS)
+
+	var empty Server
+	// fmt.Println(empty.Host) // panic: nil pointer dereference
+	_ = empty
+}
+```
+
+Use an embedded pointer when the value is genuinely shared or optional. For most cases an embedded value is simpler and avoids nil checks.
+
+## Embedding interfaces
+
+A struct can embed an interface. The struct then has all of that interface's methods promoted, which is useful for decorating or partially implementing behavior.
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+type loggingReader struct {
+	io.Reader
+}
+
+func (l loggingReader) Read(p []byte) (int, error) {
+	n, err := l.Reader.Read(p)
+	fmt.Printf("read %d bytes\n", n)
+	return n, err
+}
+
+func main() {
+	r := loggingReader{Reader: strings.NewReader("hello")}
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(string(buf))
+}
+```
+
+The embedded `io.Reader` provides `Read`; the outer type overrides it to add logging while still delegating. If the embedded interface is nil and an unimplemented method is called, the program panics.
+
+This pattern also appears in test fakes: embed the full interface, implement only the methods the test exercises, and let the rest panic if unexpectedly called.
+
+## Method sets with embedding
+
+Promotion interacts with method sets:
+
+| Embedded field | Methods promoted to `S` | Methods promoted to `*S` |
+|---|---|---|
+| `T` | receiver `T` methods | receiver `T` and `*T` methods |
+| `*T` | receiver `T` and `*T` methods | receiver `T` and `*T` methods |
+
+So if the embedded type has a pointer-receiver method, an outer value `S` does not gain that method unless the embedded field is a pointer. This is the same method-set rule from [Methods](/docs/fundamentals/methods), applied one level deeper.
+
+## Name conflicts
+
+Two embedded types at the same depth may both provide the same name. Selecting it is then ambiguous and fails to compile until you qualify it.
+
+```go
+type A struct{ ID int }
+type B struct{ ID int }
+
+type C struct {
+	A
+	B
+}
+
+// c := C{}
+// fmt.Println(c.ID)   // compile error: ambiguous selector c.ID
+// fmt.Println(c.A.ID) // fine
+```
+
+Outer fields and methods always win over promoted ones, so conflicts only occur at the same depth. Keep embedding shallow; deep embedding chains make selectors hard to trace.
+
+## Embedding `sync.Mutex` is usually a mistake
+
+Embedding a mutex promotes `Lock` and `Unlock` to the public API of your type, letting callers lock it in ways you did not design for. It also means copying your struct copies the mutex, which `go vet` reports as a `copylocks` problem.
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type BadCounter struct {
+	sync.Mutex // exposed Lock/Unlock and copied with the struct
+	n          int
+}
+
+type GoodCounter struct {
+	mu sync.Mutex // unexported named field
+	n  int
+}
+
+func (c *GoodCounter) Inc() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+
+func (c *GoodCounter) Value() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+func main() {
+	var c GoodCounter
+	c.Inc()
+	fmt.Println(c.Value()) // 1
+}
+```
+
+Embed the mutex only when you intentionally want the type to satisfy `sync.Locker` and the struct is never copied.
+
+## Composition over inheritance
+
+Embedding gives reuse without fragile base classes: an outer type can use several embedded components, and each component remains independently testable. Prefer small components with clear responsibilities over deep embedding hierarchies.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Base struct {
+	ID        int
+	CreatedAt time.Time
+}
+
+type Product struct {
+	Base
+	Name  string
+	Price float64
+}
+
+func main() {
+	p := Product{
+		Base:  Base{ID: 7, CreatedAt: time.Now()},
+		Name:  "keyboard",
+		Price: 79.0,
+	}
+	fmt.Println(p.ID, p.Name, p.Price)
+}
+```
+
+This "base model" style is common in ORMs and API types: shared metadata lives in `Base`, while domain fields stay on the outer struct. It is still composition — `Product` is not a `Base` for the purposes of interfaces unless `Base`'s methods are all it needs.
+
+## Common mistakes
+
+- **Treating embedding as inheritance.** There is no virtual dispatch; embedded method calls are static.
+- **Embedding for convenience in exported types.** It leaks every promoted field and method into your API and makes future changes breaking.
+- **Embedding a mutex.** It exposes locking and makes the struct unsafe to copy.
+- **Embedding a nil pointer or nil interface.** Promoted access panics at runtime.
+- **Ignoring ambiguous selectors.** Conflicts at the same depth fail to compile; qualify with the embedded type.
+- **Copying structs that embed locks or other non-copyable state.** Run `go vet` to catch it.
+- **Deep embedding chains.** Three levels of promotion make it hard to tell where a method comes from.
+
+## Best practices
+
+- Embed unexported implementation types when you want promotion without expanding your public API.
+- Prefer named fields for dependencies; embed only when promotion is the point.
+- Keep embedding one level deep.
+- Use `var _ Interface = (*Outer)(nil)` to verify promoted methods satisfy the interface.
+- Do not embed types from other packages in exported structs unless their entire API is acceptable.
+- Use composition with explicit methods when you need control over the exposed surface.
+
+<RelatedTopics
+  links={[
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Fields, literals, and value semantics.' },
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Promoted methods and receiver method sets.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Embedding interfaces and satisfaction checks.' },
+    { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Why mutexes should usually be named fields.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Composition and API design conventions.' },
+  ]}
+/>
+
+## Official references
+
+- [Go language spec: Struct types (embedded fields)](https://go.dev/ref/spec#Struct_types)
+- [Effective Go: Embedding](https://go.dev/doc/effective_go#embedding)
+- [Go language spec: Selectors](https://go.dev/ref/spec#Selectors)
+- [Package `sync`](https://pkg.go.dev/sync)
+- [Go vet: copylocks](https://pkg.go.dev/cmd/vet)

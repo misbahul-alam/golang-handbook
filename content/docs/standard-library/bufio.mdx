@@ -1,0 +1,341 @@
+---
+title: "Bufio"
+description: "Use buffered readers, writers, and scanners to reduce syscalls and process line-oriented data safely in Go."
+---
+
+`bufio` wraps an `io.Reader` or `io.Writer` with an in-memory buffer. Reads and writes hit the underlying resource in
+large chunks instead of one small call at a time, which matters for files, sockets, and anything with per-call overhead.
+The package also provides `Scanner`, a convenient tokenizer for lines, words, and custom delimiters.
+
+## Overview
+
+| Type | Purpose |
+| --- | --- |
+| `bufio.Reader` | Buffered reads with `ReadString`, `ReadBytes`, `ReadLine`, `Peek` |
+| `bufio.Writer` | Buffered writes that must be flushed |
+| `bufio.Scanner` | Token-by-token reading with pluggable split functions |
+| `bufio.ReadWriter` | Combines a reader and a writer |
+| `bufio.SplitFunc` | Signature for custom tokenizers |
+
+The default buffer size is 4096 bytes. `NewReaderSize` and `NewWriterSize` let you choose a size when you know the access
+pattern. Very small buffers defeat the purpose; very large buffers waste memory per connection.
+
+## Scanner
+
+`Scanner` is the default choice for line-oriented input. `Scan` advances to the next token, `Text` returns it as a
+string, `Bytes` returns a slice that is only valid until the next `Scan`, and `Err` reports the first error.
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	const input = "10\n20\nnot-a-number\n30\n"
+	scanner := bufio.NewScanner(strings.NewReader(input))
+
+	sum := 0
+	line := 0
+	for scanner.Scan() {
+		line++
+		value, err := strconv.Atoi(strings.TrimSpace(scanner.Text()))
+		if err != nil {
+			fmt.Printf("line %d: skipping %q\n", line, scanner.Text())
+			continue
+		}
+		sum += value
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "scan:", err)
+		os.Exit(1)
+	}
+	fmt.Println("sum:", sum)
+}
+```
+
+Always check `scanner.Err()`. A scan loop that only checks `Scan` cannot distinguish clean EOF from a read error or a
+token that exceeded the buffer.
+
+Built-in split functions:
+
+| Function | Tokens |
+| --- | --- |
+| `bufio.ScanLines` | Lines with the trailing `\r\n` or `\n` removed (default) |
+| `bufio.ScanWords` | Whitespace-separated words |
+| `bufio.ScanRunes` | One UTF-8 rune per token |
+| `bufio.ScanBytes` | One byte per token |
+
+Custom split functions follow a simple protocol: return the number of bytes to advance, the token, and an error. Return
+`0, nil, nil` to request more data.
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func splitComma(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if atEOF && len(data) == 0 {
+		return 0, nil, nil
+	}
+	if i := strings.IndexByte(string(data), ','); i >= 0 {
+		return i + 1, data[:i], nil
+	}
+	if atEOF {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
+}
+
+func main() {
+	scanner := bufio.NewScanner(strings.NewReader("alpha,beta,gamma"))
+	scanner.Split(splitComma)
+
+	for scanner.Scan() {
+		fmt.Printf("%q\n", scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "scan:", err)
+		os.Exit(1)
+	}
+}
+```
+
+### Scanner buffer limits
+
+`Scanner` starts with a 64 KiB maximum token size (`bufio.MaxScanTokenSize`). A longer line produces
+`bufio.ErrTooLong`, which you will see in logs as `token too long`. Raise the limit with `Buffer`, but keep it bounded:
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	long := strings.Repeat("a", 70*1024)
+
+	scanner := bufio.NewScanner(strings.NewReader(long))
+	if scanner.Scan() {
+		fmt.Println("default scanner read", len(scanner.Text()), "bytes")
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Println("default limit:", err)
+	}
+
+	scanner = bufio.NewScanner(strings.NewReader(long))
+	scanner.Buffer(make([]byte, 64*1024), 1<<20)
+	if scanner.Scan() {
+		fmt.Println("enlarged scanner read", len(scanner.Text()), "bytes")
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "scan:", err)
+		os.Exit(1)
+	}
+}
+```
+
+For unbounded input such as a file with very long JSON records, do not raise the limit forever. Use `bufio.Reader` and
+`ReadString`, or a streaming decoder instead.
+
+## Reader
+
+`bufio.Reader` gives byte-level control. `ReadString` and `ReadBytes` read through a delimiter and include it in the
+result. `Peek` inspects upcoming bytes without consuming them.
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	r := bufio.NewReader(strings.NewReader("first line\nsecond line\nthird"))
+
+	head, err := r.Peek(5)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "peek:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("peek: %q\n", head)
+
+	for {
+		line, err := r.ReadString('\n')
+		if line != "" {
+			fmt.Printf("line: %q\n", line)
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "read:", err)
+			os.Exit(1)
+		}
+	}
+}
+```
+
+`ReadLine` is lower-level and easy to misuse:
+
+- it returns the line **without** the trailing newline;
+- it sets `isPrefix` to true when the line did not fit, requiring another call;
+- the returned slice is only valid until the next read.
+
+`ReadString('\n')` handles the prefix loop internally and is usually the better choice. `ReadLine` is appropriate when
+you want to avoid allocating a string for every line.
+
+Other useful methods:
+
+- `Buffered()` reports how many bytes are already in the buffer.
+- `ReadRune()` decodes one UTF-8 rune.
+- `UnreadByte()` and `UnreadRune()` push back the last read item.
+- `Discard(n)` skips bytes efficiently.
+
+## Writer
+
+`bufio.Writer` batches small writes. Nothing reaches the underlying writer until the buffer fills or `Flush` is called.
+Forgetting `Flush` is the most common bug: the program exits successfully and the file is incomplete.
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	var sink strings.Builder
+	w := bufio.NewWriterSize(&sink, 1024)
+
+	for i := 1; i <= 5; i++ {
+		if _, err := fmt.Fprintf(w, "record %d\n", i); err != nil {
+			fmt.Fprintln(os.Stderr, "write:", err)
+			os.Exit(1)
+		}
+	}
+	fmt.Println("bytes in underlying sink before flush:", sink.Len())
+
+	if err := w.Flush(); err != nil {
+		fmt.Fprintln(os.Stderr, "flush:", err)
+		os.Exit(1)
+	}
+	fmt.Println("bytes after flush:", sink.Len())
+}
+```
+
+The standard pattern for a file is:
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+func main() {
+	f, err := os.Create("output.txt")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "create:", err)
+		os.Exit(1)
+	}
+
+	w := bufio.NewWriter(f)
+	if _, err := w.WriteString("hello\n"); err != nil {
+		fmt.Fprintln(os.Stderr, "write:", err)
+		os.Exit(1)
+	}
+	if err := w.Flush(); err != nil {
+		fmt.Fprintln(os.Stderr, "flush:", err)
+		os.Exit(1)
+	}
+	if err := f.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, "close:", err)
+		os.Exit(1)
+	}
+	fmt.Println("wrote output.txt")
+}
+```
+
+`Available()` reports free buffer space, and `Buffered()` reports pending bytes. `Reset` discards buffered data and
+points the writer at a new destination; it does **not** flush.
+
+## Performance notes
+
+Buffering helps most when the underlying operation is expensive per call:
+
+- writing log lines to a file one `Write` at a time;
+- reading a large text file line by line with `ReadString`;
+- copying a network stream in small protocol messages.
+
+Buffering hurts when it adds latency without reducing cost, for example a CLI that prints one prompt and expects it to
+appear immediately. In that case write directly to `os.Stdout` or flush after the prompt.
+
+<Callout type="warn" title="Scanner is not a parser">
+`Scanner` splits tokens; it does not understand quoting, escaping, or nested structures. For CSV use `encoding/csv`, for
+JSON use `encoding/json`, and for shell-like syntax use a real parser.
+</Callout>
+
+## Common mistakes
+
+| Mistake | Problem | Fix |
+| --- | --- | --- |
+| Not calling `Flush` | Buffered writes are lost | Flush before closing, check the error |
+| Ignoring `scanner.Err()` | Read errors look like normal EOF | Always check after the loop |
+| Assuming default token size is unlimited | `ErrTooLong` on long lines | Call `Buffer` with a sane maximum |
+| Keeping `scanner.Bytes()` | The slice is reused on the next `Scan` | Copy it or use `Text` |
+| Using `ReadLine` without `isPrefix` | Truncated long lines | Loop while `isPrefix` is true |
+| Wrapping an already buffered reader | Double buffering wastes memory | Buffer once at the boundary |
+| Flushing after every write | Defeats buffering | Flush at logical boundaries |
+
+## Best practices
+
+- Create the buffered wrapper once, at the point where data enters or leaves your code.
+- Prefer `Scanner` for line protocols and `Reader` for binary or delimiter-heavy formats.
+- Set buffer sizes from measured behavior, not guesses; the defaults are reasonable.
+- Always check `Err` and `Flush` errors and wrap them with context.
+- Do not retain `Bytes` results beyond the current iteration.
+- Close the underlying file after flushing the writer.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'IO', href: '/docs/standard-library/io', description: 'The Reader and Writer contracts bufio builds on.' },
+    { title: 'OS', href: '/docs/standard-library/os', description: 'Files and standard streams that are commonly buffered.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'String splitting and trimming used with scanner tokens.' },
+    { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'Streaming decoders for structured input.' },
+    { title: 'Bytes', href: '/docs/standard-library/bytes', description: 'In-memory buffers and byte readers.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `bufio`](https://pkg.go.dev/bufio)
+- [`bufio.Scanner`](https://pkg.go.dev/bufio#Scanner)
+- [`bufio.Reader`](https://pkg.go.dev/bufio#Reader)
+- [`bufio.Writer`](https://pkg.go.dev/bufio#Writer)
+- [`bufio.MaxScanTokenSize`](https://pkg.go.dev/bufio#MaxScanTokenSize)

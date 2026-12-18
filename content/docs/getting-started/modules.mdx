@@ -1,0 +1,239 @@
+---
+title: "Modules"
+description: "Create Go modules, add and upgrade dependencies, understand go.mod and go.sum, and publish reusable packages."
+---
+
+Go modules are the standard system for defining a project's identity, managing its dependencies, and
+building reproducible binaries. Every modern Go project has a `go.mod` file at its root.
+
+## Overview
+
+A **module** is a collection of Go packages released, versioned, and distributed together. A **package** is
+a directory of Go source files sharing a name. The module's root defines the module path, for example
+`github.com/acme/orders`, and all packages inside the module are imported using that prefix.
+
+```text
+orders/
+├── go.mod                     module github.com/acme/orders
+├── go.sum                     checksums for downloaded modules
+├── main.go                    package main        → github.com/acme/orders
+└── internal/
+    └── pricing/
+        └── pricing.go         package pricing     → github.com/acme/orders/internal/pricing
+```
+
+## Creating a module
+
+Run this inside your project directory (usually next to your VCS root):
+
+```bash
+go mod init github.com/acme/orders
+```
+
+The generated `go.mod` looks like:
+
+```text
+module github.com/acme/orders
+
+go 1.24.0
+```
+
+The `go` directive sets the minimum Go version required to build the module. It also controls the language
+semantics the compiler applies (for example, Go 1.22 loop variable semantics).
+
+## Adding dependencies
+
+Use `go get` to add a dependency and record its version:
+
+```bash
+go get github.com/google/uuid@latest
+go get github.com/stretchr/testify@v1.9.0
+```
+
+You can also import the package in code and run `go mod tidy`, which resolves imports and updates `go.mod`
+and `go.sum`:
+
+```bash
+go mod tidy
+```
+
+`go mod tidy` is the canonical way to keep a module clean:
+
+- Adds modules required by imports in any build configuration.
+- Removes modules no longer imported.
+- Updates `go.sum` with checksums for the modules in use.
+
+Run it after adding or removing imports, and commit both `go.mod` and `go.sum`.
+
+## The anatomy of go.mod
+
+```text
+module github.com/acme/orders
+
+go 1.24.0
+
+toolchain go1.24.1
+
+require (
+    github.com/google/uuid v1.6.0
+    github.com/jackc/pgx/v5 v5.7.2
+)
+
+require (
+    golang.org/x/crypto v0.31.0 // indirect
+)
+
+replace github.com/acme/internal-lib => ../internal-lib
+```
+
+| Directive | Meaning |
+| --- | --- |
+| `module` | Module path used as the import prefix |
+| `go` | Minimum Go version and language semantics |
+| `toolchain` | Optional suggested toolchain version |
+| `require` | Dependency module and selected version |
+| `// indirect` | Dependency not imported directly by this module's packages |
+| `replace` | Redirects a module path to another path or local directory |
+| `exclude` | Prevents a specific version from being selected |
+| `retract` | Marks versions of *your* module as unfit for use |
+
+The `require` block can contain two groups: direct dependencies (no comment) and indirect dependencies
+(annotated with `// indirect`).
+
+## go.sum and integrity
+
+`go.sum` contains cryptographic checksums (SHA-256) of module content and `go.mod` files. When the `go`
+command downloads a module, it verifies the checksum against `go.sum` and the Go checksum database
+(`sum.golang.org`). This protects against tampering and unexpected changes.
+
+- Always commit `go.sum` for applications and libraries.
+- Never edit `go.sum` by hand; let `go mod tidy` or `go get` update it.
+- In private environments, configure `GOPRIVATE`, `GONOSUMDB`, or `GOPROXY` instead of disabling checks.
+
+## Semantic versioning and major versions
+
+Module versions follow semantic versioning: `vMAJOR.MINOR.PATCH` (for example `v1.6.0`).
+
+- `v0.x.y` — unstable development; no compatibility guarantees.
+- `v1.x.y` and above — backwards-compatible within the same major version.
+- **v2 and above must change the module path** by appending the major version, for example:
+
+```text
+module github.com/acme/orders/v2
+```
+
+Importers then use `github.com/acme/orders/v2`. This rule lets multiple major versions coexist in a build.
+
+### Version queries with go get
+
+```bash
+go get example.com/pkg@latest    # newest version
+go get example.com/pkg@v1.4.2    # exact version
+go get example.com/pkg@none      # remove the requirement
+go get example.com/pkg@main      # branch head (development only)
+go get -u ./...                  # upgrade direct + indirect deps in the module
+```
+
+Avoid `@latest` in automation; pin versions in `go.mod` and let upgrade tools open pull requests.
+
+## Minimal version selection
+
+Go uses **Minimal Version Selection (MVS)**: the build uses the highest version requested by any module
+in the graph. If your module requires `v1.4.0` and a dependency requires `v1.6.0`, Go selects `v1.6.0`.
+There is no conflict resolution dialog and no lockfile separate from `go.mod` + `go.sum`.
+
+To inspect the selected versions:
+
+```bash
+go list -m all
+
+# Find modules with available updates
+go list -m -u all
+```
+
+## Private modules and proxies
+
+By default, Go downloads modules through `GOPROXY`, usually `https://proxy.golang.org,direct`. For private
+repositories:
+
+```bash
+go env -w GOPRIVATE=github.com/acme/*
+go env -w GONOSUMDB=github.com/acme/*
+```
+
+With `GOPRIVATE` set, Go fetches those modules directly from the VCS and skips the public proxy and checksum
+database. For a corporate proxy:
+
+```bash
+go env -w GOPROXY=https://proxy.acme.internal,https://proxy.golang.org,direct
+```
+
+## Replacing dependencies
+
+During local development you can point a module at a local directory:
+
+```bash
+go mod edit -replace github.com/acme/internal-lib=../internal-lib
+```
+
+Use `replace` sparingly: replacements are ignored when your module is used as a dependency by another
+module, so they affect only builds rooted at your module. Prefer [workspaces](/docs/getting-started/go-workspace)
+for local multi-module development.
+
+## Practical example: using a dependency
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+)
+
+func main() {
+	id := uuid.New()
+	fmt.Println("generated id:", id)
+}
+```
+
+```bash
+go mod init example.com/orders
+go get github.com/google/uuid@latest
+go mod tidy
+go run .
+```
+
+Each run prints a new random UUIDv4, for example `generated id: 5f0c1a2e-7d29-4d1a-9c3a-1b3c2f8d4e11`.
+
+## Common mistakes
+
+- **Editing `go.mod` manually for routine changes.** Prefer `go get`, `go mod tidy`, and `go mod edit`.
+- **Forgetting to commit `go.sum`.** Builds then fail with missing checksum entries or require network access.
+- **Importing package paths without matching module paths.** The import prefix must match the `module` line
+  (including `/v2` for major versions).
+- **Using `@latest` in Dockerfiles or CI.** Pin the version to keep builds reproducible.
+- **Confusing bundled modules with `vendor/`.** If a `vendor/` directory exists, the `go` command uses it by
+  default; regenerate with `go mod vendor` after changing dependencies.
+- **Copying a nested module's files without updating its `go.mod`.** Check `go list ./...` to see which
+  packages belong to the current module.
+
+## Best practices
+
+- Run `go mod tidy` before committing and verify a clean diff.
+- Keep the `go` directive at the minimum version you actually support.
+- Upgrade dependencies deliberately, reading release notes for breaking changes.
+- Use `govulncheck ./...` in CI to detect known vulnerabilities.
+- Choose module paths that match the eventual repository URL.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Develop multiple modules together with go.work.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where to place packages, commands, and internal code.' }, { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'MVS, upgrades, vendoring, and vulnerability scanning in depth.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command subcommands for modules and more.' }]} />
+
+## Official references
+
+- [Go Modules Reference](https://go.dev/ref/mod)
+- [Using Go Modules](https://go.dev/blog/using-go-modules)
+- [Tutorial: Create a Go module](https://go.dev/doc/tutorial/create-module)
+- [Managing dependencies](https://go.dev/doc/modules/managing-dependencies)
+- [Module version numbering](https://go.dev/doc/modules/version-numbers)

@@ -1,0 +1,372 @@
+---
+title: "Observability with OpenTelemetry"
+description: "Instrument Go services with OpenTelemetry: tracer and meter providers, OTLP exporters, manual spans, context propagation and HTTP middleware."
+---
+
+OpenTelemetry is the vendor-neutral standard for traces, metrics and logs. In Go it is a set of modules rather than one package: an API you call from application code (`go.opentelemetry.io/otel`), SDK implementations (`go.opentelemetry.io/otel/sdk/...`), OTLP exporters, and contrib instrumentation such as `otelhttp`. Your code emits telemetry against the API; configuration decides where it goes.
+
+<PackageCard
+  name="OpenTelemetry Go"
+  description="Vendor-neutral observability APIs, SDKs and instrumentation for traces, metrics and logs in Go."
+  repo="https://github.com/open-telemetry/opentelemetry-go"
+  docs="https://opentelemetry.io/docs/languages/go/"
+  install="go get go.opentelemetry.io/otel"
+  importPath="go.opentelemetry.io/otel"
+  tags={['Observability', 'Tracing', 'Metrics']}
+/>
+
+## Installation
+
+The API module is small; the SDK, exporters and instrumentation are separate modules you add as needed:
+
+```bash
+go get go.opentelemetry.io/otel \
+	go.opentelemetry.io/otel/sdk \
+	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp \
+	go.opentelemetry.io/otel/sdk/metric \
+	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp \
+	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
+```
+
+Run `go mod tidy` afterwards. Each import path is its own Go module with its own version, so they are upgraded independently.
+
+## Go version support
+
+OpenTelemetry Go modules have their own `go.mod` files and their minimum Go version changes between releases. Check the `go.mod` of each module you import and read the release notes before upgrading; do not assume that pinning `go.opentelemetry.io/otel` determines the requirements of the SDK or exporters.
+
+## Core concepts
+
+| Concept | Package / type | Role |
+| --- | --- | --- |
+| API | `go.opentelemetry.io/otel` | Global facades: `otel.Tracer`, `otel.Meter`, `otel.SetTracerProvider`, propagator getters and setters |
+| Tracer provider | `go.opentelemetry.io/otel/sdk/trace` (`sdktrace`) | Owns sampling, batching and exporters for spans |
+| Tracer | `trace.Tracer` | Creates spans; obtain with `otel.Tracer("name")` or `tp.Tracer("name")` |
+| Span | `trace.Span` | Unit of work with a name, attributes, events, status and timestamps |
+| Meter provider | `go.opentelemetry.io/otel/sdk/metric` (`sdkmetric`) | Collects instruments and exports metric data |
+| Meter and instruments | `go.opentelemetry.io/otel/metric` | `Int64Counter`, `Float64Histogram`, `Int64UpDownCounter`, `Int64ObservableGauge`, etc. |
+| Exporter | `.../exporters/otlp/otlptrace/otlptracehttp`, `.../otlpmetrichttp` | Sends telemetry over OTLP/HTTP to a collector or compatible backend |
+| Propagator | `go.opentelemetry.io/otel/propagation` | Injects and extracts trace context across process boundaries, e.g. W3C `traceparent` |
+| Resource | `go.opentelemetry.io/otel/sdk/resource` | Immutable attributes describing the process, e.g. `service.name` and `service.version` |
+
+### API stability
+
+Traces and metrics are the longest-standing signals in the Go SDK. Logs arrived later and have moved through their own stability stages, and individual modules (exporters, bridges, instrumentation, semantic conventions) are versioned separately. Before adopting a signal or a contrib package in production, check its current status in the repository's release notes rather than assuming it matches the tracing API.
+
+## Setting up tracing
+
+Setup is five steps:
+
+1. Create an exporter, for example `otlptracehttp.New(ctx)`.
+2. Build a `resource` describing the service.
+3. Create a `sdktrace.TracerProvider` with a batcher, the resource and a sampler.
+4. Register it globally with `otel.SetTracerProvider(tp)`.
+5. Register a propagator with `otel.SetTextMapPropagator(...)`.
+
+By default the OTLP HTTP exporter sends to `localhost:4318`. Standard `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` environment variables configure it, which is why production binaries rarely hardcode an endpoint.
+
+## Practical examples
+
+### A complete instrumented HTTP service
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+)
+
+func setupOTel(ctx context.Context) (func(context.Context) error, error) {
+	exporter, err := otlptracehttp.New(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("create OTLP exporter: %w", err)
+	}
+
+	res, err := resource.New(ctx,
+		resource.WithAttributes(
+			semconv.ServiceName("checkout-api"),
+			semconv.ServiceVersion("1.4.0"),
+		),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create resource: %w", err)
+	}
+
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(exporter),
+		sdktrace.WithResource(res),
+		// Sample 10% of new traces, but honor the parent's sampling decision.
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0.1))),
+	)
+
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+
+	return tp.Shutdown, nil
+}
+
+func handleCheckout(w http.ResponseWriter, r *http.Request) {
+	ctx, span := otel.Tracer("checkout-api").Start(r.Context(), "handleCheckout")
+	defer span.End()
+
+	cartID := r.URL.Query().Get("cart")
+	span.SetAttributes(
+		attribute.String("http.route", "/checkout"),
+		attribute.String("cart.id", cartID),
+	)
+
+	if err := chargeCard(ctx, cartID); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "charge failed")
+		http.Error(w, "payment failed", http.StatusInternalServerError)
+		return
+	}
+
+	span.SetStatus(codes.Ok, "")
+	w.WriteHeader(http.StatusAccepted)
+	_, _ = w.Write([]byte("accepted\n"))
+}
+
+func chargeCard(ctx context.Context, cartID string) error {
+	_, span := otel.Tracer("checkout-api").Start(ctx, "chargeCard")
+	defer span.End()
+
+	span.SetAttributes(attribute.String("cart.id", cartID))
+	time.Sleep(15 * time.Millisecond) // stands in for a payment API call
+
+	if cartID == "" {
+		err := errors.New("missing cart id")
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "missing cart id")
+		return err
+	}
+	return nil
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	shutdownOtel, err := setupOTel(ctx)
+	if err != nil {
+		log.Fatalf("setup telemetry: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/checkout", handleCheckout)
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           otelhttp.NewHandler(mux, "checkout-api"),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		log.Println("listening on :8080")
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("server: %v", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("http shutdown: %v", err)
+	}
+	if err := shutdownOtel(shutdownCtx); err != nil {
+		log.Printf("telemetry shutdown: %v", err)
+	}
+}
+```
+
+Notes on the example:
+
+- `otelhttp.NewHandler` starts a server span for every request, extracts incoming W3C trace context through the global propagator, and records method, route and status code.
+- `span.End()` must run for every started span; `defer` is the reliable way. A span that never ends is never exported.
+- `span.RecordError` attaches an exception event; `span.SetStatus(codes.Error, ...)` marks the span as failed. Do both at the boundary where the error is handled.
+- The semantic convention import is versioned (`semconv/v1.26.0`). Newer releases add new `semconv/vX.Y.Z` packages, and helper forms such as `semconv.ServiceName("...")` versus `semconv.ServiceNameKey.String("...")` vary across versions — pick the version that matches your SDK release.
+
+### Metrics with an instrument
+
+```go title="metrics.go"
+package main
+
+import (
+	"context"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+)
+
+func newOrderCounter() (metric.Int64Counter, error) {
+	return otel.Meter("checkout-api").Int64Counter("checkout.orders",
+		metric.WithDescription("Number of checkout attempts."),
+		metric.WithUnit("{order}"),
+	)
+}
+
+func recordOrder(ctx context.Context, counter metric.Int64Counter, ok bool) {
+	result := "ok"
+	if !ok {
+		result = "failed"
+	}
+	counter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+}
+```
+
+Instruments are created once at startup from `otel.Meter("scope-name")`. Recording uses a context plus `metric.WithAttributes`. To export them, install a meter provider with `sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exporter)))` and call `otel.SetMeterProvider(mp)`, where `exporter` comes from `otlpmetrichttp.New(ctx)`. Like the tracer provider, it should be shut down on exit to flush the final batch. Avoid attribute values with unbounded cardinality such as user IDs or raw URLs.
+
+### Outgoing HTTP calls and current-span helpers
+
+```go title="client.go"
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+)
+
+func newHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
+		Timeout:   5 * time.Second,
+	}
+}
+
+func fetchPrice(ctx context.Context, client *http.Client, sku string) (int, error) {
+	ctx, span := otel.Tracer("checkout-api").Start(ctx, "fetchPrice")
+	defer span.End()
+	span.SetAttributes(attribute.String("sku", sku))
+
+	endpoint := "http://pricing:8081/price?sku=" + url.QueryEscape(sku)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request")
+		return 0, err
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "pricing request failed")
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode))
+	return resp.StatusCode, nil
+}
+
+func annotate(ctx context.Context, userID string) {
+	// Retrieve the span started by middleware without passing it explicitly.
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("user.id", userID))
+}
+```
+
+`otelhttp.NewTransport` wraps the standard `http.RoundTripper`: it injects `traceparent` into outgoing requests using the request context and creates a client span. Libraries that already accept a `context.Context` propagate automatically; functions that do not (some older drivers or raw goroutine helpers) break the chain unless you pass the context along.
+
+## Context propagation
+
+A trace is stitched together by the context, not by goroutine-local state. `tracer.Start(ctx, "name")` returns a new context carrying the span; pass that context to every call that should be a child. When work fans out:
+
+- For sequential calls, reuse the returned `ctx`.
+- For independent child spans, start each span from the parent `ctx` and wait for them before ending the parent, usually with `sync.WaitGroup`.
+- For background work that outlives the request, detach the span (`trace.ContextWithSpan(context.Background(), span)`) and mark it explicitly; never pass a cancelled request context into a long-lived worker.
+- Across HTTP or gRPC boundaries, the propagator serialises `traceparent` and `tracestate`. Both sides must register compatible propagators.
+
+`otelhttp.NewHandler` accepts options such as `otelhttp.WithSpanNameFormatter` to rename spans (for example to `METHOD route`) and `otelhttp.WithFilter` to skip health checks.
+
+## Production use cases
+
+- Microservice request tracing where a single user action fans out across HTTP, gRPC and database calls.
+- Correlating application logs with traces: log `trace_id` and `span_id` (or bridge `log/slog` through the OpenTelemetry slog handler) and jump from logs to traces.
+- Latency and error-rate metrics exported to a managed backend alongside traces.
+- Standardising telemetry across services written by different teams so one collector and one backend configuration serve all of them.
+
+## Best practices
+
+- **Instrument at the edges and at meaningful units of work.** Name spans after operations (`chargeCard`, `SELECT users`) rather than method-level noise.
+- **Follow semantic conventions.** Use standard attribute names such as `http.request.method`, `http.response.status_code`, `db.system` and `service.name` so dashboards and backends understand your data.
+- **Keep cardinality bounded.** Never put unbounded identifiers, emails, raw query strings or error messages into metric attributes; high-cardinality attributes belong on spans.
+- **Sample deliberately.** `ParentBased(TraceIDRatioBased(0.1))` keeps a consistent decision across a trace; head sampling cannot see whether a trace will contain an error, so consider tail sampling in the collector.
+- **Always set a propagator.** Forgetting `SetTextMapPropagator` is the most common cause of disconnected traces between services.
+- **Shut down providers.** `tp.Shutdown(ctx)` flushes batched spans; without it the last seconds of telemetry are lost on exit.
+- **Use batch exporters in production.** `WithBatcher` reduces per-span overhead compared with `WithSyncer`.
+- **Prefer the API in libraries.** Libraries should accept a `TracerProvider`/`MeterProvider` or use the global API and never configure exporters themselves.
+- **Do not create a provider per request.** Providers and instruments are long-lived; `Int64Counter` is safe for concurrent use.
+
+## Limitations
+
+- Module sprawl: API, SDK, exporters, instrumentation and bridges are separate modules with independent versions and Go requirements.
+- API and instrumentation churn: semantic conventions and contrib packages evolve faster than the core API, and generated semconv packages are versioned with breaking naming changes across releases.
+- Logs support in the Go SDK is less mature than traces and metrics; check current status before depending on it for critical pipelines.
+- Head-based sampling can drop interesting traces; tail sampling requires a collector.
+- The global provider pattern is convenient but global; tests that install providers should restore or use explicit providers.
+- OTLP export adds CPU and network overhead; batching and sampling are not optional at high throughput.
+- Not a backend. OpenTelemetry produces telemetry; storing, querying and alerting require a compatible backend.
+
+## Alternatives and ecosystem
+
+| Option | Trade-off |
+| --- | --- |
+| OpenTelemetry + OTLP collector | Portable across backends; extra collector to operate |
+| Vendor-specific agent or SDK | Fastest path to one vendor's features; code couples to that vendor |
+| Prometheus client_golang only | Simple metrics and mature ecosystem; no distributed tracing |
+| OpenTracing / OpenCensus | Predecessors merged into OpenTelemetry; do not start new projects on them |
+
+Typical backends accepting OTLP include open-source stacks such as Jaeger, Tempo, Prometheus and Loki, and commercial observability platforms. The application code in this page stays the same when the backend changes.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Prometheus', href: '/docs/essential-packages/prometheus', description: 'Metrics with client_golang and the differences from OpenTelemetry metrics.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'How trace context travels through function calls.' },
+    { title: 'zap', href: '/docs/essential-packages/zap', description: 'Correlating structured logs with trace and span IDs.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The server and client otelhttp instruments.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Recording errors on spans without double logging.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/open-telemetry/opentelemetry-go](https://github.com/open-telemetry/opentelemetry-go)
+- Go documentation: [opentelemetry.io/docs/languages/go](https://opentelemetry.io/docs/languages/go/)
+- API package: [pkg.go.dev/go.opentelemetry.io/otel](https://pkg.go.dev/go.opentelemetry.io/otel)
+- Trace SDK: [pkg.go.dev/go.opentelemetry.io/otel/sdk/trace](https://pkg.go.dev/go.opentelemetry.io/otel/sdk/trace)
+- OTLP HTTP trace exporter: [pkg.go.dev/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp](https://pkg.go.dev/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp)
+- `otelhttp`: [pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp)
+- OpenTelemetry specifications: [opentelemetry.io/docs/specs](https://opentelemetry.io/docs/specs/)

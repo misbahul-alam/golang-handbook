@@ -1,0 +1,277 @@
+---
+title: "Fuzz Testing"
+description: "Use Go native fuzzing to find edge cases automatically, manage seed corpora, and turn crashes into regression tests."
+---
+
+Fuzzing feeds a function thousands of generated inputs looking for panics, failed assertions, and unexpected behavior. Go has native fuzzing since Go 1.18: a fuzz test is a `_test.go` function named `FuzzXxx` that the `go test` tool can either run over its seed corpus or explore with generated inputs.
+
+## Overview
+
+A fuzz test has three parts:
+
+1. **Seed corpus** — known interesting inputs added with `f.Add`.
+2. **Fuzz target** — a callback that receives generated values and checks properties.
+3. **Corpus files** — inputs saved under `testdata/fuzz/` that `go test` replays.
+
+```go
+func FuzzXxx(f *testing.F) {
+	f.Add("seed") // typed to match the fuzz target's parameters
+	f.Fuzz(func(t *testing.T, s string) {
+		// Check a property of the code under test.
+	})
+}
+```
+
+Fuzzing complements table-driven tests: the table encodes cases you thought of, fuzzing searches for cases you did not.
+
+## A first fuzz target
+
+The canonical example checks that reversing a string twice returns the original:
+
+```go title="reverse.go"
+package text
+
+// Reverse returns s with its runes in reverse order.
+func Reverse(s string) string {
+	r := []rune(s)
+	for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+		r[i], r[j] = r[j], r[i]
+	}
+	return string(r)
+}
+```
+
+```go title="reverse_test.go"
+package text
+
+import (
+	"testing"
+	"unicode/utf8"
+)
+
+func FuzzReverse(f *testing.F) {
+	seeds := []string{"Hello, world", " ", "!12345", "héllo"}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, orig string) {
+		rev := Reverse(orig)
+		doubleRev := Reverse(rev)
+		if orig != doubleRev {
+			t.Errorf("Reverse(Reverse(%q)) = %q", orig, doubleRev)
+		}
+		if utf8.ValidString(orig) && !utf8.ValidString(rev) {
+			t.Errorf("Reverse(%q) = %q, which is invalid UTF-8", orig, rev)
+		}
+	})
+}
+```
+
+A rune-based `Reverse` passes both properties. A byte-based implementation would fail the UTF-8 check on multi-byte input, which is exactly the kind of bug fuzzing finds quickly.
+
+## Fuzzing parsers and validators
+
+Parsers are the highest-value fuzz target in most codebases: they take untrusted input, contain loops and bounds arithmetic, and must never panic. The property is usually "either return an error or return a valid value", never "return a specific error message".
+
+```go title="port.go"
+package text
+
+import (
+	"errors"
+	"strconv"
+)
+
+var ErrInvalidPort = errors.New("invalid port")
+
+// ParsePort parses a TCP port number in the range 1-65535.
+func ParsePort(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, ErrInvalidPort
+	}
+	if n < 1 || n > 65535 {
+		return 0, ErrInvalidPort
+	}
+	return n, nil
+}
+```
+
+```go title="port_test.go"
+package text
+
+import (
+	"strconv"
+	"testing"
+)
+
+func FuzzParsePort(f *testing.F) {
+	for _, seed := range []string{"1", "80", "8080", "65535", "0", "65536", "abc", "-1", ""} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, s string) {
+		port, err := ParsePort(s)
+		if err != nil {
+			return // invalid input must produce an error, not a panic
+		}
+		if port < 1 || port > 65535 {
+			t.Fatalf("ParsePort(%q) = %d, outside 1-65535", s, port)
+		}
+
+		// Round-trip property: the canonical decimal form parses back to the same value.
+		canonical := strconv.Itoa(port)
+		again, err := ParsePort(canonical)
+		if err != nil {
+			t.Fatalf("ParsePort(%q) failed for canonical form %q: %v", s, canonical, err)
+		}
+		if again != port {
+			t.Fatalf("ParsePort(%q) = %d, reparsed as %d", canonical, port, again)
+		}
+	})
+}
+```
+
+Note that the target returns early on error. Fuzzing is about invariants that must hold for all inputs, not about enumerating every rejection.
+
+## Running fuzz tests
+
+```bash
+# Run the seed corpus only (this is what plain go test does).
+go test -run=FuzzParsePort ./...
+
+# Fuzz for 30 seconds.
+go test -fuzz=FuzzParsePort -fuzztime=30s ./...
+
+# Fuzz for a fixed number of executions.
+go test -fuzz=FuzzParsePort -fuzztime=100000x ./...
+```
+
+Only one fuzz target runs per invocation; the `-fuzz` pattern must match exactly one function. Plain `go test ./...` always runs the seed corpus, so fuzz targets double as regular tests.
+
+While fuzzing, the tool prints progress and reports new interesting inputs. A failure from the reverse target looks like this:
+
+```text
+--- FAIL: FuzzReverse (0.01s)
+    --- FAIL: FuzzReverse (0.00s)
+        reverse_test.go:19: Reverse produced invalid UTF-8 string "\xa9\x62"
+FAIL
+```
+
+The failing input is written to `testdata/fuzz/FuzzReverse/` and replayed by every subsequent `go test`, turning the crash into a permanent regression test.
+
+## The corpus
+
+Seed values can be added in code or as files. Generated failures are also saved as corpus files. The format is textual, so seeds can be added by hand:
+
+```text title="testdata/fuzz/FuzzParsePort/9f3c2b1a"
+go test fuzz v1
+string("999999999999999999999999")
+```
+
+The format is a `go test fuzz v1` header followed by one value per fuzz target parameter. Do not edit these files by hand unless you are intentionally adding a seed; commit them so the whole team replays the same cases.
+
+| Location | Purpose | Committed |
+|---|---|---|
+| `f.Add(...)` calls | Small, readable seed values | Yes, in code |
+| `testdata/fuzz/FuzzXxx/` | Crash reproducers and expanded seeds | Yes |
+| `$GOCACHE/fuzz` | Working corpus during a fuzz run | No |
+
+## Supported types
+
+The fuzz target may take any combination of these types:
+
+| Category | Types |
+|---|---|
+| Strings and bytes | `string`, `[]byte` |
+| Signed integers | `int`, `int8`, `int16`, `int32`, `int64`, `rune` |
+| Unsigned integers | `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `byte` |
+| Floating point | `float32`, `float64` |
+| Boolean | `bool` |
+
+Structs, pointers, maps, slices of non-byte types, and interfaces are not supported. To fuzz a structured input, encode it into `[]byte` or `string` and decode inside the target, or fuzz the individual fields as separate parameters.
+
+## Properties worth fuzzing
+
+Good properties are cheap to check and hard to satisfy accidentally:
+
+- **Round-trip:** `Decode(Encode(x)) == x`, `Parse(Format(v)) == v`.
+- **Idempotence:** `Normalize(Normalize(s)) == Normalize(s)`.
+- **Invariants:** output is valid UTF-8, sorted, within bounds, or has the same length as the input.
+- **No panic:** the target must return an error or a value, never crash.
+- **Agreement:** a fast implementation matches a slow reference implementation.
+- **Error discipline:** if no error is returned, the value must satisfy the documented contract.
+
+```go title="normalize_test.go"
+package text
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Normalize collapses runs of whitespace and trims the result.
+func Normalize(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func FuzzNormalize(f *testing.F) {
+	f.Add("  hello   world  ")
+	f.Add("\t\n")
+	f.Fuzz(func(t *testing.T, s string) {
+		got := Normalize(s)
+
+		if utf8.ValidString(s) && !utf8.ValidString(got) {
+			t.Fatalf("Normalize(%q) produced invalid UTF-8", s)
+		}
+		if got != strings.TrimSpace(got) {
+			t.Errorf("Normalize(%q) = %q has leading or trailing space", s, got)
+		}
+		if strings.Contains(got, "  ") {
+			t.Errorf("Normalize(%q) = %q contains repeated spaces", s, got)
+		}
+		if again := Normalize(got); again != got {
+			t.Errorf("Normalize is not idempotent: %q -> %q", got, again)
+		}
+	})
+}
+```
+
+## Limitations and cautions
+
+- **Input size.** The fuzzer can generate large inputs. If your function is quadratic or allocates heavily, cap the input size at the top of the target: `if len(s) > 1<<16 { t.Skip("input too large") }`.
+- **Non-determinism.** A target that reads the clock, uses randomness, or touches the network produces unreproducible failures. Inject those dependencies.
+- **State.** Fuzz targets run in parallel worker processes and must not depend on shared mutable state or execution order.
+- **No `t.Parallel`.** The fuzz target must not call `t.Parallel`; the fuzzer manages concurrency.
+- **Mutation quality.** The fuzzer is coverage-guided but not exhaustive. Add seeds for formats with checksums or magic bytes so mutations start from valid structures.
+- **Runtime.** Fuzzing for hours finds more, but a 30-second run in CI on changed packages catches most regressions. Run longer nightly.
+
+## Best practices
+
+1. **Commit failing inputs.** `testdata/fuzz` entries are the cheapest regression tests you will ever write.
+2. **Keep seeds minimal but representative.** One valid example, one boundary value, one malformed input.
+3. **Assert properties, not messages.** Error text is not a contract; behavior is.
+4. **Fuzz the public entry point.** Internal helpers change; the API surface is what receives hostile input.
+5. **Bound resource use.** Cap input length and avoid unbounded loops in the target.
+6. **Run seeds in normal CI and fuzzing on a schedule.** `go test ./...` covers regressions; a nightly `-fuzztime=10m` job explores new space.
+7. **Treat a fuzz crash as a bug in the code, not in the test**, unless the property itself is wrong.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Test functions, helpers, and examples.' },
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Encode the cases you already know.' },
+    { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Measure performance of the code you fuzz.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Design errors that fuzz targets can assert on.' },
+  ]}
+/>
+
+## Official references
+
+- [Go blog: Fuzzing is Beta Ready](https://go.dev/blog/fuzz-beta)
+- [Go tutorial: Fuzzing](https://go.dev/doc/tutorial/fuzz)
+- [Package `testing`: fuzzing](https://pkg.go.dev/testing#hdr-Fuzzing)
+- [Go 1.18 release notes](https://go.dev/doc/go1.18)
+- [`go test` flags](https://pkg.go.dev/cmd/go#hdr-Testing_flags)

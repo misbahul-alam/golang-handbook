@@ -1,0 +1,212 @@
+---
+title: "Installation"
+description: "Install the Go toolchain on macOS, Linux, or Windows and verify your development environment."
+---
+
+This page walks through installing Go, verifying it works, and setting up the editor tooling you need for a
+comfortable workflow. The official installers are the most reliable way to get started; package managers are
+convenient alternatives.
+
+## Overview
+
+The Go distribution includes the compiler, linker, standard library, and the `go` command. Installing Go
+means placing it on your `PATH` so you can run `go version` from any terminal.
+
+Before installing, check whether Go is already present:
+
+```bash
+go version
+```
+
+If the command prints a version such as `go version go1.24.0 linux/amd64`, Go is installed. Otherwise, follow
+the instructions for your platform below.
+
+## Recommended: official installers
+
+Download the latest stable release from [go.dev/dl](https://go.dev/dl/). The official installers handle
+`PATH` configuration for you.
+
+### macOS
+
+1. Download the macOS installer (`.pkg`) from [go.dev/dl](https://go.dev/dl/).
+2. Open the package and follow the prompts. Go is installed to `/usr/local/go` and added to your `PATH` via
+   `/etc/paths.d/go`.
+
+With Homebrew you can alternatively run:
+
+```bash
+brew install go
+```
+
+### Linux
+
+1. Download the latest Linux tarball from [go.dev/dl](https://go.dev/dl/), for example `go1.24.0.linux-amd64.tar.gz`.
+2. Remove any previous installation and extract the archive to `/usr/local`:
+
+```bash
+sudo rm -rf /usr/local/go
+sudo tar -C /usr/local -xzf go1.24.0.linux-amd64.tar.gz
+```
+
+3. Add Go's `bin` directory to your `PATH` by appending this line to `~/.profile` or `~/.bashrc`:
+
+```bash
+export PATH=$PATH:/usr/local/go/bin
+```
+
+4. Reload your shell configuration and verify the installation:
+
+```bash
+source ~/.profile
+go version
+```
+
+Replace the archive filename with the exact file you downloaded, and choose the architecture that matches
+your machine (`amd64` or `arm64`).
+
+### Windows
+
+1. Download the Windows `.msi` installer from [go.dev/dl](https://go.dev/dl/).
+2. Run the installer. Go is installed to `C:\Program Files\Go` and `GOPATH` defaults to `%USERPROFILE%\go`.
+3. Open a new PowerShell or Command Prompt window and verify:
+
+```powershell
+go version
+```
+
+With the Windows Package Manager you can also run `winget install GoLang.Go`.
+
+## Verify the installation
+
+Check the version and inspect the environment:
+
+```bash
+go version
+go env GOROOT GOPATH GOMODCACHE GOCACHE
+```
+
+Example output:
+
+```text
+go version go1.24.0 linux/amd64
+/usr/local/go
+/home/gopher/go
+/home/gopher/go/pkg/mod
+/home/gopher/.cache/go-build
+```
+
+- `GOROOT` is where the Go distribution is installed.
+- `GOPATH` is the legacy workspace location; its `bin` directory is where `go install` puts binaries.
+- `GOMODCACHE` stores downloaded modules.
+- `GOCACHE` stores build artifacts.
+
+Ensure `$(go env GOPATH)/bin` is on your `PATH` so tools installed with `go install` (such as `gopls` or
+`staticcheck`) can be run by name:
+
+```bash
+export PATH=$PATH:$(go env GOPATH)/bin
+```
+
+## Set up editor tooling
+
+Most editors use **gopls**, the official Go language server, for autocompletion, formatting, navigation, and
+diagnostics. Install it with:
+
+```bash
+go install golang.org/x/tools/gopls@latest
+```
+
+- **VS Code** — install the official Go extension (`golang.go`); it detects `gopls` automatically.
+- **GoLand** — bundled support, no extra setup required.
+- **Neovim / Emacs / others** — configure your LSP client to run `gopls`.
+
+Useful companion tools installed the same way:
+
+```bash
+go install golang.org/x/tools/cmd/goimports@latest
+go install honnef.co/go/tools/cmd/staticcheck@latest
+go install golang.org/x/vuln/cmd/govulncheck@latest
+```
+
+## Verify your first program
+
+Create a temporary directory, write a small program, and run it:
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Go is installed and working!")
+}
+```
+
+```bash
+go run main.go
+```
+
+```text
+Go is installed and working!
+```
+
+If you prefer a quick one-liner without creating a file, you can use:
+
+```bash
+go run <(echo 'package main; import "fmt"; func main() { fmt.Println("hi") }')
+```
+
+This process-substitution trick works in bash and zsh only; creating a file is more portable.
+
+## Updating Go
+
+- **Official installer** — download and run the newer installer; it replaces the previous version.
+- **macOS (Homebrew)** — `brew upgrade go`.
+- **Go toolchain management** — Go can download a newer toolchain specified by a module's `go` directive
+  automatically. Learn more in [Go Toolchain](/docs/getting-started/go-toolchain).
+
+To check for available updates from the command line, use `go version` and compare with go.dev/dl, or rely
+on the `toolchain` directive in your modules.
+
+## Uninstalling
+
+- **macOS** — remove `/usr/local/go`, `/etc/paths.d/go`, and the `~/go` directory if you no longer need
+  module caches and installed binaries.
+- **Linux** — run `sudo rm -rf /usr/local/go` and remove the `PATH` line you added.
+- **Windows** — uninstall "Go Programming Language" from Apps & Features and delete `%USERPROFILE%\go`.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `go: command not found` | `GOROOT/bin` is not on `PATH`; open a new terminal or update your shell profile |
+| Wrong version reported | An older Go installation appears earlier in `PATH`; check `which -a go` |
+| `permission denied` running `go install` | Ensure `$(go env GOPATH)/bin` exists and is writable (`mkdir -p $(go env GOPATH)/bin`) |
+| `go: module lookup disabled` in corporate networks | Configure `GOPROXY`/`GONOSUMDB` for your environment |
+| Editor doesn't autocomplete | Confirm `gopls` is installed and on `PATH`; restart the editor |
+
+## Common mistakes
+
+- **Installing multiple Go versions without controlling `PATH`.** Use a single toolchain or the
+  `GOTOOLCHAIN` mechanism instead of mixing installations.
+- **Forgetting to source the shell profile.** Changes to `PATH` only apply to new shells.
+- **Setting `GOPATH` casually.** You rarely need to change it; prefer defaults unless you have a reason.
+- **Skipping `go env` checks in CI.** Pin the Go version explicitly in CI to avoid surprise toolchain downloads.
+
+## Best practices
+
+- Use the latest stable Go release made available in [go.dev/dl](https://go.dev/dl/).
+- Keep `gopls`, `goimports`, and `staticcheck` installed for a smooth editing experience.
+- On teams, pin the minimum Go version in each module's `go.mod` and test in CI.
+- Avoid relying on `GOPATH` mode; all new code should use modules.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'Learn the go command and its subcommands.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Build and run your first program.' }, { title: 'Modules', href: '/docs/getting-started/modules', description: 'Create and manage Go modules.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'A practical layout for Go projects.' }]} />
+
+## Official references
+
+- [Download and Install Go](https://go.dev/doc/install)
+- [Managing Go Installations](https://go.dev/doc/manage-install)
+- [Go Downloads](https://go.dev/dl/)
+- [gopls documentation](https://go.dev/gopls)

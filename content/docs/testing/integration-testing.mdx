@@ -1,0 +1,510 @@
+---
+title: "Integration Testing"
+description: "Separate slow integration tests with build tags and short mode, use httptest and real databases, and run them reliably in CI."
+---
+
+Unit tests replace every dependency with a fake. Integration tests do the opposite: they exercise your code against the real thing, usually a database, an HTTP service, or a message broker. They are slower and need infrastructure, but they catch the bugs that fakes cannot: wrong SQL, broken migrations, serialization mismatches, and configuration errors.
+
+## Overview
+
+Integration tests in Go are ordinary tests with two extra concerns:
+
+1. **Selection.** They must not run during the fast unit-test loop, so they are guarded by build tags, `testing.Short()`, or an environment variable.
+2. **Lifecycle.** They need real resources (connections, containers, temporary schemas) that must be created and destroyed deterministically.
+
+| Approach | How it is selected | Best for |
+|---|---|---|
+| Build tag | `//go:build integration` | Keeping slow code out of normal builds |
+| `testing.Short()` | `go test -short` skips | Mixed suites where setup is cheap |
+| Env var | `if os.Getenv("TEST_DATABASE_URL") == "" { t.Skip(...) }` | Tests that need an external service |
+
+Many projects combine all three: a build tag for compilation, `-short` as a second guard, and an env var for the connection string.
+
+## Separating integration tests with build tags
+
+A build constraint must appear before the package clause, followed by a blank line:
+
+```go title="store_integration_test.go"
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"testing"
+)
+
+func newTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+
+	ctx := context.Background()
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatalf("ping database: %v", err)
+	}
+	return db
+}
+```
+
+The file is invisible to `go test ./...` unless the tag is enabled:
+
+```bash
+# Unit tests only (integration files are not compiled).
+go test ./...
+
+# Compile and run integration tests.
+go test -tags=integration ./...
+
+# Run one integration test.
+go test -tags=integration -run 'TestStoreCreate' ./internal/store
+```
+
+<Callout type="warn" title="Tags are compile-time, not runtime">
+A file excluded by a build tag is not compiled at all. Syntax errors in it only appear when you build with the tag, so CI must run the tagged build on every change.
+</Callout>
+
+## Using testing.Short
+
+`go test -short` sets `testing.Short()` to true. It is useful when the same test file contains both fast and slow cases, or when you want a runtime escape hatch in addition to the tag:
+
+```go title="cache_test.go"
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+func TestRedisRoundTrip(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping Redis test in short mode")
+	}
+	client := newTestRedis(t) // connects or skips if unavailable
+
+	if err := client.Set(t.Context(), "k", "v", time.Minute); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	got, err := client.Get(t.Context(), "k")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got != "v" {
+		t.Errorf("Get = %q, want %q", got, "v")
+	}
+}
+```
+
+`t.Context()` was added in Go 1.24. On older versions use `context.Background()` or derive a context with `context.WithTimeout`.
+
+`t.Skip` is better than an early `return`: the test is reported as skipped, so you can see that it did not run.
+
+## Database setup and teardown
+
+A reliable database test follows the same sequence every time: connect, migrate, seed, run, clean. Put that sequence in helpers so each test reads as intent rather than plumbing.
+
+```go title="store.go"
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+type User struct {
+	ID    int64
+	Email string
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func New(db *sql.DB) *Store {
+	return &Store{db: db}
+}
+
+func (s *Store) CreateUser(ctx context.Context, email string) (User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx,
+		`INSERT INTO users (email) VALUES ($1) RETURNING id, email`, email,
+	).Scan(&u.ID, &u.Email)
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
+var ErrNotFound = errors.New("not found")
+
+func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, email FROM users WHERE id = $1`, id,
+	).Scan(&u.ID, &u.Email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+```
+
+```go title="store_integration_test.go"
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+)
+
+func migrate(t *testing.T, db *sql.DB) {
+	t.Helper()
+	const schema = `
+		CREATE TABLE IF NOT EXISTS users (
+			id    BIGSERIAL PRIMARY KEY,
+			email TEXT NOT NULL UNIQUE
+		)`
+	if _, err := db.ExecContext(context.Background(), schema); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+}
+
+func TestStoreCreateUser(t *testing.T) {
+	db := newTestDB(t)
+	migrate(t, db)
+
+	// Start each test from a clean table; run it even if the test fails.
+	t.Cleanup(func() {
+		if _, err := db.ExecContext(context.Background(), `TRUNCATE users RESTART IDENTITY`); err != nil {
+			t.Errorf("truncate users: %v", err)
+		}
+	})
+
+	s := New(db)
+	ctx := context.Background()
+
+	created, err := s.CreateUser(ctx, "ada@example.com")
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if created.ID == 0 {
+		t.Error("CreateUser returned zero ID")
+	}
+
+	got, err := s.UserByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("UserByID: %v", err)
+	}
+	if got.Email != "ada@example.com" {
+		t.Errorf("Email = %q, want %q", got.Email, "ada@example.com")
+	}
+}
+
+func TestStoreUserByIDNotFound(t *testing.T) {
+	db := newTestDB(t)
+	migrate(t, db)
+
+	_, err := New(db).UserByID(context.Background(), 999999)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UserByID error = %v, want ErrNotFound", err)
+	}
+}
+```
+
+Register cleanup **before** the assertions that can fail. `t.Cleanup` runs on failure and panic, but a cleanup registered after a `t.Fatalf` never runs.
+
+## Service-level tests with httptest
+
+`net/http/httptest` starts a real HTTP server on a loopback port. This tests routing, middleware, headers, status codes, and JSON encoding together, without mocking the HTTP layer.
+
+```go title="api_test.go"
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+type createRequest struct {
+	Name string `json:"name"`
+}
+
+type createResponse struct {
+	ID int `json:"id"`
+}
+
+func newTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /users", func(w http.ResponseWriter, r *http.Request) {
+		var req createRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Name == "" {
+			http.Error(w, "name is required", http.StatusUnprocessableEntity)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(createResponse{ID: 1})
+	})
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestCreateUserEndpoint(t *testing.T) {
+	srv := newTestServer(t)
+
+	body, err := json.Marshal(createRequest{Name: "Ada"})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+
+	resp, err := http.Post(srv.URL+"/users", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST /users: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	var got createResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got.ID != 1 {
+		t.Errorf("ID = %d, want 1", got.ID)
+	}
+}
+```
+
+For handler-only tests (no real sockets) use `httptest.NewRecorder` with `mux.ServeHTTP`. Use `NewServer` when you need a URL that a client library will dial.
+
+## Containers and external services
+
+When CI has no database service, spin one up per test run. [Testcontainers for Go](https://golang.testcontainers.org/) is the common choice; it is an external dependency and requires a running Docker daemon.
+
+```go title="containers_test.go"
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"testing"
+
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
+)
+
+func startPostgres(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+
+	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        "postgres:16-alpine",
+			ExposedPorts: []string{"5432/tcp"},
+			Env: map[string]string{
+				"POSTGRES_PASSWORD": "secret",
+				"POSTGRES_DB":       "app_test",
+			},
+			WaitingFor: wait.ForListeningPort("5432/tcp"),
+		},
+		Started: true,
+	})
+	if err != nil {
+		t.Fatalf("start container: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := ctr.Terminate(context.Background()); err != nil {
+			t.Errorf("terminate container: %v", err)
+		}
+	})
+
+	endpoint, err := ctr.PortEndpoint(ctx, "5432/tcp", "")
+	if err != nil {
+		t.Fatalf("container endpoint: %v", err)
+	}
+	return "postgres://postgres:secret@" + endpoint + "/app_test?sslmode=disable"
+}
+```
+
+Starting a container takes seconds, so share one per package with `TestMain` or a package-level `sync.Once` rather than starting one per test. Check the module's `go.mod` for its current minimum Go version.
+
+## Fixtures
+
+Store static fixtures in `testdata/`. The `go` tool ignores that directory, so SQL, JSON, and golden files there are never compiled or included in builds.
+
+```go title="fixtures_test.go"
+package store
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func loadFixture(t *testing.T, db *sql.DB, name string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	if _, err := db.ExecContext(context.Background(), string(data)); err != nil {
+		t.Fatalf("apply fixture %s: %v", name, err)
+	}
+}
+```
+
+Prefer inserting fixtures through your own repository methods when possible; that keeps the seed data valid against the same constraints production uses.
+
+## Parallelization caution
+
+Integration tests often share a database, a container, or a fixed port. Two rules keep them stable:
+
+- Do not call `t.Parallel()` on tests that write to the same tables unless each test uses its own schema or tenant.
+- Use `-p 1` to run packages sequentially when they compete for the same external resource:
+
+```bash
+go test -tags=integration -p 1 ./...
+```
+
+If you do want parallel tests, give each one an isolated schema:
+
+```go title="parallel_integration_test.go"
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestParallelIsolated(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	schema := "test_" + strings.ReplaceAll(t.Name(), "/", "_")
+	if _, err := db.ExecContext(context.Background(), "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Errorf("drop schema: %v", err)
+		}
+	})
+}
+```
+
+Never interpolate untrusted input into SQL like this; test names are controlled, user input is not.
+
+## CI setup
+
+Run unit tests on every push and integration tests in a separate job so a flaky service does not block the fast feedback loop.
+
+```yaml title=".github/workflows/test.yml"
+name: test
+
+on: [push, pull_request]
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -short -race ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: secret
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -tags=integration -race ./...
+        env:
+          TEST_DATABASE_URL: postgres://postgres:secret@localhost:5432/app_test?sslmode=disable
+```
+
+## Best practices
+
+1. **Keep integration tests few and meaningful.** Cover the wiring between components, not every branch; unit tests handle branches.
+2. **Fail fast on missing infrastructure in CI, skip locally.** Use `t.Skip` when an env var is absent, but set the variable in CI so the suite actually runs.
+3. **Always register `t.Cleanup` immediately after acquiring a resource.** Ordering bugs cause cascading failures.
+4. **Use a unique database or schema per CI job.** Shared databases make parallel jobs flaky.
+5. **Do not assert on timings.** Use generous timeouts and poll for readiness instead of `time.Sleep`.
+6. **Log the connection target on failure.** A redacted DSN in the error message saves debugging time.
+7. **Run with `-race`.** Integration paths exercise real concurrency in drivers and servers.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Fast tests for individual functions.' },
+    { title: 'Mocking', href: '/docs/testing/mocking', description: 'When a fake is better than a real dependency.' },
+    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'Connections, pooling, and transactions.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients, and handlers.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Where to put test helpers and fixtures.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`](https://pkg.go.dev/testing)
+- [Package `net/http/httptest`](https://pkg.go.dev/net/http/httptest)
+- [Go command: build constraints](https://pkg.go.dev/cmd/go#hdr-Build_constraints)
+- [Testcontainers for Go](https://golang.testcontainers.org/)
+- [Go blog: Using Subtests and Sub-benchmarks](https://go.dev/blog/subtests)

@@ -1,0 +1,335 @@
+---
+title: "Concurrency in Go"
+description: "Concurrency versus parallelism, the CSP model, goroutines, channels, the G-M-P scheduler, and the tooling you need to get started."
+---
+
+Concurrency is Go's defining feature. The language gives you lightweight goroutines and typed channels as first-class
+constructs, and the runtime schedules them across CPU cores without you managing threads. This page explains the mental
+model behind those tools, shows the smallest useful examples, and maps out the rest of this section.
+
+## Overview
+
+Concurrency is about **structure**: breaking a program into independent tasks that can make progress in overlapping time
+periods. Parallelism is about **execution**: running multiple tasks at the same instant on different CPU cores.
+
+A concurrent program can run on a single core — the scheduler interleaves the tasks. A parallel program needs more than
+one core. Go gives you concurrency primitives; whether they run in parallel depends on the hardware and on
+`GOMAXPROCS`.
+
+The Go proverb captures the design philosophy:
+
+> Do not communicate by sharing memory; instead, share memory by communicating.
+
+Instead of protecting shared variables with locks everywhere, you pass values over channels and let ownership move from
+one goroutine to another. Locks still exist (`sync.Mutex`, `sync.RWMutex`, `sync/atomic`) and are the right tool for
+some problems, but channels are the default coordination mechanism.
+
+### Concurrency versus parallelism
+
+| Aspect | Concurrency | Parallelism |
+|---|---|---|
+| Meaning | Dealing with many tasks at once | Doing many tasks at the same instant |
+| Requirement | One or more cores | Two or more cores |
+| Go mechanism | Goroutines, channels, `select` | `GOMAXPROCS`, OS threads |
+| Goal | Structure, responsiveness, I/O overlap | Raw throughput on CPU-bound work |
+
+The classic example is fetching three independent resources. Sequentially the program waits for each one; concurrently
+the waits overlap.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+func fetch(name string, d time.Duration, wg *sync.WaitGroup) {
+	defer wg.Done()
+	time.Sleep(d) // stand-in for a network or disk call
+	fmt.Println("fetched", name)
+}
+
+func main() {
+	start := time.Now()
+
+	var wg sync.WaitGroup
+	for _, name := range []string{"users", "orders", "inventory"} {
+		wg.Add(1)
+		go fetch(name, 100*time.Millisecond, &wg)
+	}
+	wg.Wait()
+
+	fmt.Println("elapsed:", time.Since(start).Round(10*time.Millisecond))
+}
+```
+
+Each `fetch` call runs in its own goroutine, so the three 100 ms waits overlap and the program finishes in roughly
+100 ms instead of 300 ms. `wg.Wait()` is the synchronization point: `main` does not return until every goroutine has
+called `Done`.
+
+## The CSP model
+
+Go's channels are inspired by Communicating Sequential Processes (CSP), a formalism Tony Hoare described in 1978. The
+idea is that independent processes communicate by sending messages over channels rather than by reading and writing
+shared memory. In Go, a channel send and its matching receive synchronize: the sender cannot proceed until the receiver
+is ready (for unbuffered channels), which creates a happens-before edge between the two goroutines.
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func producer(out chan<- int) {
+	for i := 1; i <= 3; i++ {
+		out <- i * i
+	}
+	close(out)
+}
+
+func main() {
+	squares := make(chan int)
+	go producer(squares)
+
+	sum := 0
+	for v := range squares {
+		sum += v
+	}
+	fmt.Println("sum of squares:", sum) // 14
+}
+```
+
+The producer owns the channel and closes it when finished. The consumer ranges until the channel is closed. No lock is
+needed: the value of `sum` is only touched by `main`, and the channel operations establish the ordering.
+
+## Goroutines and channels at a glance
+
+A goroutine is a function running concurrently with the rest of the program. You start one with the `go` keyword. The
+runtime multiplexes thousands of goroutines onto a small number of OS threads, so starting one costs a few kilobytes of
+stack rather than a full thread stack.
+
+| Primitive | Package | Purpose |
+|---|---|---|
+| `go f()` | built-in | Start a function as a goroutine |
+| `chan T`, `<-chan T`, `chan<- T` | built-in | Typed communication channel |
+| `select` | built-in | Wait on multiple channel operations |
+| `sync.Mutex`, `sync.RWMutex` | `sync` | Mutual exclusion for shared state |
+| `sync.WaitGroup` | `sync` | Wait for a set of goroutines to finish |
+| `sync/atomic` | `sync/atomic` | Lock-free operations on single values |
+| `context.Context` | `context` | Cancellation, deadlines, request-scoped values |
+
+The smallest complete program using both:
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func main() {
+	done := make(chan string)
+
+	go func() {
+		done <- "work finished"
+	}()
+
+	fmt.Println(<-done)
+}
+```
+
+The receive on `done` blocks `main` until the goroutine sends. Without that receive, `main` could exit before the
+goroutine runs at all.
+
+## The Go runtime scheduler
+
+The scheduler decides which goroutine runs on which OS thread. It is implemented around three structures, usually
+called **G**, **M**, and **P**:
+
+- **G (goroutine)**: the unit of work — a function, its stack, and its state.
+- **M (machine)**: an OS thread that executes Go code.
+- **P (processor)**: a logical processor holding a run queue of goroutines and the resources needed to execute them.
+
+At any moment, a P must be attached to an M for Go code to run. `GOMAXPROCS` sets the number of Ps, and therefore the
+maximum number of goroutines executing Go code simultaneously. Each P has a local run queue (bounded, currently 256
+entries); there is also a global queue. When a P runs out of work it **steals** half the run queue of another P, which
+keeps cores busy without a central lock.
+
+When a goroutine performs a blocking system call, the M running it blocks, and the P is handed to another M so other
+goroutines keep running. Network I/O is handled by the runtime's netpoller: the goroutine is parked and does not occupy
+a thread while it waits. Since Go 1.14 the runtime can also preempt long-running goroutines asynchronously, so a tight
+loop without function calls no longer starves the scheduler.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+func main() {
+	fmt.Println("GOMAXPROCS:", runtime.GOMAXPROCS(0))
+	fmt.Println("NumCPU:", runtime.NumCPU())
+	fmt.Println("goroutines:", runtime.NumGoroutine())
+}
+```
+
+You rarely tune `GOMAXPROCS` by hand. It defaults to the number of usable CPUs, and recent toolchains take container CPU
+limits into account — check the release notes for your Go version. Setting it lower is occasionally useful to reduce
+scheduling overhead or to reproduce production constraints locally.
+
+## When to use concurrency
+
+Use concurrency when tasks are **independent** and **waiting** is a large part of their cost:
+
+- Network calls to several services that do not depend on each other.
+- A server handling many connections: one goroutine per request is the standard `net/http` model.
+- Background work such as flushing metrics, watching a configuration file, or consuming a queue.
+- CPU-bound work that can be split into independent chunks across cores.
+
+Avoid it when:
+
+- The work is tiny and CPU-bound; goroutine creation and channel traffic can cost more than the work itself.
+- A sequential loop is clearer and fast enough. Correctness beats cleverness.
+- The data flow is a straight line. Concurrency adds lifecycle and cancellation obligations you must then maintain.
+
+Every goroutine you start needs an owner, a way to stop, and a way for someone to know it stopped. If you cannot answer
+"who waits for this, and how does it exit?", do not start it yet.
+
+## Races and deadlocks
+
+Two failure modes dominate concurrent Go code.
+
+A **data race** occurs when two goroutines access the same memory location concurrently, at least one access is a write,
+and there is no synchronization between them. The result is undefined behavior, not merely a wrong number.
+
+```go title="counter_test.go"
+package counter
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestRacyCounter(t *testing.T) {
+	var wg sync.WaitGroup
+	total := 0
+	for i := 0; i < 1000; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			total++ // data race: read-modify-write without synchronization
+		}()
+	}
+	wg.Wait()
+	if total != 1000 {
+		t.Fatalf("got %d, want 1000", total)
+	}
+}
+
+func TestAtomicCounter(t *testing.T) {
+	var wg sync.WaitGroup
+	var total atomic.Int64
+	for i := 0; i < 1000; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			total.Add(1)
+		}()
+	}
+	wg.Wait()
+	if got := total.Load(); got != 1000 {
+		t.Fatalf("got %d, want 1000", got)
+	}
+}
+```
+
+`TestRacyCounter` usually produces a number below 1000 and is always reported by the race detector.
+`TestAtomicCounter` is correct and race-free.
+
+A **deadlock** occurs when goroutines wait on each other forever and no goroutine can make progress. The simplest case
+is a send on an unbuffered channel with no receiver:
+
+```go title="deadlock.go"
+package main
+
+func main() {
+	ch := make(chan int)
+	ch <- 1 // blocks forever: nothing receives
+}
+```
+
+Running this prints `fatal error: all goroutines are asleep - deadlock!`. Real programs rarely deadlock this obviously;
+typical causes are lock ordering, a missing `close`, or a channel that nobody drains after a worker exits.
+
+## Tooling
+
+The race detector is the single most valuable tool in this section. It instruments memory accesses and reports races
+with the two conflicting stacks.
+
+```bash
+# Run the whole module's tests under the race detector.
+go test -race ./...
+
+# Race-detect a single package with verbose output.
+go test -race -v ./internal/queue
+
+# Build and run a binary with the detector enabled.
+go run -race .
+```
+
+Other useful checks:
+
+```bash
+# Vet includes the copylocks check that catches copied mutexes.
+go vet ./...
+
+# Print scheduler traces every second to see run-queue pressure.
+GODEBUG=schedtrace=1000 go run .
+```
+
+The race detector only reports races it actually observes at runtime, so tests must exercise the concurrent paths.
+Keep `-race` in CI for packages that use goroutines.
+
+## Roadmap
+
+| Page | What it covers |
+|---|---|
+| [Goroutines](/docs/concurrency/goroutines) | The `go` statement, lifecycle, leaks, stack growth |
+| [Channels](/docs/concurrency/channels) | Types, send/receive, `close`, directionality, ownership |
+| [Buffered channels](/docs/concurrency/buffered-channels) | Capacity, decoupling, semaphores, deadlock risks |
+| [Unbuffered channels](/docs/concurrency/unbuffered-channels) | Synchronous handoff and happens-before |
+| [Select](/docs/concurrency/select) | Multiplexing, timeouts, non-blocking operations |
+| [Mutex](/docs/concurrency/mutex) | Mutual exclusion and critical sections |
+| [RWMutex](/docs/concurrency/rwmutex) | Reader/writer locks and their trade-offs |
+| [WaitGroups](/docs/concurrency/waitgroups) | Waiting for groups of goroutines |
+| [Atomic operations](/docs/concurrency/atomic) | Lock-free counters, flags, and pointers |
+| [Context](/docs/concurrency/context) | Cancellation, deadlines, propagation |
+| [Worker pool](/docs/concurrency/worker-pool) | Bounded concurrency for job processing |
+| [Pipeline](/docs/concurrency/pipeline) | Staged data processing with channels |
+| [Fan-in and fan-out](/docs/concurrency/fan-in-fan-out) | Distributing work and merging results |
+| [Common mistakes](/docs/concurrency/common-mistakes) | Bugs to recognize and avoid |
+
+Read the first six pages in order; after that you can jump to the pattern that matches your problem.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Start and manage concurrent functions.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'The typed pipes between goroutines.' },
+    { title: 'Select', href: '/docs/concurrency/select', description: 'Wait on several channel operations at once.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines across call boundaries.' },
+    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'The bugs that bite concurrent programs.' },
+  ]}
+/>
+
+## Official references
+
+- [Effective Go: Concurrency](https://go.dev/doc/effective_go#concurrency)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Concurrency is not parallelism (Go blog)](https://go.dev/blog/waza-talk)
+- [Introducing the Go Race Detector (Go blog)](https://go.dev/blog/race-detector)
+- [Go FAQ: Why goroutines instead of threads?](https://go.dev/doc/faq#goroutines)
+- [`sync` package](https://pkg.go.dev/sync)

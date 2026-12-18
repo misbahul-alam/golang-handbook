@@ -1,0 +1,26 @@
+{
+  "title": "Essential Packages",
+  "icon": "Package",
+  "pages": [
+    "gin",
+    "echo",
+    "chi",
+    "grpc",
+    "protobuf",
+    "pgx",
+    "gorm",
+    "sqlc",
+    "redis-go",
+    "kafka-go",
+    "rabbitmq",
+    "zap",
+    "zerolog",
+    "cobra",
+    "viper",
+    "validator",
+    "testify",
+    "gomock",
+    "open-telemetry",
+    "prometheus"
+  ]
+}

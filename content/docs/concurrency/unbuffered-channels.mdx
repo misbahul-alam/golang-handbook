@@ -1,0 +1,298 @@
+---
+title: "Unbuffered Channels"
+description: "Unbuffered channels synchronize sender and receiver in a rendezvous, establish happens-before, and deadlock when the pattern is wrong."
+---
+
+An unbuffered channel has no queue. A send completes only when another goroutine is ready to receive the same value,
+and a receive completes only when another goroutine is ready to send. That rendezvous is the strongest synchronization
+primitive Go offers through channels: it transfers data and proves both parties met at the same moment.
+
+## Overview
+
+`make(chan T)` and `make(chan T, 0)` both create unbuffered channels. `cap(ch)` is `0` and `len(ch)` is always `0`.
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func main() {
+	ch := make(chan int)
+
+	go func() {
+		ch <- 1 // blocks until the receive below is ready
+	}()
+
+	v := <-ch // blocks until the goroutine above sends
+	fmt.Println("received", v)
+}
+```
+
+Neither goroutine can get ahead of the other. This makes unbuffered channels ideal for three things:
+
+- **Handoff of a value** where the sender should not continue until the receiver has it.
+- **Signaling** — completing a rendezvous proves that a specific event has occurred.
+- **Backpressure** — a fast producer is forced to slow down to the consumer's pace.
+
+Most Go code should start with unbuffered channels. Reach for a buffer only when you can name the queueing problem it
+solves (see [Buffered channels](/docs/concurrency/buffered-channels)).
+
+## The rendezvous model
+
+The operations are symmetric: the send and the receive *complete together*. Until both a sender and a receiver are at
+the same channel, both block. This has consequences that differ from any queue:
+
+| Situation | Unbuffered channel | Buffered channel (capacity N) |
+|---|---|---|
+| Send when no receiver is present | Blocks | Succeeds if buffer has room |
+| Receive when no sender is present | Blocks | Succeeds if buffer has a value |
+| When both complete | Simultaneously, at the rendezvous | Independently; up to N ahead |
+| Ordering edge | Every send happens before its matching receive completes | k-th receive happens before (k+N)-th send completes |
+| Memory overhead | None for queueing | O(N) queue |
+| Deadline/deadlock profile | Requires a concurrent receiver | Can absorb timing mismatches up to N |
+
+If the same goroutine tries to send and then receive on the same unbuffered channel with nobody else involved, it
+blocks on the send forever.
+
+## Synchronization guarantees
+
+The Go Memory Model states that a send on a channel happens before the completion of the corresponding receive from
+that channel. In practice, that gives you a precise contract:
+
+- Every write made by a goroutine *before* sending is visible to the goroutine *after* it receives the value.
+- No mutex is needed around data that is published this way.
+- The sender must not modify the value after the send unless another synchronization edge allows it — the receiver
+  may read it immediately.
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+type result struct {
+	value int
+}
+
+func main() {
+	results := make(chan *result)
+
+	go func() {
+		r := &result{value: 21 * 2} // write happens-before the send
+		results <- r                // publish the pointer
+	}()
+
+	r := <-results // receive happens-before the read below
+	fmt.Println("value:", r.value)
+}
+```
+
+This program is race-free even though the receiver reads memory the sender allocated: the channel send/receive pair is
+the synchronization edge. Under `go test -race`, no race is reported. If the sender mutated `r.value` after
+`results <- r`, that access would race with the receiver's read; ownership has moved, and the sender must stop touching
+the object.
+
+### One-shot signaling
+
+An empty struct channel carries no data; it only signals. `close` on such a channel is a broadcast: every receive
+returns immediately.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	done := make(chan struct{})
+
+	go func() {
+		time.Sleep(20 * time.Millisecond) // stand-in for background work
+		close(done)                       // broadcast completion
+	}()
+
+	<-done
+	fmt.Println("background job signalled completion")
+}
+```
+
+Receiving on an open unbuffered `done` would block until exactly one send. Closing instead lets any number of waiters
+unblock, which is why `close` is the idiomatic completion signal and pairs naturally with `context.Context`.
+
+### Request and reply
+
+A channel can be passed inside a struct, or as a parameter, to carry the reply back to the caller. Because the send is
+unbuffered, the worker cannot finish its send until the caller receives.
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func square(n int, reply chan<- int) {
+	reply <- n * n
+}
+
+func main() {
+	reply := make(chan int)
+	go square(9, reply)
+
+	fmt.Println("square:", <-reply)
+}
+```
+
+The caller does not need to wait for the goroutine separately: receiving the reply is the join point. The `reply`
+parameter is send-only, so `square` cannot accidentally receive from it or close it. Closing is optional here because
+nobody ranges over `reply`; the channel becomes garbage once both goroutines drop it.
+
+## Deadlocks with unbuffered channels
+
+The same synchrony that makes unbuffered channels a strong coordination tool makes them easy to deadlock. Three shapes
+account for most cases.
+
+**1. No receiver.** A single goroutine sends on a channel nobody receives from:
+
+```go title="deadlock.go"
+package main
+
+func main() {
+	ch := make(chan int)
+	ch <- 1 // blocks forever: no goroutine can ever receive
+}
+```
+
+**2. Cyclic wait.** Two goroutines each wait to send before they receive. Neither will ever be ready, so both block
+forever:
+
+```go title="deadlock.go"
+package main
+
+func main() {
+	a := make(chan int)
+	b := make(chan int)
+
+	go func() {
+		b <- 1 // waits for a receiver on b
+		<-a
+	}()
+	go func() {
+		a <- 1 // waits for a receiver on a
+		<-b
+	}()
+
+	select {} // block main; the runtime reports the deadlock
+}
+```
+
+Both goroutines block on their first send, `main` blocks in an empty `select`, and the runtime exits with
+`fatal error: all goroutines are asleep - deadlock!`. Swapping the order — receiving first, or making one side buffered —
+breaks the cycle. In larger programs the cycle may pass through mutexes, HTTP calls, or database pools rather than
+channels directly.
+
+**3. Waiting after everyone left.** A worker sends a result on an unbuffered channel after its caller timed out and
+stopped receiving. The caller may continue, but the worker leaks. The fix is to coordinate cancellation: either the
+caller keeps receiving until all workers finish, or the worker selects on a done channel when sending.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func send(ctx context.Context, ch chan<- int, v int) error {
+	select {
+	case ch <- v:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err() // nobody ready to receive; give up
+	}
+}
+
+func main() {
+	ch := make(chan int) // no receiver will ever arrive
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	if err := send(ctx, ch, 1); err != nil {
+		fmt.Println("send failed:", err)
+	}
+}
+```
+
+This shows the standard way to make a potentially blocking unbuffered send cancellable: pair it in a `select` with
+`ctx.Done()`. The same shape works for receives. A goroutine blocked on a bare `<-ch` or `ch <- v` cannot observe
+cancellation, which is the root cause of shutdown hangs.
+
+## Common deadlock patterns
+
+- **Self-deadlock**: the only goroutine sends before it receives; nothing else can run.
+- **Unbuffered fan-out without a receiver**: launching senders without a matching receiver loop.
+- **Range on a channel nothing writes to**: the consumer blocks at the first iteration.
+- **Early return from a receiver**: the caller returns on error while a worker is still blocked sending a result.
+- **Shutdown waits for workers that are blocked sending**: add a done channel or buffer results.
+
+When every goroutine is blocked, the runtime detects it and panics with the deadlock message. When only one goroutine
+is stuck while others make progress, the program does not panic — it leaks. That is why tests and pprof matter.
+
+## Unbuffered channels and cancellation
+
+A blocking send or receive is not directly cancellable; `select` makes it so. The pattern is always the same:
+
+```go
+select {
+case v := <-in:
+	// process v
+case <-ctx.Done():
+	return ctx.Err()
+}
+```
+
+For a receiver loop that can be cancelled between events, use `select` inside the loop rather than `range`, because
+`range` has no cancellation case. The [Select](/docs/concurrency/select) page covers the semantics, including
+timeouts and nil-channel disabling.
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+|---|---|---|
+| Sending and receiving in the same goroutine | Guaranteed deadlock | Perform one side in a separate goroutine |
+| Assuming a send returns before the receiver has the value | Wrong ordering assumptions | With unbuffered channels the rendezvous is the edge; use it deliberately |
+| Expecting a queue | Producer and consumer lock-step | Use a buffered channel when decoupling is the goal |
+| Mutating the sent value after the send | Data race | Transfer ownership and stop touching the value |
+| Signalling one waiter by sending | Only one receiver wakes | `close` the channel to broadcast |
+| Bare send/receive in a shutdown path | Hung goroutine on cancellation | `select` with `ctx.Done()` |
+| Multiple goroutines closing a shared done channel | Panic on double close | One owner closes; others wait on it |
+
+## Best practices
+
+- Default to unbuffered channels; they make ordering and handoff explicit.
+- Put the rendezvous to work: receive a reply to join a goroutine instead of adding another synchronization primitive.
+- Use `chan struct{}` plus `close` for broadcast-style signals.
+- Keep the send and receive sides in different goroutines by construction, and give each goroutine an owner.
+- Never leave a bare blocking channel operation in a goroutine that must shut down; every blocking operation a
+  goroutine performs should be selectable against cancellation unless you can prove the peer always completes.
+- Run `go test -race` and write tests that exercise error paths so blocked sends are noticed.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Buffered channels', href: '/docs/concurrency/buffered-channels', description: 'Decouple senders and receivers with a queue.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel types, closing, and ownership.' },
+    { title: 'Select', href: '/docs/concurrency/select', description: 'Make blocking operations cancellable.' },
+    { title: 'Deadlocks and mistakes', href: '/docs/concurrency/common-mistakes', description: 'Patterns that hang or race.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Propagate cancellation and deadlines.' },
+  ]}
+/>
+
+## Official references
+
+- [Go Language Specification: Channel types](https://go.dev/ref/spec#Channel_types)
+- [The Go Memory Model](https://go.dev/ref/mem)
+- [Effective Go: Channels](https://go.dev/doc/effective_go#channels)
+- [Go blog: Share Memory By Communicating](https://go.dev/blog/codelab-share)
+- [`context` package](https://pkg.go.dev/context)

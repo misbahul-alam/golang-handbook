@@ -1,0 +1,398 @@
+---
+title: "Performance"
+description: "Measure Go performance first, profile CPU and memory with pprof, reduce allocations, and verify every optimization with benchmarks."
+---
+
+Performance work in Go starts with measurement, not with clever code. The toolchain includes benchmarks, sampling profilers, and the race detector, so you can find where time and memory actually go before changing anything. Most optimization opportunities come from a small set of patterns: repeated allocations, string concatenation in loops, unbuffered I/O, and oversized interfaces.
+
+## Overview
+
+| Task | Tool |
+|---|---|
+| Measure time per operation | `go test -bench=. -benchmem` |
+| Find CPU hotspots | `go test -cpuprofile=cpu.out` + `go tool pprof` |
+| Find allocation sites | `go test -memprofile=mem.out` + `go tool pprof` |
+| Inspect live services | `net/http/pprof` on a private port |
+| Check a compiler decision | `go build -gcflags='-m'` |
+| Compare two versions | `benchstat old.txt new.txt` |
+
+The rules of optimization:
+
+1. **Measure.** Get a baseline benchmark of the real call path.
+2. **Profile.** Use CPU and memory profiles to find the dominant cost, not a guess.
+3. **Fix one thing.** Change the hot path, keep behavior identical.
+4. **Re-measure.** Confirm with `benchstat` and `-count=10`; keep the change only if it helps.
+
+## Profiling with pprof
+
+Go benchmarks can capture profiles while they run:
+
+```bash
+# Capture CPU and memory profiles from one benchmark.
+go test -bench=BenchmarkBuildReport -benchmem -cpuprofile=cpu.out -memprofile=mem.out ./report
+
+# Top functions by CPU time.
+go tool pprof -top cpu.out
+
+# Show the cost of a specific function.
+go tool pprof -list=BuildReport cpu.out
+
+# Open an interactive shell (top, list, web, callers, peek).
+go tool pprof cpu.out
+
+# Serve an HTML report with a flame graph and call graph.
+go tool pprof -http=:8080 cpu.out
+
+# Allocation space during the whole run, and memory still in use at the end.
+go tool pprof -alloc_space mem.out
+go tool pprof -inuse_space mem.out
+```
+
+For concurrency issues, capture blocking and mutex profiles:
+
+```bash
+go test -bench=. -blockprofile=block.out -mutexprofile=mutex.out
+go tool pprof -top block.out
+go tool pprof -top mutex.out
+```
+
+A CPU profile samples stacks at a fixed frequency and shows where the processor spends time. A memory profile samples allocations; `-alloc_space` highlights code that allocates frequently, while `-inuse_space` shows retention. The Go blog post [Profiling Go Programs](https://go.dev/blog/pprof) is the canonical walkthrough.
+
+## Profiling a running service
+
+Import `net/http/pprof` to expose profiles over HTTP, and serve them on a private interface or an internal-only port:
+
+```go title="cmd/debugserver/main.go"
+package main
+
+import (
+	"log"
+	"net/http"
+	_ "net/http/pprof" // registers /debug/pprof/ on the default mux
+)
+
+func main() {
+	log.Println("debug server listening on 127.0.0.1:6060")
+	log.Fatal(http.ListenAndServe("127.0.0.1:6060", nil))
+}
+```
+
+```bash
+# Fetch a 30-second CPU profile from the running process.
+go tool pprof -http=:8080 'http://127.0.0.1:6060/debug/pprof/profile?seconds=30'
+
+# Heap snapshot of live objects.
+go tool pprof -http=:8080 'http://127.0.0.1:6060/debug/pprof/heap'
+```
+
+Never expose `/debug/pprof/` on the public listener: profiles reveal function names, memory contents, and allow CPU-heavy requests.
+
+## Optimization workflow
+
+Start with a slow implementation and a benchmark that exercises it:
+
+```go title="report.go"
+package report
+
+type Row struct {
+	Name  string
+	Count int
+}
+```
+
+```go title="report_before.go"
+package report
+
+import "fmt"
+
+// BuildReport renders rows as CSV lines. Concatenation reallocates per row.
+func BuildReport(rows []Row) string {
+	out := ""
+	for _, r := range rows {
+		out += fmt.Sprintf("%s,%d\n", r.Name, r.Count)
+	}
+	return out
+}
+```
+
+```go title="report_test.go"
+package report
+
+import "testing"
+
+func BenchmarkBuildReport(b *testing.B) {
+	rows := make([]Row, 1000)
+	for i := range rows {
+		rows[i] = Row{Name: "http_requests_total", Count: i}
+	}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = BuildReport(rows)
+	}
+}
+```
+
+The profile points at string concatenation and `fmt.Sprintf`. Replace both: `strings.Builder` with a size hint removes repeated copying, and `strconv.Itoa` avoids format parsing and interface boxing.
+
+```go title="report_after.go"
+package report
+
+import (
+	"strconv"
+	"strings"
+)
+
+func BuildReport(rows []Row) string {
+	var b strings.Builder
+	b.Grow(len(rows) * 24) // estimate; avoids growth copies
+	for _, r := range rows {
+		b.WriteString(r.Name)
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(r.Count))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+```
+
+```text
+Before: 1000 rows   2.40 ms/op   1,050,000 B/op   1001 allocs/op
+After:  1000 rows   0.12 ms/op      16,384 B/op      1 allocs/op
+```
+
+Re-run the benchmark with `-count=10` and compare using `benchstat` before declaring success.
+
+## Preallocation
+
+Slices and maps grow by reallocating and copying. When the final size is known or bounded, allocate capacity upfront:
+
+```go title="filter.go"
+package filter
+
+// Positive returns the positive values from nums.
+func Positive(nums []int) []int {
+	out := make([]int, 0, len(nums)) // one allocation for the worst case
+	for _, n := range nums {
+		if n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Index maps each name to its position.
+func Index(names []string) map[string]int {
+	idx := make(map[string]int, len(names)) // size hint avoids rehashing
+	for i, n := range names {
+		idx[n] = i
+	}
+	return idx
+}
+```
+
+Preallocation matters most for large inputs and hot paths. For small slices, the overhead of the hint is negligible, so it is a safe default when the bound is obvious. Do not allocate `len(nums)` when only a few elements will survive if the slice is huge; use a reasonable estimate instead.
+
+## Strings and conversions
+
+- **Build strings with `strings.Builder`**, not `+=` in a loop. Each concatenation copies the whole string.
+- **Use `strconv` instead of `fmt`** for primitive formatting in hot paths: `strconv.Itoa(n)` avoids parsing a format string and boxing `n` into an interface.
+- **Call `String()` directly** when a type implements `fmt.Stringer`; passing it to `fmt.Sprintf("%s", v)` boxes the value.
+- **Convert `[]byte` to `string` only when needed.** Each conversion copies. `bytes.Buffer` and `strings.Builder` let you build either form without repeated conversions.
+
+```go title="format.go"
+package format
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// Slow: format parsing plus interface boxing per call.
+func LabelSlow(id int, name string) string {
+	return fmt.Sprintf("user %d (%s)", id, name)
+}
+
+// Fast: allocation only for the final string.
+func Label(id int, name string) string {
+	return "user " + strconv.Itoa(id) + " (" + name + ")"
+}
+
+type Role int
+
+func (r Role) String() string {
+	if r == 0 {
+		return "admin"
+	}
+	return "user"
+}
+
+// Avoid: fmt boxes Role into any before calling String.
+func DescribeSlow(r Role) string {
+	return fmt.Sprintf("role=%s", r)
+}
+
+// Prefer: direct call, no interface conversion.
+func Describe(r Role) string {
+	return "role=" + r.String()
+}
+```
+
+## Reducing interface conversions
+
+Passing a concrete value to a parameter of type `any` or an interface causes an allocation when the value does not fit in a pointer word. This is easy to miss in logging and formatting helpers:
+
+```go title="attrs.go"
+package attrs
+
+import (
+	"context"
+	"log/slog"
+)
+
+func LogRequest(logger *slog.Logger, method, path string, status int) {
+	// status is boxed into an any for the variadic slog attrs slice.
+	logger.Info("request", "method", method, "path", path, "status", status)
+}
+
+func LogRequestTyped(logger *slog.Logger, method, path string, status int) {
+	logger.LogAttrs(context.Background(), slog.LevelInfo, "request",
+		slog.String("method", method),
+		slog.String("path", path),
+		slog.Int("status", status),
+	)
+}
+```
+
+`slog.LogAttrs` avoids the variadic `any` slice and the boxing of each value. The same idea applies to custom APIs: prefer typed arguments over variadic `any` in code that runs on every request.
+
+## sync.Pool
+
+`sync.Pool` reuses temporary objects across calls to reduce allocation pressure. Use it for short-lived, frequently allocated buffers whose contents do not outlive a single operation.
+
+```go title="encode.go"
+package encode
+
+import (
+	"bytes"
+	"encoding/json"
+	"sync"
+)
+
+var bufferPool = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
+func EncodeJSON(v any) ([]byte, error) {
+	buf := bufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer bufferPool.Put(buf)
+
+	if err := json.NewEncoder(buf).Encode(v); err != nil {
+		return nil, err
+	}
+
+	// Copy: the buffer returns to the pool when this function returns.
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	return out, nil
+}
+```
+
+Rules for pools:
+
+- **Never return a slice of the pooled buffer.** Copy before returning, as above.
+- **Reset state** (including `buf.Reset()`) before use and consider clearing secrets.
+- **Do not pool large, rarely used buffers.** A pool with a few huge objects can retain memory indefinitely.
+- **Measure.** `sync.Pool` adds synchronization; for small or infrequent allocations it can be slower.
+
+## Batching and I/O
+
+I/O overhead dwarfs CPU work. Buffer writes, reuse connections, and batch database operations:
+
+```go title="export.go"
+package export
+
+import (
+	"bufio"
+	"encoding/csv"
+	"io"
+	"strconv"
+)
+
+type Row struct {
+	Name  string
+	Count int
+}
+
+func WriteCSV(w io.Writer, rows []Row) error {
+	bw := bufio.NewWriter(w)
+	cw := csv.NewWriter(bw)
+
+	if err := cw.Write([]string{"name", "count"}); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if err := cw.Write([]string{r.Name, strconv.Itoa(r.Count)}); err != nil {
+			return err
+		}
+	}
+
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+```
+
+Other I/O rules:
+
+- **Reuse `http.Client` and `http.Transport`.** Creating a client per request leaks idle connections and prevents keep-alive reuse.
+- **Give every I/O call a `context.Context` with a deadline.** Unbounded waits turn slow dependencies into outages.
+- **Batch database writes** in a transaction or multi-row statement instead of one round trip per row.
+- **Read with a buffer** (`bufio.Reader`, `io.ReadAll` only when the size is bounded).
+
+## Common pitfalls
+
+| Pitfall | Why it hurts | Better approach |
+|---|---|---|
+| Optimizing the first thing you see | Cold paths rarely matter | Profile to find the hotspot |
+| Comparing single benchmark runs | Noise hides or invents wins | `-count=10` and `benchstat` |
+| Ignoring `allocs/op` | GC pressure causes latency spikes | Watch both time and allocations |
+| Pooling tiny objects by reflex | Overhead exceeds allocation cost | Measure before pooling |
+| Making APIs awkward for micro-optimizations | Maintenance cost outweighs gains | Keep code clear, optimize hot paths |
+| Unbounded goroutines or retries | Resource exhaustion under load | Bounded worker pools, timeouts, backoff |
+| Creating a new HTTP client per call | Connection churn and leaks | Share one configured client |
+| Benchmarking `-race` builds | Distorts results | Benchmark without `-race` |
+
+## Best practices
+
+1. **Benchmark the real workload.** Use production-like sizes and call paths.
+2. **Profile before changing code.** `go tool pprof -top` tells you where the time goes in seconds.
+3. **Optimize allocations on hot paths.** Fewer allocations reduce GC work across the whole process.
+4. **Keep behavior identical when optimizing.** Run the full test suite and `-race` after each change.
+5. **Prefer clarity unless the profile justifies complexity.** Most code does not need `sync.Pool` or unsafe tricks.
+6. **Check the compiler's decisions.** `go build -gcflags='-m'` explains unexpected heap allocations; see [Memory Management](/docs/best-practices/memory-management).
+7. **Re-measure after every change and keep a record.** A short benchmark note in the PR helps future maintainers.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Write reliable benchmarks with b.Loop and benchstat.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Escape analysis, GC tuning, and leaks.' },
+    { title: 'Strings', href: '/docs/standard-library/strings', description: 'strings.Builder and string operations.' },
+    { title: 'strconv', href: '/docs/standard-library/strconv', description: 'Fast primitive conversions.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Simplicity before cleverness.' },
+  ]}
+/>
+
+## Official references
+
+- [Go blog: Profiling Go Programs](https://go.dev/blog/pprof)
+- [Package `runtime/pprof`](https://pkg.go.dev/runtime/pprof)
+- [Package `net/http/pprof`](https://pkg.go.dev/net/http/pprof)
+- [The Go Programming Language: A Guide to the Go Garbage Collector](https://go.dev/doc/gc-guide)
+- [Go documentation: Diagnosing performance issues](https://go.dev/doc/diagnostics)
+- [Effective Go](https://go.dev/doc/effective_go)

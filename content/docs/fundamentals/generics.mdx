@@ -1,0 +1,294 @@
+---
+title: "Generics"
+description: "Type parameters, constraints and type sets, generic functions and types, inference, and when generics are the wrong tool in Go."
+---
+
+Generics let functions and types operate on a family of types while keeping compile-time type safety. Go's design centers on type parameters constrained by interfaces: a constraint lists the operations and underlying types that type arguments must support.
+
+## Overview
+
+A generic function declares type parameters in square brackets before its regular parameters:
+
+```go
+func Map[T, U any](in []T, f func(T) U) []U
+```
+
+`T` and `U` are type parameters; `any` is their constraint, meaning any type is allowed. Callers either let the compiler infer the arguments or state them explicitly: `Map[int, string](nums, strconv.Itoa)`.
+
+Inside the function, values of type `T` support only what the constraint guarantees. With `any`, that means assignment, comparison to nil is not allowed, and passing to functions that accept `any`. To use operators or methods, the constraint must provide them.
+
+## Constraints and type sets
+
+A constraint is an interface. Besides method sets, generic interfaces may contain type elements: unions of types and approximations with `~`.
+
+| Constraint | Meaning |
+|---|---|
+| `any` | Any type |
+| `comparable` | Types usable with `==` and `!=` |
+| `cmp.Ordered` | Ordered types: integers, floats, strings (Go 1.21+) |
+| `~int` or `~string` in a union | Any type whose underlying type is `int` or `string` |
+| `interface{ ~int; String() string }` | Underlying `int` and a `String` method |
+| `fmt.Stringer` | Any type with a `String() string` method |
+
+The tilde is important: `~int` matches `int` and every named type whose underlying type is `int`, such as `type UserID int`. Without `~`, only the exact type matches.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+)
+
+type Number interface {
+	~int | ~int32 | ~int64 | ~float32 | ~float64
+}
+
+func Sum[T Number](nums []T) T {
+	var total T
+	for _, n := range nums {
+		total += n
+	}
+	return total
+}
+
+func Max[T cmp.Ordered](a, b T) T {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+type Celsius float64
+
+func main() {
+	fmt.Println(Sum([]int{1, 2, 3}))      // 6
+	fmt.Println(Sum([]float64{1.5, 2.5})) // 4
+	fmt.Println(Sum([]Celsius{10, 20}))   // 30, matches ~float64
+	fmt.Println(Max("go", "rust"))        // rust
+}
+```
+
+Constraints are interfaces, so they can be used as ordinary interface types too, but a constraint containing type elements can only be used as a constraint, not as a variable type.
+
+## Generic functions
+
+The standard higher-order helpers are the most common introduction to generics. They remove the need for reflection or code generation when the operation is the same for every element type.
+
+```go
+package main
+
+import "fmt"
+
+func Map[T, U any](in []T, f func(T) U) []U {
+	out := make([]U, 0, len(in))
+	for _, v := range in {
+		out = append(out, f(v))
+	}
+	return out
+}
+
+func Filter[T any](in []T, keep func(T) bool) []T {
+	out := make([]T, 0, len(in))
+	for _, v := range in {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func Reduce[T, A any](in []T, init A, f func(A, T) A) A {
+	acc := init
+	for _, v := range in {
+		acc = f(acc, v)
+	}
+	return acc
+}
+
+func main() {
+	nums := []int{1, 2, 3, 4, 5, 6}
+	evens := Filter(nums, func(n int) bool { return n%2 == 0 })
+	squares := Map(evens, func(n int) int { return n * n })
+	sum := Reduce(squares, 0, func(acc, n int) int { return acc + n })
+
+	fmt.Println(evens)   // [2 4 6]
+	fmt.Println(squares) // [4 16 36]
+	fmt.Println(sum)     // 56
+}
+```
+
+Type inference works from the arguments: `Map(evens, func(n int) int {...})` infers `T=int` and `U=int`. When inference is ambiguous, supply the type arguments explicitly.
+
+## Generic types
+
+Types can be parameterized as well. A generic type declares its parameters after the name, and methods on it must repeat them.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrEmpty = errors.New("stack is empty")
+
+type Stack[T any] struct {
+	items []T
+}
+
+func (s *Stack[T]) Push(v T) {
+	s.items = append(s.items, v)
+}
+
+func (s *Stack[T]) Pop() (T, error) {
+	var zero T
+	if len(s.items) == 0 {
+		return zero, ErrEmpty
+	}
+	last := len(s.items) - 1
+	v := s.items[last]
+	s.items = s.items[:last]
+	return v, nil
+}
+
+func (s *Stack[T]) Len() int {
+	return len(s.items)
+}
+
+func main() {
+	var s Stack[int]
+	s.Push(1)
+	s.Push(2)
+
+	v, err := s.Pop()
+	fmt.Println(v, err)  // 2 <nil>
+	fmt.Println(s.Len()) // 1
+}
+```
+
+Note `var zero T`: a type parameter has no usable literal, so the zero value is produced with a variable declaration. This idiom appears in every generic container that must return a value on failure.
+
+## A type-safe set
+
+Combining a generic type with a `comparable` constraint produces a reusable set that works for strings, integers, structs, and any other comparable type.
+
+```go
+package main
+
+import "fmt"
+
+type Set[T comparable] map[T]struct{}
+
+func NewSet[T comparable](values ...T) Set[T] {
+	s := make(Set[T], len(values))
+	for _, v := range values {
+		s[v] = struct{}{}
+	}
+	return s
+}
+
+func (s Set[T]) Add(v T) { s[v] = struct{}{} }
+
+func (s Set[T]) Has(v T) bool {
+	_, ok := s[v]
+	return ok
+}
+
+func (s Set[T]) Len() int { return len(s) }
+
+func main() {
+	s := NewSet("go", "rust", "go")
+	fmt.Println(s.Len(), s.Has("go"), s.Has("java")) // 2 true false
+
+	s.Add("zig")
+	fmt.Println(s.Len()) // 3
+}
+```
+
+Slices, maps, and functions are not comparable, so `Set[[]int]` is rejected at compile time — exactly the safety a runtime assertion would lack.
+
+## Constraints with methods
+
+A constraint can require methods, which lets generic code call them. This is useful for formatting, sorting keys, and validation.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type ID int
+
+func (id ID) String() string {
+	return fmt.Sprintf("#%d", id)
+}
+
+func Join[T fmt.Stringer](items []T, sep string) string {
+	parts := make([]string, len(items))
+	for i, item := range items {
+		parts[i] = item.String()
+	}
+	return strings.Join(parts, sep)
+}
+
+func main() {
+	fmt.Println(Join([]ID{1, 2, 3}, ", ")) // #1, #2, #3
+}
+```
+
+When a constraint requires both a method and specific underlying types, combine them in one interface: `interface { ~int; String() string }`.
+
+## When not to use generics
+
+Generics are a tool for eliminating duplication across types, not a default. Avoid them when:
+
+- **Only one concrete type is involved.** A plain function is simpler and faster to read.
+- **Behavior varies by type.** An interface with methods is the right abstraction; generics do not provide dynamic dispatch.
+- **You need to switch on the type.** Type switches on a type parameter are not allowed; use `any` and assertions, or rethink the design.
+- **The constraint becomes huge.** A long union or many methods usually means the abstraction is forced.
+- **The code is called once.** Abstraction has a readability cost; duplicate two short functions instead.
+- **You need methods with new type parameters.** Go does not allow `func (s Stack[T]) Map[U any](...)`; use a top-level generic function.
+
+The standard library already covers many cases: `slices.Sort`, `slices.Contains`, `maps.Clone`, and `cmp.Compare` are generic and should be preferred over reimplementations.
+
+## Common mistakes
+
+- **Using `any` and asserting inside.** This throws away compile-time safety; constrain the type parameter instead.
+- **Forgetting `~`.** `int` does not match `type UserID int`; use `~int`.
+- **Assuming `comparable` covers slices.** It does not, and neither do structs containing slices.
+- **Trying `v == nil` on a type parameter.** Not allowed for arbitrary `T`; constrain to a pointer type or compare through an interface.
+- **Declaring a type parameter that is never used in the signature.** It cannot be inferred and adds noise.
+- **Expecting specialization.** Go compiles generic code once per shape, not per type; there is no C++-style template specialization.
+- **Ignoring inference errors.** If the compiler cannot infer, pass explicit type arguments rather than falling back to `any`.
+
+## Best practices
+
+- Write the concrete version first; generalize when a second type appears.
+- Keep constraints minimal and local to the code that needs them.
+- Prefer `cmp.Ordered` over hand-written numeric unions when ordering is all you need.
+- Use conventional parameter names: `T` for a value, `K`/`V` for map-like types, `E` for elements.
+- Return zero values with `var zero T` and document failure behavior.
+- Lean on the generic `slices`, `maps`, and `cmp` packages before writing helpers.
+
+<RelatedTopics
+  links={[
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Runtime polymorphism versus compile-time type parameters.' },
+    { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Receivers on generic types.' },
+    { title: 'Standard Library: slices', href: '/docs/standard-library/slices', description: 'Generic slice helpers in the standard library.' },
+    { title: 'Standard Library: maps', href: '/docs/standard-library/maps', description: 'Generic map helpers.' },
+    { title: 'Reflection', href: '/docs/fundamentals/reflection', description: 'The runtime alternative when types are unknown.' },
+  ]}
+/>
+
+## Official references
+
+- [Go blog: An Introduction To Generics](https://go.dev/blog/introducing-generics)
+- [Go language spec: Type parameter declarations](https://go.dev/ref/spec#Type_parameter_declarations)
+- [Go language spec: Type constraints](https://go.dev/ref/spec#Type_constraints)
+- [Go wiki: Generics](https://go.dev/wiki/Generics)
+- [Package `cmp`](https://pkg.go.dev/cmp)
+- [Package `slices`](https://pkg.go.dev/slices)

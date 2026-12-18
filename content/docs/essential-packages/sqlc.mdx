@@ -1,0 +1,417 @@
+---
+title: "sqlc"
+description: "Generate type-safe Go code from SQL queries with sqlc, pgx/v5, versioned migrations, and compile-time checked query parameters."
+---
+
+sqlc is a code generator that compiles SQL queries against your schema and produces type-safe Go functions. You write SQL, not a query builder; sqlc validates column names, parameter types, and result shapes at generation time, then outputs plain Go code that calls `pgx` or `database/sql`. It is not an ORM and adds no runtime reflection.
+
+<PackageCard
+  name="sqlc"
+  description="Generate idiomatic, type-safe Go code from SQL queries and a database schema, with pgx/v5 and database/sql output."
+  repo="https://github.com/sqlc-dev/sqlc"
+  docs="https://docs.sqlc.dev/"
+  install="go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest"
+  importPath="github.com/sqlc-dev/sqlc"
+  tags={['Database', 'SQL', 'Codegen']}
+/>
+
+## Overview
+
+sqlc has three inputs and one output:
+
+1. **Schema** — SQL migration or DDL files that define tables and types.
+2. **Queries** — annotated `.sql` files using named annotations such as `-- name: GetUser :one`.
+3. **Generated Go** — a package with a `Queries` type and one method per query, plus model structs.
+
+Because the generated code is ordinary Go, your editor, compiler, and tests work without magic. If you change a column name and forget to update a query, `sqlc generate` fails instead of a request failing in production.
+
+sqlc does not run migrations, manage associations, or provide hooks. Migration tooling remains your choice.
+
+## Installation
+
+```bash title="terminal"
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
+sqlc version
+```
+
+sqlc is a CLI; it does not become a runtime dependency of your application. The Go module that your service imports is the generated `internal/db` package, which uses `pgx/v5` (or `database/sql`) directly.
+
+To support the generated code, your application still needs the driver:
+
+```bash title="terminal"
+go get github.com/jackc/pgx/v5
+```
+
+### Go version support
+
+sqlc itself is a compiled binary; check the `go.mod` in the sqlc repository for the Go version required to `go install` it. The generated code compiles with the Go version required by your chosen `sql_package`, so verify the module requirements before upgrading sqlc or pgx.
+
+## Project layout
+
+```text
+shop/
+├── sqlc.yaml
+├── migrations/
+│   └── 0001_init.sql
+├── queries/
+│   └── users.sql
+└── internal/
+    └── db/
+        ├── db.go
+        ├── models.go
+        └── users.sql.go
+```
+
+## Configuration
+
+```yaml title="sqlc.yaml"
+version: "2"
+
+sql:
+  - schema: "migrations"
+    queries: "queries"
+    engine: "postgresql"
+    gen:
+      go:
+        package: "db"
+        out: "internal/db"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_empty_slices: true
+    rules:
+      - sqlc/db-prepare
+```
+
+Key settings:
+
+| Setting | Meaning |
+| --- | --- |
+| `version: "2"` | Current configuration format |
+| `schema` | Directory or file containing DDL, often your migrations |
+| `queries` | Directory of annotated query files |
+| `engine` | `postgresql`, `mysql`, or `sqlite` |
+| `gen.go.package` | Go package name of generated files |
+| `gen.go.out` | Output directory relative to `sqlc.yaml` |
+| `gen.go.sql_package` | `pgx/v5` or `database/sql` |
+| `emit_json_tags` | Add JSON tags to generated structs |
+| `emit_empty_slices` | Return `[]T{}` instead of `nil` for empty lists |
+| `emit_pointers_for_null_types` | Use pointers instead of `pgtype` types for nullable columns |
+| `rules` | Lint rules run by `sqlc vet` |
+
+Run `sqlc init` to create a starter configuration file in an empty project.
+
+## Schema and queries
+
+```sql title="migrations/0001_init.sql"
+CREATE TABLE users (
+    id         BIGSERIAL PRIMARY KEY,
+    email      TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    bio        TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE profiles (
+    user_id BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE
+);
+```
+
+```sql title="queries/users.sql"
+-- name: GetUser :one
+SELECT * FROM users
+WHERE id = $1;
+
+-- name: GetUserByEmail :one
+SELECT * FROM users
+WHERE email = $1;
+
+-- name: ListUsers :many
+SELECT * FROM users
+ORDER BY id
+LIMIT $1 OFFSET $2;
+
+-- name: SearchUsers :many
+SELECT * FROM users
+WHERE (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'))
+  AND (sqlc.narg('name')::text IS NULL OR name ILIKE '%' || sqlc.narg('name') || '%')
+ORDER BY id
+LIMIT 50;
+
+-- name: CreateUser :one
+INSERT INTO users (email, name)
+VALUES ($1, $2)
+RETURNING *;
+
+-- name: UpdateUserName :exec
+UPDATE users
+SET name = $2
+WHERE id = $1;
+
+-- name: DeleteUser :execrows
+DELETE FROM users
+WHERE id = $1;
+
+-- name: CountUsers :one
+SELECT count(*) FROM users;
+
+-- name: CreateProfile :exec
+INSERT INTO profiles (user_id)
+VALUES ($1);
+```
+
+### Query annotations
+
+The `-- name: MethodName :command` comment connects SQL to generated Go:
+
+| Command | Generated signature | Use |
+| --- | --- | --- |
+| `:one` | `(T, error)` | Query returning exactly one row; no rows becomes `pgx.ErrNoRows` or `sql.ErrNoRows` |
+| `:many` | `([]T, error)` | Query returning zero or more rows |
+| `:exec` | `error` | Statement where you only need success or failure |
+| `:execrows` | `(int64, error)` | Statement where affected row count matters |
+| `:execresult` | `(pgconn.CommandTag, error)` | Full driver result with pgx |
+| `:copyfrom` | `(int64, error)` | PostgreSQL bulk insert using `COPY` |
+
+PostgreSQL queries use `$1`, `$2`, or named parameters via `sqlc.arg('name')`. `sqlc.narg('name')` marks a parameter as nullable: the generated params struct field accepts null, and the query can use `IS NULL` checks for optional filters. Annotate parameters with a cast such as `::text` when PostgreSQL cannot infer the type.
+
+Selecting the exact set of columns of one table produces the model struct (`User`). Selecting a subset or an expression produces a per-query row type such as `CountUsersRow` or `ListUsersRow`. `sqlc.embed(table)` embeds a joined table's model struct into the result row.
+
+## Generate and inspect
+
+```bash title="terminal"
+sqlc generate
+go build ./...
+```
+
+The generated package contains:
+
+```text title="internal/db/db.go (shape)"
+type DBTX interface {
+    Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+    Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+    QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func New(db DBTX) *Queries
+func (q *Queries) WithTx(tx pgx.Tx) *Queries
+```
+
+Because `*pgxpool.Pool` satisfies `DBTX`, you pass the pool directly to `db.New`. `WithTx` returns a copy of `*Queries` bound to a transaction.
+
+Useful commands:
+
+- `sqlc generate` — regenerate Go code.
+- `sqlc compile` — parse and type-check queries without writing files.
+- `sqlc vet` — run configured lint rules such as `sqlc/db-prepare`.
+- `sqlc verify` — in recent versions, fail if generated code differs from what the queries produce; useful in CI. Check the CLI help for your installed version.
+
+## Using generated code
+
+```go title="cmd/api/main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"example.com/shop/internal/db"
+)
+
+func main() {
+	ctx := context.Background()
+
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+
+	q := db.New(pool)
+
+	created, err := q.CreateUser(ctx, db.CreateUserParams{
+		Email: "ada@example.com",
+		Name:  "Ada Lovelace",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	user, err := q.GetUser(ctx, created.ID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			log.Printf("user %d disappeared", created.ID)
+			return
+		}
+		log.Fatal(err)
+	}
+
+	users, err := q.ListUsers(ctx, db.ListUsersParams{
+		Limit:  20,
+		Offset: 0,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	n, err := q.CountUsers(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if err := q.UpdateUserName(ctx, db.UpdateUserNameParams{
+		ID:   user.ID,
+		Name: "Ada King",
+	}); err != nil {
+		log.Fatal(err)
+	}
+
+	affected, err := q.DeleteUser(ctx, created.ID)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	log.Printf("user=%s listed=%d total=%d deleted=%d", user.Email, len(users), n, affected)
+}
+```
+
+The parameter types come from the schema: `BIGSERIAL` becomes `int64`, `TEXT NOT NULL` becomes `string`, nullable `TEXT` becomes `pgtype.Text` or `*string` if `emit_pointers_for_null_types` is enabled. `count(*)` returns `int64` directly. `ListUsers` generates a `ListUsersParams` struct because the query has two parameters.
+
+## Transactions
+
+Generated queries can join a transaction started with pgx:
+
+```go title="register.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"example.com/shop/internal/db"
+)
+
+func registerWithProfile(ctx context.Context, pool *pgxpool.Pool, email, name string) (db.User, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return db.User{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	q := db.New(pool).WithTx(tx)
+
+	user, err := q.CreateUser(ctx, db.CreateUserParams{Email: email, Name: name})
+	if err != nil {
+		return db.User{}, fmt.Errorf("create user: %w", err)
+	}
+
+	if err := q.CreateProfile(ctx, db.CreateProfileParams{UserID: user.ID}); err != nil {
+		return db.User{}, fmt.Errorf("create profile: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return db.User{}, fmt.Errorf("commit: %w", err)
+	}
+	return user, nil
+}
+```
+
+`db.New(pool).WithTx(tx)` shares the same generated type, so any method can participate in the transaction without separate generated code. Always call methods on the `WithTx` copy, never on `q` created from the pool, inside the transaction.
+
+## Bulk inserts with COPY
+
+A `:copyfrom` query generates a method that uses pgx's `CopyFrom`:
+
+```sql title="queries/users.sql (addition)"
+-- name: BulkCreateUsers :copyfrom
+INSERT INTO users (email, name)
+VALUES ($1, $2);
+```
+
+```go title="bulk.go"
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"example.com/shop/internal/db"
+)
+
+func bulkCreate(ctx context.Context, q *db.Queries, emails []string) (int64, error) {
+	rows := make([]db.BulkCreateUsersParams, 0, len(emails))
+	for i, email := range emails {
+		rows = append(rows, db.BulkCreateUsersParams{
+			Email: email,
+			Name:  fmt.Sprintf("User %d", i),
+		})
+	}
+	return q.BulkCreateUsers(ctx, rows)
+}
+```
+
+`:copyfrom` is PostgreSQL-specific and bypasses per-row logic such as triggers defined only for `INSERT`. Use it for imports and seed jobs where throughput matters.
+
+## Best practices
+
+- Treat `migrations/` as the single source of truth for schema and feed it to sqlc.
+- List columns explicitly in production queries instead of `SELECT *`; generated row types become stable and predictable.
+- Use `sqlc.narg` for optional filters and add explicit casts so PostgreSQL infers types.
+- Check `errors.Is(err, pgx.ErrNoRows)` for `:one` queries and translate to HTTP 404 at the handler boundary.
+- Use `:execrows` when the caller must distinguish "not found" from "updated".
+- Name queries as Go methods (`GetUser`, `ListUsers`) and keep one subject per file.
+- Run `sqlc generate` plus `git diff --exit-code` (or `sqlc verify` where available) in CI to keep generated code current.
+- Run `sqlc vet` with `sqlc/db-prepare` against a disposable database to catch invalid SQL before deployment.
+- Keep SQL out of string concatenation; parameterize everything, including `LIMIT` and `OFFSET`.
+
+## Limitations
+
+- Dynamic filters and sorting require multiple queries or careful nullable parameters; arbitrary query composition is not supported.
+- No associations, lazy loading, hooks, or automatic soft delete. You write the joins and `deleted_at IS NULL` predicates.
+- Schema changes must be re-generated and committed; sqlc does not run migrations.
+- Generated code is tied to the driver mode (`pgx/v5` vs `database/sql`); switching is a configuration change plus code update.
+- Nullable column types can be verbose (`pgtype.Text`) unless pointers are enabled, and pointers trade verbosity for nil-check discipline.
+- Complex PostgreSQL features (polymorphic types, some extensions, dynamic SQL) may need raw queries outside sqlc.
+- Error types still come from the driver; sqlc does not wrap errors into domain types.
+
+## Comparison with GORM and pgx
+
+| Aspect | sqlc | pgx | GORM |
+| --- | --- | --- | --- |
+| Schema source | `.sql` files | External migrations | Structs / `AutoMigrate` |
+| Query safety | Checked at generate time | Runtime errors | Runtime errors |
+| Runtime overhead | None beyond driver | None | Reflection and callbacks |
+| SQL visibility | Explicit in files | Explicit in Go strings | Generated implicitly |
+| Associations | Manual joins | Manual joins | Built-in |
+| Learning curve | SQL plus a small config | SQL plus pgx APIs | GORM API and conventions |
+| Best for | SQL-first teams wanting type safety | Performance tuning and custom SQL | CRUD-heavy applications |
+
+sqlc is often the best compromise for teams that want the performance and clarity of pgx with the compile-time safety of an ORM. It does not remove the need to understand SQL, indexes, and transactions.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'pgx', href: '/docs/essential-packages/pgx', description: 'The PostgreSQL driver sqlc targets with pgx/v5.' },
+    { title: 'GORM', href: '/docs/essential-packages/gorm', description: 'ORM alternative with associations and AutoMigrate.' },
+    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'The standard SQL interface behind sql_package database/sql.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Passing cancellation into generated query methods.' },
+    { title: 'Project Structure', href: '/docs/best-practices/project-organization', description: 'Placing generated packages under internal/.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/sqlc-dev/sqlc
+- Documentation: https://docs.sqlc.dev/
+- Configuration reference: https://docs.sqlc.dev/en/latest/reference/config.html
+- Query annotations: https://docs.sqlc.dev/en/latest/reference/query-annotations.html
+- Package reference for the CLI: https://pkg.go.dev/github.com/sqlc-dev/sqlc/cmd/sqlc

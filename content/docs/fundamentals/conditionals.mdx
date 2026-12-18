@@ -1,0 +1,382 @@
+---
+title: "Conditionals"
+description: "Write Go if and else chains, use init statements and scoping, handle errors idiomatically, and replace ternary expressions clearly."
+---
+
+Go has one conditional statement: `if`. It requires braces, allows an initialization clause, and does not include a ternary operator. The simplicity is deliberate; combined with early returns and `switch`, it keeps control flow explicit and readable.
+
+## Overview
+
+The `if` statement evaluates a boolean expression and runs a block when it is true. Conditions must be of type `bool`; there is no truthiness for numbers, strings, or pointers.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	n := 7
+	if n > 0 {
+		fmt.Println("positive")
+	}
+}
+```
+
+Braces are mandatory even for a single statement, and the opening brace must be on the same line as the condition. Go inserts semicolons at line ends, so a brace on the next line is a syntax error.
+
+## if, else, and else if
+
+`else` and `else if` extend the chain. Exactly one branch runs, and the `else` branch is optional.
+
+```go
+package main
+
+import "fmt"
+
+func classify(n int) string {
+	if n < 0 {
+		return "negative"
+	} else if n == 0 {
+		return "zero"
+	}
+	return "positive"
+}
+
+func main() {
+	for _, n := range []int{-5, 0, 42} {
+		fmt.Println(n, classify(n))
+	}
+}
+```
+
+When every branch returns, the final `return` can replace an `else`. This "guard clause" style is idiomatic Go because it keeps the happy path unindented.
+
+```go
+func classify(n int) string {
+	if n < 0 {
+		return "negative"
+	}
+	if n == 0 {
+		return "zero"
+	}
+	return "positive"
+}
+```
+
+## Initialization statement
+
+An `if` may begin with a simple statement followed by a semicolon. Variables declared there are scoped to the entire `if`/`else` chain, which keeps temporary values out of the surrounding function.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	if n, err := strconv.Atoi("42"); err == nil {
+		fmt.Println("parsed:", n)
+	}
+
+	if v := 10; v > 5 {
+		fmt.Println("v is large:", v)
+	}
+	// fmt.Println(v) // compile error: v is out of scope
+}
+```
+
+The initialization statement can be an assignment, a short declaration, an increment, or a function call. Only one statement is allowed.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	values := []int{3, 8, 1}
+
+	if n := len(values); n > 2 {
+		fmt.Println("more than two values:", n)
+	}
+
+	if i := 0; i < len(values) {
+		fmt.Println("first:", values[i])
+	}
+}
+```
+
+## Scope rules
+
+The condition and the init statement share a scope with the `if` block and its `else` branches. Variables declared inside the block do not leak out.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	x := "outer"
+
+	if true {
+		x := "inner" // shadows the outer x
+		fmt.Println(x)
+	}
+
+	fmt.Println(x)
+
+	if y := "scoped"; y != "" {
+		fmt.Println(y)
+	} else {
+		fmt.Println("y is empty")
+	}
+	// fmt.Println(y) // compile error: y is out of scope
+}
+```
+
+Shadowing is often intentional in the init clause, but it can hide bugs when an outer variable with the same name is expected to be updated.
+
+## No ternary operator
+
+Go has no `?:` operator. The language designers considered it too easy to abuse in nested expressions. Use an `if` statement, a small helper function, or the built-in `min` and `max` functions.
+
+```go
+package main
+
+import "fmt"
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func main() {
+	a, b := 3, 7
+	fmt.Println(maxInt(a, b))
+	fmt.Println(max(a, b)) // built-in since Go 1.21
+}
+```
+
+For string selection, a helper keeps the call site readable:
+
+```go
+func valueOr(fallback, value string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
+}
+```
+
+## Short-circuit evaluation
+
+`&&` and `||` stop evaluating as soon as the result is known. This is the standard way to guard a nil check before dereferencing.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+}
+
+func findUser() *User {
+	return nil
+}
+
+func main() {
+	u := findUser()
+	if u != nil && u.Name != "" {
+		fmt.Println("named user:", u.Name)
+	} else {
+		fmt.Println("missing or unnamed user")
+	}
+}
+```
+
+Order matters: putting `u.Name != ""` first would panic on a nil `u`. The same rule applies to index bounds and map access patterns.
+
+## Error handling with if
+
+Go's error handling is built on `if err != nil`. The error is usually checked immediately after the call, and the success path continues without nesting.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func readConfig(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read config %q: %w", path, err)
+	}
+	return string(data), nil
+}
+
+func main() {
+	cfg, err := readConfig("config.yaml")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Println("config missing, using defaults")
+			return
+		}
+		fmt.Println("unexpected error:", err)
+		return
+	}
+	fmt.Println(cfg)
+}
+```
+
+The pattern scales to validation:
+
+```go
+func validate(age int, name string) error {
+	if name == "" {
+		return errors.New("name is required")
+	}
+	if age < 0 || age > 150 {
+		return fmt.Errorf("invalid age: %d", age)
+	}
+	return nil
+}
+```
+
+## switch as an alternative
+
+Long `else if` chains that compare the same value are clearer as a `switch`. Tagless switches also replace condition chains.
+
+```go
+package main
+
+import "fmt"
+
+func describe(n int) string {
+	switch {
+	case n < 0:
+		return "negative"
+	case n == 0:
+		return "zero"
+	default:
+		return "positive"
+	}
+}
+
+func main() {
+	fmt.Println(describe(-1), describe(0), describe(1))
+}
+```
+
+See [Switch](/docs/fundamentals/switch) for expression switches, type switches, and `fallthrough`.
+
+## Practical examples
+
+### HTTP status classification
+
+```go
+package main
+
+import "fmt"
+
+func statusClass(code int) string {
+	if code < 100 || code > 599 {
+		return "invalid"
+	}
+	if code < 200 {
+		return "informational"
+	}
+	if code < 300 {
+		return "success"
+	}
+	if code < 400 {
+		return "redirect"
+	}
+	if code < 500 {
+		return "client error"
+	}
+	return "server error"
+}
+
+func main() {
+	for _, code := range []int{99, 200, 301, 404, 503} {
+		fmt.Printf("%d: %s\n", code, statusClass(code))
+	}
+}
+```
+
+### Combining a lookup with its validity check
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	inventory := map[string]int{"apples": 3, "pears": 0}
+
+	if count, ok := inventory["apples"]; ok && count > 0 {
+		fmt.Println("apples available:", count)
+	}
+
+	if count, ok := inventory["pears"]; ok && count > 0 {
+		fmt.Println("pears available:", count)
+	} else {
+		fmt.Println("pears unavailable")
+	}
+
+	if _, ok := inventory["plums"]; !ok {
+		fmt.Println("plums are not stocked")
+	}
+}
+```
+
+The comma-ok idiom and `if` scope work together: `count` and `ok` are only visible inside the branch where they are meaningful.
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+| --- | --- | --- |
+| `if x = 5 {` | Compile error: assignment in condition | Use `==` |
+| `if x {` where `x` is an int | Compile error: non-boolean condition | Compare explicitly |
+| `else` on its own line | Syntax error from semicolon insertion | Put `}` and `else` on one line |
+| Shadowing `err` in the init clause | Outer error remains nil | Check the error in the same scope |
+| Deep nesting of success paths | Hard-to-read code | Use guard clauses and early returns |
+| `if ok == true` | Redundant | Use `if ok` |
+| Ignoring the `ok` from a map lookup | Zero value mistaken for a real value | Use comma-ok |
+
+## Best practices
+
+- Keep conditions positive and short; extract complex predicates into named helpers.
+- Prefer early returns over deep `else` nesting.
+- Use the init statement to scope temporary variables tightly.
+- Use `switch` when comparing one value against many cases.
+- Always check errors immediately, before doing more work.
+- Order `&&` operands so the cheapest and safest check comes first.
+- Do not compare booleans to `true` or `false`.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Operators', href: '/docs/fundamentals/operators', description: 'Boolean and comparison operators used in conditions.' },
+    { title: 'Loops', href: '/docs/fundamentals/loops', description: 'Combine conditionals with iteration.' },
+    { title: 'Switch', href: '/docs/fundamentals/switch', description: 'A cleaner alternative for multi-way branching.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'The if err != nil pattern in depth.' },
+    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Guard clauses and early returns.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: If statements](https://go.dev/ref/spec#If_statements)
+- [Effective Go: Control structures](https://go.dev/doc/effective_go#control-structures)
+- [Go by Example: If/Else](https://gobyexample.com/if-else)
+- [Go Code Review Comments: Indent Error Flow](https://go.dev/wiki/CodeReviewComments#indent-error-flow)
+- [Go FAQ](https://go.dev/doc/faq)

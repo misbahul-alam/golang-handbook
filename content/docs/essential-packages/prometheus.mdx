@@ -1,0 +1,333 @@
+---
+title: "Metrics with Prometheus client_golang"
+description: "Instrument Go services with Prometheus client_golang: counters, gauges, histograms, labels, /metrics handlers and HTTP middleware helpers."
+---
+
+`github.com/prometheus/client_golang` is the official Prometheus client for Go. Your application registers collectors for counters, gauges, histograms and summaries, and exposes them over HTTP in the Prometheus text format. A Prometheus server periodically scrapes that endpoint, so instrumentation is a pull model: you publish values, the server collects them.
+
+<PackageCard
+  name="Prometheus client_golang"
+  description="Official Prometheus instrumentation library for Go with collectors, a metrics handler and HTTP middleware helpers."
+  repo="https://github.com/prometheus/client_golang"
+  docs="https://prometheus.io/docs/guides/go-application/"
+  install="go get github.com/prometheus/client_golang"
+  importPath="github.com/prometheus/client_golang"
+  tags={['Metrics', 'Observability', 'Prometheus']}
+/>
+
+## Installation
+
+```bash
+go get github.com/prometheus/client_golang
+```
+
+The packages you will import in application code are `prometheus` (collectors and registries), `prometheus/promauto` (constructors that register themselves) and `prometheus/promhttp` (HTTP handlers and middleware).
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The client tracks supported Go releases, and newer versions occasionally raise the minimum toolchain for both runtime and generated protobuf code.
+
+## Metric types
+
+| Type | Semantics | Typical use |
+| --- | --- | --- |
+| Counter (`Counter`, `CounterVec`) | Monotonically increasing value; can only go up or reset on process restart | Requests served, errors, bytes processed |
+| Gauge (`Gauge`, `GaugeVec`) | Value that goes up and down | In-flight requests, queue depth, temperature, cache entries |
+| Histogram (`Histogram`, `HistogramVec`) | Counts observations into configurable buckets, exposes `_bucket`, `_sum` and `_count` | Request latency, response sizes |
+| Summary (`Summary`, `SummaryVec`) | Streams quantiles and totals over a sliding time window | Precomputed quantiles when bucket boundaries are a poor fit |
+
+Histograms are aggregatable across instances (bucket counts add up); summaries are not, which is why histograms are the default choice for latency in distributed systems.
+
+## Creating and registering metrics
+
+Metrics must be registered before first use. `prometheus.MustRegister(c)` registers with the default registry and panics on conflict; `prometheus.Register(c)` returns an error. `promauto` combines construction and registration with the default registry, or with a custom one through `promauto.With(reg)`.
+
+```go
+requests := prometheus.NewCounterVec(prometheus.CounterOpts{
+	Namespace: "shop",
+	Subsystem: "http",
+	Name:      "requests_total",
+	Help:      "Total number of HTTP requests.",
+}, []string{"route", "code", "method"})
+
+prometheus.MustRegister(requests) // panics if called twice in the same process
+```
+
+`Namespace` and `Subsystem` are joined with underscores in front of `Name`: the example above produces `shop_http_requests_total`. For tests or multiple independent collections, create an isolated registry with `prometheus.NewRegistry()` instead of touching the default one.
+
+Registering the same collector twice with the default registry panics through `MustRegister` because the built-in `GoCollector` and `ProcessCollector` already exist there. If a package must tolerate being initialised twice, use `prometheus.Register` and inspect `prometheus.AlreadyRegisteredError`.
+
+## Exposing metrics
+
+| Call | Purpose |
+| --- | --- |
+| `promhttp.Handler()` | HTTP handler for the default registry, with compression and error handling |
+| `promhttp.HandlerFor(gatherer, promhttp.HandlerOpts{})` | Handler for a specific `prometheus.Gatherer`, usually a custom registry |
+| `promhttp.HandlerOpts{EnableOpenMetrics: true}` | Negotiate OpenMetrics exposition with exemplars |
+| `promauto.NewCounterVec(opts, labels)` | Construct and register a vector on the default registry |
+| `promauto.With(reg).NewGauge(opts)` | Construct and register on a custom registry |
+| `promhttp.InstrumentHandlerCounter(vec, next)` | Count requests by response code and method |
+| `promhttp.InstrumentHandlerDuration(vec, next)` | Observe request latency in seconds |
+| `promhttp.InstrumentHandlerResponseSize(vec, next)` | Observe response body sizes |
+| `promhttp.InstrumentHandlerInFlight(gauge, next)` | Track concurrent requests |
+
+Expose the handler on a dedicated path, usually `/metrics`, and make sure your scrape configuration matches it:
+
+```yaml title="prometheus.yml"
+scrape_configs:
+  - job_name: shop-api
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:8080"]
+```
+
+## Practical examples
+
+### A complete instrumented HTTP server
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+var (
+	httpRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "shop",
+		Subsystem: "http",
+		Name:      "requests_total",
+		Help:      "Total number of HTTP requests handled.",
+	}, []string{"route", "code", "method"})
+
+	httpDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: "shop",
+		Subsystem: "http",
+		Name:      "request_duration_seconds",
+		Help:      "HTTP request latency in seconds.",
+		Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+	}, []string{"route"})
+
+	inFlight = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "shop",
+		Subsystem: "http",
+		Name:      "in_flight_requests",
+		Help:      "Number of requests currently being served.",
+	})
+)
+
+// instrument adds latency, request count and in-flight metrics for one route.
+func instrument(route string, next http.Handler) http.Handler {
+	handler := promhttp.InstrumentHandlerDuration(
+		httpDuration.MustCurryWith(prometheus.Labels{"route": route}),
+		promhttp.InstrumentHandlerCounter(
+			httpRequests.MustCurryWith(prometheus.Labels{"route": route}),
+			next,
+		),
+	)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inFlight.Inc()
+		defer inFlight.Dec()
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("/products", instrument("/products", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(10 * time.Millisecond) // stands in for real work
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("[]"))
+	})))
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	log.Println("listening on :8080, metrics at /metrics")
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("server: %v", err)
+	}
+}
+```
+
+`MustCurryWith` pre-binds the `route` label so the middleware helper only has to supply `code` and `method` (for counters) or the observed duration (for histograms). Note that route labels should come from the route template (`/products/{id}`), not the raw URL path, or every product ID creates a new time series.
+
+If you format with `promhttp.InstrumentHandlerDuration` directly rather than through a route variable, remember it expects an `ObserverVec`; both `*prometheus.HistogramVec` and `*prometheus.SummaryVec` satisfy that interface.
+
+### Custom registry and handler
+
+```go title="registry.go"
+func newMetricsHandler() http.Handler {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		httpRequests,
+		httpDuration,
+		inFlight,
+		prometheus.NewGoCollector(),
+	)
+
+	// promauto.With registers on reg instead of the default registry.
+	promauto.With(reg).NewGauge(prometheus.GaugeOpts{
+		Name:        "shop_build_info",
+		Help:        "Build information for this binary.",
+		ConstLabels: prometheus.Labels{"version": "1.4.0"},
+	})
+
+	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{
+		EnableOpenMetrics: true,
+	})
+}
+```
+
+A custom registry gives you control over exactly which metrics are exposed. It does not carry the default `go_*` runtime metrics or `process_*` metrics unless you register `prometheus.NewGoCollector()` and `prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{})` yourself, as shown for the Go collector above.
+
+### Handling duplicate registration
+
+```go title="register.go"
+func registerOnce(reg prometheus.Registerer, c prometheus.Collector) error {
+	if err := reg.Register(c); err != nil {
+		var already prometheus.AlreadyRegisteredError
+		if errors.As(err, &already) {
+			// Another init path registered an equivalent collector first.
+			// ExistingCollector is the one actually serving metrics.
+			_ = already.ExistingCollector
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+```
+
+This pattern appears in shared libraries that may be imported by several binaries or initialised in multiple tests. It is better than `prometheus.MustRegister` in package `init`, where a duplicate crashes the whole process before `main` runs.
+
+### Writing a custom collector
+
+```go title="collector.go"
+package main
+
+import (
+	"net/http"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+// QueueCollector reports queue depths gathered at scrape time.
+type QueueCollector struct {
+	depth  *prometheus.Desc
+	source func() (name string, depth int)
+}
+
+func NewQueueCollector(source func() (string, int)) *QueueCollector {
+	return &QueueCollector{
+		depth: prometheus.NewDesc(
+			"worker_queue_depth",
+			"Number of jobs waiting in a queue.",
+			[]string{"queue"},
+			nil,
+		),
+		source: source,
+	}
+}
+
+func (c *QueueCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.depth
+}
+
+func (c *QueueCollector) Collect(ch chan<- prometheus.Metric) {
+	name, depth := c.source()
+	ch <- prometheus.MustNewConstMetric(c.depth, prometheus.GaugeValue, float64(depth), name)
+}
+
+func main() {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(NewQueueCollector(func() (string, int) {
+		return "emails", 12 // replace with a real broker or store query
+	}))
+
+	http.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	_ = http.ListenAndServe(":8080", nil)
+}
+```
+
+Prefer a custom collector over a `Gauge` updated in the background when the value is cheap to compute on each scrape (for example, a database row count or a queue length). You avoid a polling goroutine and the metric is never stale. Make `Collect` fast and non-blocking; if the source can hang, bound it with a timeout and skip emitting on failure.
+
+## Production use cases
+
+- Request rate, error rate and latency (the "RED" signals) for HTTP and gRPC services, feeding dashboards and alerting rules.
+- Saturation metrics such as in-flight requests, worker pool utilisation and queue depth for capacity planning.
+- Business counters such as orders placed or payments declined, used for near-real-time monitoring.
+- Batch job instrumentation: records processed, retries, last successful run timestamp as a gauge.
+
+## Best practices
+
+- **Keep label values bounded.** Labels multiply cardinality: `route`, `method`, `status_class` are safe; user IDs, emails, full URLs, error strings and raw timings are not. Ten routes × five methods × ten codes is 500 series per instance, which is fine; a million user IDs is an outage.
+- **Use the route template, not the request path.** Normalise `/users/12345` to `/users/{id}` before it becomes a label.
+- **Pick histogram buckets around your SLO.** The default buckets (`prometheus.DefBuckets`) are generic; custom latency buckets should concentrate around your target, e.g. 100ms or 500ms.
+- **Name and unit consistently.** Counters end in `_total`, durations in `_seconds`, sizes in `_bytes`, with the unit as the last suffix.
+- **Do not create metrics in request handlers.** Define collectors at package level or in constructors. Looking up a `CounterVec` with `With(...)` per request is fine; constructing new collectors per request leaks memory and panics on duplicate registration.
+- **Avoid two registries in one binary** unless intentional. Mixing default-registry `promauto` metrics with a custom-registry handler silently drops metrics from `/metrics`.
+- **Keep `/metrics` cheap and safe.** Scrape endpoints can be public on internal networks; never place high-cardinality or sensitive data in labels, and consider a separate port that is not exposed by the ingress.
+- **Use `promauto` for application code and explicit registration in libraries.** Libraries that register themselves on the default registry cause duplicate-registration panics in binaries that also use them.
+- **Watch out for metric reset on restart.** Counters reset to zero; alerting and rate functions like `rate()` and `increase()` handle that, but a gauge is a better fit for "since boot" totals that must not reset.
+
+## Limitations
+
+- Pull-only by default; pushing requires the Pushgateway, which is intended for batch jobs and brings its own pitfalls around stale metrics.
+- Summaries cannot be aggregated across instances and quantiles are approximate.
+- Histogram bucket layout is fixed at registration time; changing buckets changes series definitions.
+- The default registry is global state and easy to collide with, especially in tests or when many libraries self-register.
+- Label names and values have no schema; typos in `With(prometheus.Labels{"methd": ...})` create new series or fail at runtime.
+- No built-in tracing or logging; it covers metrics only.
+- The OpenMetrics/exemplar workflow requires compatible exposition and a backend that supports exemplars.
+- Process collector metrics are platform-dependent; not every `process_*` metric exists on every OS.
+
+## Comparison with OpenTelemetry metrics
+
+| Aspect | Prometheus client_golang | OpenTelemetry Go metrics |
+| --- | --- | --- |
+| Delivery | Pull: Prometheus scrapes `/metrics` | Push or pull via OTLP or exporters |
+| Setup | Registry plus handler plus scrape config | MeterProvider, reader, exporter |
+| Backends | Prometheus and compatible systems | Any OTLP-compatible backend |
+| Metric kinds | Counter, Gauge, Histogram, Summary | Counter, UpDownCounter, Histogram, Gauge, async instruments |
+| Traces | None | Unified traces, metrics and logs, context propagation |
+| Exemplars | Supported with OpenMetrics | First-class in OTLP |
+| Best fit | Services already scraped by Prometheus | New systems standardising on OpenTelemetry |
+
+Many teams run OpenTelemetry for traces and use the OpenTelemetry Prometheus exporter to keep existing Prometheus scraping and dashboards. Running both client_golang and the OpenTelemetry SDK directly for the same metrics duplicates work; choose one primary instrumentation path.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Traces, metrics and logs in one vendor-neutral SDK.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The server and middleware that promhttp wraps.' },
+    { title: 'Gin', href: '/docs/essential-packages/gin', description: 'Exposing /metrics and instrumenting routes in Gin.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Understanding the overhead of labels and histograms.' },
+    { title: 'Error Handling', href: '/docs/best-practices/error-handling', description: 'Classifying errors before turning them into metric labels.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/prometheus/client_golang](https://github.com/prometheus/client_golang)
+- Package documentation: [pkg.go.dev/github.com/prometheus/client_golang/prometheus](https://pkg.go.dev/github.com/prometheus/client_golang/prometheus)
+- HTTP handlers and middleware: [pkg.go.dev/github.com/prometheus/client_golang/prometheus/promhttp](https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/promhttp)
+- Auto-registering constructors: [pkg.go.dev/github.com/prometheus/client_golang/prometheus/promauto](https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/promauto)
+- Prometheus guide: [prometheus.io/docs/guides/go-application](https://prometheus.io/docs/guides/go-application/)
+- Metric naming best practices: [prometheus.io/docs/practices/naming](https://prometheus.io/docs/practices/naming/)
+- Histograms and summaries: [prometheus.io/docs/practices/histograms](https://prometheus.io/docs/practices/histograms/)

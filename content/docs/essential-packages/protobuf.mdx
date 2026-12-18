@@ -1,0 +1,393 @@
+---
+title: "Protocol Buffers"
+description: "Define proto3 messages and use the Go protobuf runtime for serialization, JSON mapping, well-known types, and safe schema evolution."
+---
+
+Protocol Buffers is a language-neutral, binary serialization format with a schema. In Go, the runtime lives in `google.golang.org/protobuf`, and `protoc-gen-go` generates structs that implement `proto.Message`. This page covers proto3 syntax, the generated API, marshaling, JSON mapping, well-known types, and the rules that keep a schema compatible as it evolves.
+
+<PackageCard
+  name="Protocol Buffers for Go"
+  description="Go runtime and code generator for protobuf: typed messages, binary and JSON encoding, well-known types."
+  repo="https://github.com/protocolbuffers/protobuf-go"
+  docs="https://protobuf.dev/"
+  install="go get google.golang.org/protobuf"
+  importPath="google.golang.org/protobuf"
+  tags={['Serialization', 'Schema', 'Codegen']}
+/>
+
+## Overview
+
+A `.proto` file defines messages (records) and enums. Each field has a name, a type, and a **field number**. The field number, not the name, identifies the field on the wire, which is why schemas can rename fields without breaking readers.
+
+The Go toolchain splits responsibilities:
+
+| Tool | Role |
+| --- | --- |
+| `protoc` | Parses `.proto` files and drives plugins |
+| `protoc-gen-go` | Generates `*.pb.go` with message structs and getters |
+| `google.golang.org/protobuf` | Runtime: `proto.Marshal`, `proto.Unmarshal`, reflection |
+| `protoc-gen-go-grpc` | Generates gRPC service stubs (separate package) |
+
+## Installation
+
+```bash title="terminal"
+go get google.golang.org/protobuf
+go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+```
+
+Generate Go code from a schema:
+
+```bash title="terminal"
+protoc --go_out=. --go_opt=paths=source_relative proto/order/v1/order.proto
+```
+
+`paths=source_relative` keeps the generated file next to the source, which is usually what Go modules expect. Without it, `protoc` mirrors the package path under the output directory.
+
+### Go version support
+
+Check the `go.mod` in `protobuf-go` for the current minimum Go version, and read the release notes before upgrading. Generated code and the runtime must be compatible; regenerate code after upgrading the runtime rather than mixing versions.
+
+## proto3 syntax
+
+```protobuf title="proto/order/v1/order.proto"
+syntax = "proto3";
+
+package order.v1;
+
+option go_package = "example.com/shop/gen/order/v1;orderv1";
+
+import "google/protobuf/timestamp.proto";
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_PENDING = 1;
+  STATUS_PAID = 2;
+  STATUS_SHIPPED = 3;
+}
+
+message Order {
+  string id = 1;
+  repeated Item items = 2;
+  map<string, string> labels = 3;
+  Status status = 4;
+  google.protobuf.Timestamp created_at = 5;
+  optional string coupon_code = 6;
+
+  oneof payment {
+    CardPayment card = 7;
+    string invoice_id = 8;
+  }
+
+  reserved 9, 10 to 12;
+  reserved "legacy_total";
+
+  message Item {
+    string sku = 1;
+    int32 quantity = 2;
+  }
+}
+
+message CardPayment {
+  string last4 = 1;
+}
+```
+
+### Field rules
+
+| Construct | Meaning in Go |
+| --- | --- |
+| `string`, `bool`, `int32`, `int64`, `double` | Value fields with zero-value defaults |
+| `bytes` | `[]byte` |
+| `repeated T` | `[]T` |
+| `map<K, V>` | `map[K]V` |
+| `optional T` | Pointer field `*T` with presence tracking |
+| `oneof` | Interface field plus wrapper types; only one is set |
+| Nested `message` | Nested Go struct type |
+| `enum` | Named int32 type with constants |
+
+Proto3 enums must have a zero value, conventionally suffixed `_UNSPECIFIED`. Every `message` field in proto3 is implicitly optional on the wire, but scalar fields without the `optional` keyword do not track presence.
+
+### Scalar defaults
+
+Absent scalar fields decode to the Go zero value. This makes `0` and "not set" indistinguishable unless you use `optional`, a wrapper type, or a `oneof`. Design APIs with that in mind.
+
+## Generated API
+
+For a message `Order`, `protoc-gen-go` generates:
+
+- `type Order struct` with exported fields such as `Id string`, `Items []*Order_Item`, `Labels map[string]string`.
+- Getters `GetId()`, `GetItems()`, `GetStatus()`, which are nil-safe.
+- `Reset()`, `String()`, and `ProtoReflect()`.
+- Enum constants and maps such as `Status_name` and `Status_value`.
+- Oneof wrapper types such as `Order_Card` and `Order_InvoiceId`.
+
+Field names are converted to Go exported names: `created_at` becomes `CreatedAt`, `invoice_id` becomes `InvoiceId`. The original proto names remain available through reflection.
+
+Use getters in code that may receive nil messages:
+
+```go
+func totalItems(o *orderv1.Order) int32 {
+	var n int32
+	for _, item := range o.GetItems() {
+		n += item.GetQuantity()
+	}
+	return n
+}
+```
+
+## Marshaling
+
+```go title="codec.go"
+package main
+
+import (
+	"fmt"
+
+	"google.golang.org/protobuf/proto"
+
+	orderv1 "example.com/shop/gen/order/v1"
+)
+
+func encodeOrder(o *orderv1.Order) ([]byte, error) {
+	return proto.MarshalOptions{Deterministic: true}.Marshal(o)
+}
+
+func decodeOrder(b []byte) (*orderv1.Order, error) {
+	var o orderv1.Order
+	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, &o); err != nil {
+		return nil, fmt.Errorf("decode order: %w", err)
+	}
+	return &o, nil
+}
+```
+
+`Deterministic` sorting matters when you hash or sign serialized bytes; it is slower, so do not enable it for ordinary transport. `DiscardUnknown` allows a reader to accept messages produced by a newer schema, at the cost of silently dropping data.
+
+`proto.Marshal` returns bytes; the caller owns them. `proto.Unmarshal` reuses existing slices where possible, so do not retain a buffer after handing it to another message.
+
+## JSON mapping with protojson
+
+`protojson` implements the canonical protobuf JSON mapping:
+
+```go title="json.go"
+package main
+
+import (
+	"fmt"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	orderv1 "example.com/shop/gen/order/v1"
+)
+
+func toJSON(o *orderv1.Order) ([]byte, error) {
+	opts := protojson.MarshalOptions{
+		Multiline:       true,
+		Indent:          "  ",
+		EmitUnpopulated: true,
+	}
+	return opts.Marshal(o)
+}
+
+func fromJSON(data []byte) (*orderv1.Order, error) {
+	var o orderv1.Order
+	if err := protojson.Unmarshal(data, &o); err != nil {
+		return nil, fmt.Errorf("decode json: %w", err)
+	}
+	return &o, nil
+}
+
+func format(o *orderv1.Order) string {
+	return protojson.Format(proto.Clone(o).(*orderv1.Order))
+}
+```
+
+Important differences from `encoding/json`:
+
+| Proto concept | JSON representation |
+| --- | --- |
+| Field names | `lowerCamelCase` by default; the proto name is also accepted on input |
+| `int64`, `uint64`, `fixed64` | Quoted strings, because JSON numbers lose precision |
+| `bytes` | Base64 string |
+| Enums | Enum value name string |
+| `google.protobuf.Timestamp` | RFC 3339 string |
+| `google.protobuf.Duration` | String such as `"1.5s"` |
+| `google.protobuf.Any` | Object with `@type` and the embedded message |
+| Unset fields | Omitted unless `EmitUnpopulated` is set |
+
+Because the mapping differs from Go's struct tags, never round-trip a generated message through `encoding/json` if you need compatibility with other protobuf implementations.
+
+## Well-known types
+
+The runtime ships generated messages for common concepts:
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func main() {
+	created := timestamppb.New(time.Date(2026, time.January, 2, 15, 4, 5, 0, time.UTC))
+	timeout := durationpb.New(1500 * time.Millisecond)
+
+	fmt.Println(created.AsTime().Format(time.RFC3339))
+	fmt.Println(timeout.AsDuration())
+
+	payload, err := structpb.NewStruct(map[string]any{
+		"service":    "checkout",
+		"latency_ms": 42.5,
+		"ok":         true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	envelope, err := anypb.New(payload)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	raw, err := proto.Marshal(envelope)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var decoded anypb.Any
+	if err := proto.Unmarshal(raw, &decoded); err != nil {
+		log.Fatal(err)
+	}
+
+	msg, err := anypb.UnmarshalNew(&decoded, proto.UnmarshalOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	out, err := protojson.Marshal(msg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(out))
+}
+```
+
+Other useful helpers:
+
+- `durationpb.New(d)` and `dur.AsDuration()` for durations.
+- `timestamppb.Now()` for the current time.
+- `wrapperspb.String`, `wrapperspb.Int64`, and friends for explicit presence; prefer `optional` fields in new schemas.
+- `fieldmaskpb` for partial update semantics.
+
+## Equality and cloning
+
+```go title="compare.go"
+package main
+
+import (
+	"fmt"
+
+	"google.golang.org/protobuf/proto"
+
+	orderv1 "example.com/shop/gen/order/v1"
+)
+
+func sameOrder(a, b *orderv1.Order) bool {
+	return proto.Equal(a, b)
+}
+
+func copyOrder(o *orderv1.Order) *orderv1.Order {
+	return proto.Clone(o).(*orderv1.Order)
+}
+
+func describe(o *orderv1.Order) string {
+	return fmt.Sprintf("order %s with %d items", o.GetId(), len(o.GetItems()))
+}
+```
+
+`proto.Equal` compares semantic content, including unknown fields and presence, and is not the same as `reflect.DeepEqual` on the struct. `proto.Clone` performs a deep copy, including nested messages, maps, and slices.
+
+## Schema evolution rules
+
+Protobuf is designed for additive change:
+
+1. Never renumber or reuse a field number. Delete the field and add the number to `reserved`.
+2. Never change a field's type in an incompatible way. `int32` to `int64` is wire-compatible for non-negative values; `string` to `bytes` is not.
+3. Adding fields is safe; old readers ignore them and preserve them as unknown fields.
+4. Renaming a field is safe on the wire but breaks JSON consumers unless you keep `json_name` or coordinate the change.
+5. Reserve both numbers and names so future edits cannot accidentally reuse them.
+6. Do not remove values from an enum without reserving them; unknown enum values are preserved as numbers in proto3.
+
+```protobuf
+message Account {
+  reserved 4, 7 to 9;
+  reserved "old_email", "legacy_plan";
+
+  string id = 1;
+  string email = 2;
+}
+```
+
+## Best practices
+
+- Keep messages small and focused; nest only when the child has no independent life.
+- Version packages (`order.v1`) and never change the meaning of an existing field.
+- Use `optional` for fields where presence is meaningful, especially in update APIs.
+- Prefer `google.protobuf.Timestamp` over string dates and `google.protobuf.Duration` over integer milliseconds.
+- Run `buf lint` and `buf breaking` in CI to catch schema regressions.
+- Regenerate code in CI and fail the build if the working tree changes.
+- Treat generated files as read-only; never hand-edit `*.pb.go`.
+- Use `protojson` for JSON interop, not `encoding/json`.
+
+## Limitations
+
+- Binary payloads are not human-readable; you need `protoc --decode` or tooling to inspect them.
+- Generated Go structs are not idiomatic domain models: fields are exported, getters are verbose, and zero values need care.
+- JSON mapping has special rules that surprise developers, especially for 64-bit integers.
+- Unknown-field preservation increases memory usage for forward-compatible readers.
+- Codegen adds a toolchain dependency and a build step.
+- `oneof` and `optional` add pointer or interface indirection that complicates comparisons.
+
+## Comparison with JSON
+
+| Aspect | Protobuf | JSON |
+| --- | --- | --- |
+| Encoding | Binary, length-delimited | Text |
+| Schema | Required `.proto` | Optional, often OpenAPI |
+| Payload size | Smaller, especially for numeric data | Larger |
+| Parse speed | Fast | Slower |
+| Readability | Needs tooling | Human-readable |
+| Evolution | Field numbers and reserved ranges | Ad hoc, tolerant by default |
+| Browser support | Needs a library | Native |
+
+JSON remains the right choice for public APIs and debugging surfaces. Protobuf is a better fit for internal service contracts, high-volume telemetry, and gRPC.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'gRPC', href: '/docs/essential-packages/grpc', description: 'RPC framework built on protobuf service definitions.' },
+    { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'Go JSON encoding and struct tags.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Go struct layout and tags used by generated code.' },
+    { title: 'Generics', href: '/docs/fundamentals/generics', description: 'Type parameters used by collection helpers.' },
+    { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'OTLP payloads are protobuf encoded.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/protocolbuffers/protobuf-go
+- Documentation: https://protobuf.dev/
+- Language guide (proto3): https://protobuf.dev/programming-guides/proto3/
+- JSON mapping: https://protobuf.dev/programming-guides/json/
+- Package reference: https://pkg.go.dev/google.golang.org/protobuf

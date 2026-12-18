@@ -1,0 +1,380 @@
+---
+title: "Unit Testing"
+description: "How to write Go unit tests with the testing package: test functions, helpers, cleanup, temp dirs, parallelism, and examples."
+---
+
+Go ships with a testing framework in the standard library, so you can start testing without adding a dependency. The `go test` command compiles your package together with files ending in `_test.go` and runs the functions that match the test naming convention. This page covers the mechanics of writing good unit tests; see [Table-Driven Testing](/docs/testing/table-driven-testing) for structuring many cases and [Mocking](/docs/testing/mocking) for isolating dependencies.
+
+## Overview
+
+A unit test is a fast, deterministic check of one behavior in isolation. In Go, unit tests are ordinary functions in the same package, which gives them access to unexported identifiers and makes them cheap to write and maintain.
+
+| Element | Convention |
+|---|---|
+| File name | `*_test.go`, next to the code under test |
+| Test function | `func TestXxx(t *testing.T)` |
+| Benchmark function | `func BenchmarkXxx(b *testing.B)` |
+| Fuzz function | `func FuzzXxx(f *testing.F)` |
+| Example function | `func ExampleXxx()` with an `// Output:` comment |
+| Run everything | `go test ./...` |
+
+The `Xxx` suffix must start with an uppercase letter. `TestAdd` is discovered; `Testadd` is not.
+
+## Writing your first test
+
+Start with a small package to test:
+
+```go title="calc.go"
+package calc
+
+import "errors"
+
+// ErrDivideByZero is returned when the divisor is zero.
+var ErrDivideByZero = errors.New("divide by zero")
+
+// Add returns the sum of a and b.
+func Add(a, b int) int {
+	return a + b
+}
+
+// Divide returns a divided by b.
+func Divide(a, b float64) (float64, error) {
+	if b == 0 {
+		return 0, ErrDivideByZero
+	}
+	return a / b, nil
+}
+```
+
+The test file lives in the same directory and uses the same package name, so it can call unexported code:
+
+```go title="calc_test.go"
+package calc
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestAdd(t *testing.T) {
+	got := Add(2, 3)
+	if got != 5 {
+		t.Fatalf("Add(2, 3) = %d, want 5", got)
+	}
+}
+
+func TestDivideByZero(t *testing.T) {
+	_, err := Divide(1, 0)
+	if !errors.Is(err, ErrDivideByZero) {
+		t.Fatalf("Divide(1, 0) error = %v, want %v", err, ErrDivideByZero)
+	}
+}
+```
+
+## Running tests
+
+```bash
+# Run every package in the module.
+go test ./...
+
+# Run tests in the current package with verbose output.
+go test -v
+
+# Run only tests whose name matches a pattern.
+go test -run 'TestDivide' ./...
+
+# Enable the race detector.
+go test -race ./...
+
+# Show coverage for the package.
+go test -cover
+```
+
+`go test` caches successful results. If you need to bypass the cache (for example when tests depend on external state), pass `-count=1`.
+
+## Failing a test
+
+Two methods report a failure, and the difference matters:
+
+| Method | Effect |
+|---|---|
+| `t.Errorf` | Records the failure and continues the test |
+| `t.Fatalf` | Records the failure and stops the test via `runtime.Goexit` |
+| `t.Logf` | Logs output, shown only with `-v` or when the test fails |
+| `t.Skip` | Skips the test, reporting why |
+
+Use `t.Fatalf` when continuing would be meaningless (a `nil` value that would panic, an error that prevents further checks). Use `t.Errorf` when you want to collect several independent failures in one run.
+
+```go title="calc_test.go"
+func TestAddAll(t *testing.T) {
+	tests := []struct{ a, b, want int }{
+		{1, 2, 3},
+		{0, 0, 0},
+		{-1, 1, 0},
+	}
+	sum := 0
+	for _, tt := range tests {
+		sum = Add(sum, Add(tt.a, tt.b))
+		if got := Add(tt.a, tt.b); got != tt.want {
+			t.Errorf("Add(%d, %d) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+	if sum != 3 {
+		t.Errorf("sum = %d, want 3", sum)
+	}
+}
+```
+
+<Callout type="warn" title="Never call t.FailNow from another goroutine">
+`t.Fatalf`, `t.FailNow`, and `t.SkipNow` must be called from the goroutine running the test. If a helper goroutine needs to report a fatal problem, send the error back to the test goroutine and fail there.
+</Callout>
+
+## Test helpers
+
+When several tests share setup or assertion logic, extract a helper and mark it with `t.Helper()`. The marker makes failure output point at the caller instead of the helper's internals.
+
+```go title="assert_test.go"
+package calc
+
+import "testing"
+
+func requireEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	requireEqual(t, Add(20, 22), 42)
+}
+```
+
+Helpers receive `*testing.T` as the first parameter by convention. They should not return errors that the caller forgets to check; failing the test directly is clearer.
+
+## Cleanup, temporary directories, and environment variables
+
+Tests that touch the filesystem or environment need isolated state. The `testing` package provides helpers that clean up automatically, even when the test fails.
+
+```go title="config.go"
+package calc
+
+import (
+	"encoding/json"
+	"os"
+)
+
+type Config struct {
+	Port int `json:"port"`
+}
+
+func LoadConfig(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+```
+
+```go title="config_test.go"
+package calc
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir() // removed automatically when the test ends
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"port":8080}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv("APP_ENV", "test") // restored automatically
+
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Port != 8080 {
+		t.Errorf("Port = %d, want 8080", cfg.Port)
+	}
+}
+```
+
+`t.Cleanup` registers a function to run when the test (or subtest) finishes. It is the right tool for closing servers, connections, and files opened by helpers:
+
+```go title="server_test.go"
+package calc
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func newTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, "ok")
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestServer(t *testing.T) {
+	srv := newTestServer(t)
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+```
+
+Cleanup functions run in last-in-first-out order, which mirrors `defer` inside a single function but spans helpers.
+
+## Parallel tests
+
+Mark independent tests with `t.Parallel()`. The test pauses, the parent test returns, and parallel siblings run concurrently up to `GOMAXPROCS`. This shortens wall-clock time for I/O-heavy suites.
+
+```go title="slug.go"
+package calc
+
+import "strings"
+
+// Slugify lowercases s and joins its fields with hyphens.
+func Slugify(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), "-")
+}
+```
+
+```go title="slug_test.go"
+package calc
+
+import "testing"
+
+func TestSlugify(t *testing.T) {
+	tests := map[string]string{
+		"Hello World": "hello-world",
+		"  Go  ":      "go",
+		"Already-OK":  "already-ok",
+	}
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := Slugify(name); got != want {
+				t.Errorf("Slugify(%q) = %q, want %q", name, got, want)
+			}
+		})
+	}
+}
+```
+
+<Callout type="info" title="Loop variables are per-iteration since Go 1.22">
+Before Go 1.22, a closure created inside a `for` loop captured the shared loop variable, so parallel subtests needed `name := name`. Go 1.22 changed the semantics so each iteration gets its own variable; the workaround is no longer required for modules that declare `go 1.22` or later.
+</Callout>
+
+Tests that mutate global state, shared files, or the environment must not call `t.Parallel`. Note that `t.Setenv` and `t.Chdir` make a test ineligible for parallel execution.
+
+## Internal vs external test packages
+
+A test file can declare either the package being tested or a separate `_test` package:
+
+```go title="calc_external_test.go"
+package calc_test
+
+import (
+	"testing"
+
+	"example.com/calc"
+)
+
+func TestAddExternal(t *testing.T) {
+	if got := calc.Add(1, 2); got != 3 {
+		t.Fatalf("Add(1, 2) = %d, want 3", got)
+	}
+}
+```
+
+| Package clause | Access | Use when |
+|---|---|---|
+| `package calc` | Exported and unexported identifiers | Testing internals, white-box tests |
+| `package calc_test` | Exported identifiers only | Testing the public API, avoiding import cycles |
+
+Both can coexist in the same directory. Prefer the external form for API-level tests and drop into the internal form only when you must verify unexported behavior. External test packages are also the only way to test that your public API is usable from outside.
+
+## Example functions
+
+Functions named `ExampleXxx` are compiled and run as tests. If the function ends with an `// Output:` comment, `go test` compares the captured standard output against it. Examples double as documentation on pkg.go.dev.
+
+```go title="example_test.go"
+package calc_test
+
+import (
+	"fmt"
+
+	"example.com/calc"
+)
+
+func ExampleDivide() {
+	q, err := calc.Divide(10, 4)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Printf("%.2f\n", q)
+	// Output: 2.50
+}
+```
+
+An `Example` with no output comment is compiled but not executed. Use that form when the example is illustrative only, such as one that starts a server.
+
+## Organizing tests
+
+- Keep test files beside the code they test; a reader should find `store.go` and `store_test.go` in the same directory.
+- Name tests after behavior, not implementation: `TestRetryStopsAfterDeadline` beats `TestRetryLoop`.
+- Put shared helpers in `helpers_test.go` or an `internal/testutil` package. Helpers in `_test.go` files are not part of the public API.
+- Use `testdata/` for fixtures. The `go` tool ignores directories with that name, so files there are never compiled.
+- Keep unit tests hermetic: no network, no real clock, no shared database. Push those concerns into integration tests.
+
+## Best practices
+
+1. **Test behavior through the public API.** Refactoring internals should not break tests.
+2. **One logical assertion per test.** Multiple checks are fine when they describe one behavior; independent behaviors belong in separate tests.
+3. **Make failures diagnosable.** Include the input, the actual value, and the expected value in every message.
+4. **Call `t.Helper()` in every helper.** Stack traces should point at the test that failed.
+5. **Prefer `t.Cleanup` over manual teardown.** It runs even on `t.Fatal`, and it composes across helpers.
+6. **Avoid sleeps.** Synchronize with channels, `sync.WaitGroup`, or polling with a deadline instead.
+7. **Run with `-race` in CI.** Race conditions are common in Go code and invisible without the detector.
+8. **Keep the suite fast.** Developers run unit tests constantly; a slow suite stops being run.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Structure many cases with subtests.' },
+    { title: 'Test Coverage', href: '/docs/testing/test-coverage', description: 'Measure what your tests exercise.' },
+    { title: 'Mocking', href: '/docs/testing/mocking', description: 'Isolate dependencies with fakes and interfaces.' },
+    { title: 'Testing (standard library)', href: '/docs/standard-library/testing', description: 'The testing package API reference.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`](https://pkg.go.dev/testing)
+- [Go documentation: Testing](https://go.dev/doc/tutorial/add-a-test)
+- [Effective Go: Testing](https://go.dev/doc/effective_go#testing)
+- [`go test` command reference](https://go.dev/cmd/go/#hdr-Test_packages)
+- [Go blog: Using Subtests and Sub-benchmarks](https://go.dev/blog/subtests)

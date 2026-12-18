@@ -1,0 +1,21 @@
+{
+  "title": "Concurrency",
+  "icon": "Cpu",
+  "pages": [
+    "introduction",
+    "goroutines",
+    "channels",
+    "buffered-channels",
+    "unbuffered-channels",
+    "select",
+    "mutex",
+    "rwmutex",
+    "waitgroups",
+    "atomic",
+    "context",
+    "worker-pool",
+    "pipeline",
+    "fan-in-fan-out",
+    "common-mistakes"
+  ]
+}

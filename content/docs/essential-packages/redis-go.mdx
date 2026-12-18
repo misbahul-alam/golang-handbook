@@ -1,0 +1,535 @@
+---
+title: "go-redis"
+description: "Use go-redis v9 for typed Redis commands in Go, covering strings, hashes, sorted sets, pipelines, transactions, pub/sub, caching, and locks."
+---
+
+go-redis is the most widely used Redis client for Go. Version 9 requires a `context.Context` on every command, exposes typed command results, manages a connection pool, and supports standalone Redis, Sentinel, and Cluster deployments. This page covers connection setup, the command families you use most, pipelines and transactions, pub/sub, streams, and two production patterns: cache-aside and distributed locks.
+
+<PackageCard
+  name="go-redis"
+  description="Redis client for Go with typed commands, context support, connection pooling, pipelines, pub/sub, streams and cluster support."
+  repo="https://github.com/redis/go-redis"
+  docs="https://pkg.go.dev/github.com/redis/go-redis/v9"
+  install="go get github.com/redis/go-redis/v9"
+  importPath="github.com/redis/go-redis/v9"
+  tags={['Cache', 'Redis', 'Client']}
+/>
+
+## Overview
+
+The main type is `*redis.Client`, which is safe for concurrent use and owns a pool of connections. Create one per process, share it through dependency injection, and close it when the process exits. Commands return command objects such as `*redis.StringCmd`; terminal methods bring back results:
+
+- `Err()` returns only the error.
+- `Result()` returns the value and error.
+- `Val()` returns the value, ignoring the error.
+- `Int()`, `Bytes()`, `Bool()`, `Slice()` convert results to specific types.
+
+All commands take a context first, for example `rdb.Get(ctx, "key")`, so deadlines and cancellation apply to network calls.
+
+## Installation
+
+```bash title="terminal"
+go mod init example.com/cache-service
+go get github.com/redis/go-redis/v9
+```
+
+### Go version support
+
+Check the `go.mod` in `redis/go-redis` for the current minimum Go version. go-redis v9 targets modern Go toolchains and evolves with them, so confirm the exact requirement from the module file and release notes before upgrading.
+
+## Connecting
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     "localhost:6379",
+		Password: "",
+		DB:       0,
+	})
+	defer func() {
+		_ = rdb.Close()
+	}()
+
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		log.Fatalf("ping redis: %v", err)
+	}
+
+	if err := rdb.Set(ctx, "session:abc", "user:42", 15*time.Minute).Err(); err != nil {
+		log.Fatal(err)
+	}
+
+	val, err := rdb.Get(ctx, "session:abc").Result()
+	switch {
+	case errors.Is(err, redis.Nil):
+		log.Println("session not found")
+	case err != nil:
+		log.Fatalf("get session: %v", err)
+	default:
+		log.Println("session value:", val)
+	}
+}
+```
+
+`redis.Nil` is the sentinel error for missing keys. It is not a connection error and should be handled as a cache miss. Other errors indicate network, authentication, or server problems.
+
+You can also build options from a URL:
+
+```go title="url.go"
+package main
+
+import "github.com/redis/go-redis/v9"
+
+func clientFromURL(rawURL string) (*redis.Client, error) {
+	opts, err := redis.ParseURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	return redis.NewClient(opts), nil
+}
+```
+
+For TLS, set `TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}` on `redis.Options`. For Sentinel use `redis.NewFailoverClient(&redis.FailoverOptions{...})`; for Cluster use `redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{...}})`.
+
+### Pool configuration
+
+```go title="client.go"
+package main
+
+import (
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func newClient() *redis.Client {
+	return redis.NewClient(&redis.Options{
+		Addr:            "redis.internal:6379",
+		PoolSize:        50,
+		MinIdleConns:    5,
+		ConnMaxIdleTime: 5 * time.Minute,
+		ConnMaxLifetime: 30 * time.Minute,
+		DialTimeout:     2 * time.Second,
+		ReadTimeout:     500 * time.Millisecond,
+		WriteTimeout:    500 * time.Millisecond,
+		PoolTimeout:     time.Second,
+		MaxRetries:      2,
+	})
+}
+```
+
+`PoolSize` caps concurrent connections used by the client (10 per CPU by default). `MinIdleConns` keeps warm connections ready. A good `PoolTimeout` makes overload fail fast instead of queueing requests forever. Inspect usage with `rdb.PoolStats()`.
+
+## Core command families
+
+```go title="commands.go"
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func runCommands(ctx context.Context, rdb *redis.Client) error {
+	// Strings and TTL
+	if err := rdb.Set(ctx, "session:abc", "user:42", 15*time.Minute).Err(); err != nil {
+		return err
+	}
+	ttl, err := rdb.TTL(ctx, "session:abc").Result()
+	if err != nil {
+		return err
+	}
+	_ = ttl
+
+	// Hashes
+	if err := rdb.HSet(ctx, "user:42", "name", "Ada", "role", "admin").Err(); err != nil {
+		return err
+	}
+	fields, err := rdb.HGetAll(ctx, "user:42").Result()
+	if err != nil {
+		return err
+	}
+	_ = fields
+
+	// Lists
+	if err := rdb.RPush(ctx, "jobs:queue", "job-1", "job-2").Err(); err != nil {
+		return err
+	}
+	jobs, err := rdb.LRange(ctx, "jobs:queue", 0, -1).Result()
+	if err != nil {
+		return err
+	}
+	_ = jobs
+
+	// Sets
+	if err := rdb.SAdd(ctx, "article:7:tags", "go", "redis").Err(); err != nil {
+		return err
+	}
+	tags, err := rdb.SMembers(ctx, "article:7:tags").Result()
+	if err != nil {
+		return err
+	}
+	_ = tags
+
+	// Sorted sets
+	if err := rdb.ZAdd(ctx, "leaderboard", redis.Z{Score: 91.5, Member: "ada"}, redis.Z{Score: 82, Member: "grace"}).Err(); err != nil {
+		return err
+	}
+	top, err := rdb.ZRevRangeWithScores(ctx, "leaderboard", 0, 9).Result()
+	if err != nil {
+		return err
+	}
+	for _, entry := range top {
+		log.Printf("member=%v score=%v", entry.Member, entry.Score)
+	}
+
+	return nil
+}
+```
+
+`HGetAll` returns `map[string]string`. `SMembers` and `LRange` return `[]string`. `ZRevRangeWithScores` returns `[]redis.Z` with printable `Member` values, so scan them carefully when reading numbers back from Redis.
+
+For hash fields that may be missing, use `HGet`, which returns `redis.Nil` when the field does not exist.
+
+## Pipelines and transactions
+
+### Pipeline
+
+A pipeline batches commands and sends them in one network round trip:
+
+```go title="pipeline.go"
+func trackRequests(ctx context.Context, rdb *redis.Client) (int64, error) {
+	pipe := rdb.Pipeline()
+	incr := pipe.Incr(ctx, "stats:requests")
+	pipe.Expire(ctx, "stats:requests", 24*time.Hour)
+
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, fmt.Errorf("pipeline: %w", err)
+	}
+	return incr.Val(), nil
+}
+```
+
+`pipe.Exec` returns when all commands finish and reports the first error. Individual commands still hold their own errors; check `cmd.Err()` for commands where partial failure matters.
+
+### Transaction with `Watch`
+
+`TxPipeline` wraps commands in Redis `MULTI`/`EXEC`. `Watch` adds optimistic locking: the transaction aborts with `redis.TxFailedErr` if a watched key changes before `EXEC`:
+
+```go title="tx.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func incrementCounter(ctx context.Context, rdb *redis.Client, key string) error {
+	return rdb.Watch(ctx, func(tx *redis.Tx) error {
+		n, err := tx.Get(ctx, key).Int()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return err
+		}
+
+		_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			pipe.Set(ctx, key, strconv.Itoa(n+1), 0)
+			return nil
+		})
+		return err
+	}, key)
+}
+```
+
+Retry the whole `Watch` block with backoff when the returned error satisfies `errors.Is(err, redis.TxFailedErr)`. Keep watched keys few and transactions short. For simple counters, prefer `INCR` or Lua scripts instead.
+
+## Pub/Sub
+
+Pub/Sub delivers messages to currently connected subscribers and does not store them. It fits notifications and cache invalidation, not work queues.
+
+```go title="pubsub.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func subscribe(ctx context.Context, rdb *redis.Client, channels ...string) error {
+	sub := rdb.Subscribe(ctx, channels...)
+	defer func() {
+		_ = sub.Close()
+	}()
+
+	if _, err := sub.Receive(ctx); err != nil {
+		return fmt.Errorf("subscribe: %w", err)
+	}
+
+	ch := sub.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case msg, ok := <-ch:
+			if !ok {
+				return nil
+			}
+			log.Printf("channel=%s payload=%s", msg.Channel, msg.Payload)
+		}
+	}
+}
+
+func publish(ctx context.Context, rdb *redis.Client, channel, payload string) error {
+	receivers, err := rdb.Publish(ctx, channel, payload).Result()
+	if err != nil {
+		return fmt.Errorf("publish: %w", err)
+	}
+	log.Printf("delivered to %d subscribers", receivers)
+	return nil
+}
+```
+
+`sub.Receive(ctx)` waits until the subscription is confirmed so that messages published immediately afterward are not lost. The channel returned by `sub.Channel()` is buffered; if your handler is slow, messages can be dropped. Use `sub.ChannelSize(n)` or process messages in a dedicated goroutine.
+
+## Streams
+
+Redis Streams persist messages and support consumer groups, acknowledgements, and replay. They are a better fit than Pub/Sub when work must not be lost:
+
+```go title="streams.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+func produce(ctx context.Context, rdb *redis.Client, orderID string) error {
+	return rdb.XAdd(ctx, &redis.XAddArgs{
+		Stream: "orders:events",
+		Values: map[string]any{"type": "order.created", "order_id": orderID},
+	}).Err()
+}
+
+func consume(ctx context.Context, rdb *redis.Client) error {
+	err := rdb.XGroupCreateMkStream(ctx, "orders:events", "billing", "0").Err()
+	if err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
+		return fmt.Errorf("create group: %w", err)
+	}
+
+	streams, err := rdb.XReadGroup(ctx, &redis.XReadGroupArgs{
+		Group:    "billing",
+		Consumer: "billing-1",
+		Streams:  []string{"orders:events", ">"},
+		Count:    10,
+		Block:    2 * time.Second,
+	}).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil
+		}
+		return fmt.Errorf("read group: %w", err)
+	}
+
+	for _, stream := range streams {
+		for _, msg := range stream.Messages {
+			log.Printf("id=%s values=%v", msg.ID, msg.Values)
+			if err := rdb.XAck(ctx, "orders:events", "billing", msg.ID).Err(); err != nil {
+				return fmt.Errorf("ack %s: %w", msg.ID, err)
+			}
+		}
+	}
+	return nil
+}
+```
+
+Use `>` to read new messages for the consumer group. Messages delivered but not acknowledged remain in the pending entries list; claim and reprocess them with `XPending`/`XClaim` tooling or `XAUTOCLAIM` when consumers crash.
+
+## Practical pattern: cache-aside with JSON
+
+```go title="cache.go"
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+type Product struct {
+	ID    int64   `json:"id"`
+	Name  string  `json:"name"`
+	Price float64 `json:"price"`
+}
+
+type ProductLoader func(ctx context.Context, id int64) (Product, error)
+
+func GetProduct(ctx context.Context, rdb *redis.Client, id int64, load ProductLoader) (Product, error) {
+	key := fmt.Sprintf("product:%d", id)
+
+	data, err := rdb.Get(ctx, key).Bytes()
+	if err == nil {
+		var p Product
+		if err := json.Unmarshal(data, &p); err == nil {
+			return p, nil
+		}
+		log.Printf("cache entry %s is corrupt; reloading", key)
+	} else if !errors.Is(err, redis.Nil) {
+		return Product{}, fmt.Errorf("redis get %s: %w", key, err)
+	}
+
+	p, err := load(ctx, id)
+	if err != nil {
+		return Product{}, err
+	}
+
+	encoded, err := json.Marshal(p)
+	if err != nil {
+		return p, nil
+	}
+	if err := rdb.Set(ctx, key, encoded, 5*time.Minute).Err(); err != nil {
+		log.Printf("redis set %s: %v", key, err)
+	}
+	return p, nil
+}
+```
+
+Cache failures should not fail reads when the database is healthy: log Redis write errors and return the loaded value. Add jitter to TTLs when caching many keys at once to avoid synchronized expirations.
+
+## Practical pattern: distributed lock sketch
+
+A simple lock uses `SET key token NX PX ttl`. The token proves ownership, and release must compare and delete atomically:
+
+```go title="lock.go"
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+var releaseScript = redis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+	return redis.call("DEL", KEYS[1])
+end
+return 0
+`)
+
+func acquireLock(ctx context.Context, rdb *redis.Client, key string, ttl time.Duration) (string, bool, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", false, fmt.Errorf("token: %w", err)
+	}
+	token := hex.EncodeToString(buf)
+
+	ok, err := rdb.SetNX(ctx, key, token, ttl).Result()
+	if err != nil {
+		return "", false, fmt.Errorf("acquire %s: %w", key, err)
+	}
+	return token, ok, nil
+}
+
+func releaseLock(ctx context.Context, rdb *redis.Client, key, token string) error {
+	return releaseScript.Run(ctx, rdb, []string{key}, token).Err()
+}
+```
+
+This sketch is single-instance correct: only the owner deletes the key, and a crashed owner's lock expires. It does not renew the lease, so long operations can outlive the TTL. For real workloads that need fencing and renewal, prefer a maintained lock library or a consensus system.
+
+## Production use cases
+
+- Session storage and short-lived tokens with TTLs.
+- Cache-aside for database reads, with explicit invalidation on writes.
+- Rate-limit counters using `INCR` plus `EXPIRE`.
+- Leaderboards and rankings with sorted sets.
+- Job queues with lists or Streams and consumer groups.
+- Cross-process notifications with Pub/Sub; durable events with Streams.
+
+## Best practices
+
+- Create one `*redis.Client` per process; never instantiate per request.
+- Pass a context with a deadline to every call and keep commands off request paths when they are optional.
+- Handle `redis.Nil` explicitly; never treat it as a generic error.
+- Set `PoolSize`, `PoolTimeout`, and timeouts that match your latency budget.
+- Use key prefixes (`product:123`, `user:42:profile`) and keep keys short but readable.
+- Never run `KEYS` in production; use `SCAN` or maintain an index.
+- Pipeline independent commands to cut round trips, and avoid hot keys that serialize all traffic.
+- Prefer Lua scripts or `SET NX PX` over client-side check-then-act.
+- Monitor `PoolStats()` and Redis latency; alert on evictions and memory pressure.
+
+## Limitations
+
+- Redis commands are atomic per command but transactions are not rollback-based; `MULTI`/`EXEC` aborts only on syntax or watch conflicts.
+- Cluster deployments require keys in the same slot for multi-key operations, which affects scripts and transactions.
+- Pub/Sub is fire-and-forget with no persistence; a subscriber that is down loses messages.
+- Blocking commands (`BLPOP`, `XREAD BLOCK`, `Subscribe`) hold connections and can exhaust the pool.
+- Large values and `KEYS`/`FLUSHALL` operations can stall the single-threaded server.
+- No object mapping, schema, or migrations; serialization and versioning are your responsibility.
+- Cache invalidation and consistency remain application concerns.
+
+## Comparison with alternatives
+
+| Option | Notes |
+| --- | --- |
+| go-redis v9 | Feature-rich, context-first, Sentinel and Cluster, large ecosystem |
+| `github.com/valkey-io/valkey-go` | High-performance client for Valkey and Redis-compatible servers |
+| `github.com/redis/rueidis` | Low-latency client with auto-pipelining, Redis-compatible |
+| `redigo` | Older, lower-level client; simple but lacks modern ergonomics |
+
+valkey-go and rueidis target Valkey, the open-source fork of Redis; go-redis works against Valkey as well because the protocol is compatible. Pick a client based on latency needs and maintenance status. For caching patterns inside Go, an in-process cache can sit in front of Redis to avoid network hops.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'kafka-go', href: '/docs/essential-packages/kafka-go', description: 'Durable event streaming alternative to Pub/Sub.' },
+    { title: 'Context', href: '/docs/concurrency/context', description: 'Deadlines and cancellation for every Redis call.' },
+    { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Using errors.Is with sentinels such as redis.Nil.' },
+    { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'Serializing values for cache entries.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Pipelines, pooling, and hot-path overhead.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: https://github.com/redis/go-redis
+- Package reference: https://pkg.go.dev/github.com/redis/go-redis/v9
+- Redis documentation: https://redis.io/docs/latest/
+- Valkey documentation: https://valkey.io/docs/

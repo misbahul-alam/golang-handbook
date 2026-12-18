@@ -1,0 +1,299 @@
+---
+title: "Benchmarks"
+description: "Measure Go code with the testing package, write reliable benchmarks with b.Loop, and compare results using benchstat."
+---
+
+A benchmark measures how long a piece of code takes and how much memory it allocates. Go benchmarks live in `_test.go` files next to the code they measure and run with `go test -bench`. Unlike tests, benchmarks must be designed carefully: a benchmark that measures setup code, dead code, or a single noisy run tells you nothing.
+
+## Overview
+
+| Element | Convention |
+|---|---|
+| Function | `func BenchmarkXxx(b *testing.B)` |
+| Run | `go test -bench=. ./...` |
+| Allocations | `go test -bench=. -benchmem` |
+| Loop (modern) | `for b.Loop() { ... }` (Go 1.24+) |
+| Loop (classic) | `for i := 0; i < b.N; i++ { ... }` |
+| Compare runs | `benchstat old.txt new.txt` |
+
+The testing framework calls the benchmark function repeatedly, adjusting `b.N` until the run lasts long enough to be statistically useful. Your loop must execute the measured operation exactly once per iteration.
+
+## The benchmark loop
+
+### Modern: b.Loop
+
+Since Go 1.24, `b.Loop()` is the preferred form:
+
+```go title="concat_test.go"
+package text
+
+import (
+	"strings"
+	"testing"
+)
+
+var words = strings.Fields("the quick brown fox jumps over the lazy dog")
+
+func BenchmarkJoin(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = strings.Join(words, " ")
+	}
+}
+```
+
+`b.Loop` has three advantages over the classic loop:
+
+- The compiler cannot eliminate the loop body as dead code, even when the result is unused.
+- The benchmark timer is reset automatically before the first iteration, so setup code placed before the loop is not measured.
+- It stops the benchmark if the function calls `b.Fail`, avoiding wasted iterations after a failure.
+
+### Classic: b.N
+
+Code written before Go 1.24 uses an explicit counter. It still works and appears throughout older codebases:
+
+```go title="concat_classic_test.go"
+package text
+
+import (
+	"strings"
+	"testing"
+)
+
+func BenchmarkJoinClassic(b *testing.B) {
+	var sink string
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		sink = strings.Join(words, " ")
+	}
+	_ = sink // keep the result alive so the call is not optimized away
+}
+```
+
+The `sink` variable is required: without it, the compiler may prove the result is unused and delete the call, producing an impossibly fast benchmark. Assign to a package-level variable or a local that escapes; the compiler must not be able to see through it.
+
+<Callout type="info" title="b.Loop keeps results alive">
+With `b.Loop`, assigning the result to a sink is unnecessary because the compiler is required to treat the loop body as observable. Keep the classic pattern in mind when reading older benchmarks, and prefer `b.Loop` in new code.
+</Callout>
+
+## Running benchmarks
+
+```bash
+# Run all benchmarks in the current package.
+go test -bench=.
+
+# Include allocation statistics.
+go test -bench=. -benchmem
+
+# Run only benchmarks; skip tests.
+go test -bench=. -run='^$' ./...
+
+# Run each benchmark for 3 seconds instead of the default 1 second.
+go test -bench=. -benchtime=3s
+
+# Run a fixed number of iterations.
+go test -bench=BenchmarkJoin -benchtime=1000x
+
+# Run with different GOMAXPROCS values.
+go test -bench=. -cpu=1,2,4
+```
+
+Sample output:
+
+```text
+goos: linux
+goarch: amd64
+pkg: example.com/text
+cpu: AMD Ryzen 7 5800X 8-Core Processor
+BenchmarkJoin-16        12500000        92.31 ns/op       64 B/op       1 allocs/op
+PASS
+```
+
+The `-16` suffix is `GOMAXPROCS`. `ns/op` is time per iteration, `B/op` is bytes allocated per iteration, and `allocs/op` is the number of allocations per iteration.
+
+## Setup, timers, and allocation reporting
+
+Anything that is not the measured operation belongs outside the loop. If you cannot move it out, pause the timer.
+
+```go title="parse_test.go"
+package text
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+type Payload struct {
+	ID    int      `json:"id"`
+	Name  string   `json:"name"`
+	Tags  []string `json:"tags"`
+	Email string   `json:"email"`
+}
+
+func BenchmarkParsePayload(b *testing.B) {
+	data, err := os.ReadFile("testdata/payload.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	var out Payload
+	b.SetBytes(int64(len(data))) // report throughput as MB/s
+	b.ReportAllocs()
+	b.ResetTimer() // not needed with b.Loop, required with the classic loop
+
+	for b.Loop() {
+		if err := json.Unmarshal(data, &out); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+```
+
+| Method | Effect |
+|---|---|
+| `b.ReportAllocs()` | Adds `B/op` and `allocs/op` columns |
+| `b.SetBytes(n)` | Reports throughput in MB/s for `n` bytes per iteration |
+| `b.ResetTimer()` | Discards time spent so far |
+| `b.StopTimer()` / `b.StartTimer()` | Pause and resume measurement |
+| `b.ReportMetric(v, "unit")` | Add a custom metric |
+| `b.Run(name, f)` | Define a sub-benchmark |
+
+`b.ResetTimer` after setup is essential with the classic loop. Without it, a 50 ms setup runs once but is divided by `b.N` in the report, silently inflating the result.
+
+## Sub-benchmarks
+
+Use `b.Run` to benchmark the same operation across sizes or configurations. Results group under the parent name and can be filtered with `-bench`.
+
+```go title="hash_test.go"
+package text
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"testing"
+)
+
+func BenchmarkSHA256(b *testing.B) {
+	for _, size := range []int{1 << 10, 1 << 16, 1 << 20} {
+		data := bytes.Repeat([]byte("a"), size)
+		b.Run(fmt.Sprintf("%dKB", size/1024), func(b *testing.B) {
+			b.SetBytes(int64(size))
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = sha256.Sum256(data)
+			}
+		})
+	}
+}
+```
+
+Run one size with a slash path:
+
+```bash
+go test -bench='BenchmarkSHA256/64KB' -benchmem
+```
+
+## Parallel benchmarks
+
+`b.RunParallel` measures throughput when many goroutines call the code concurrently. Each worker receives a `*testing.PB`; loop while `pb.Next()` returns true.
+
+```go title="counter_test.go"
+package text
+
+import (
+	"sync/atomic"
+	"testing"
+)
+
+func BenchmarkAtomicCounter(b *testing.B) {
+	var counter atomic.Int64
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			counter.Add(1)
+		}
+	})
+	_ = counter.Load()
+}
+```
+
+Use parallel benchmarks for shared caches, lock contention, and connection pools. For pure functions, a normal benchmark is more representative; `RunParallel` measures aggregate throughput, not per-call latency.
+
+## Comparing results with benchstat
+
+A single benchmark run varies by several percent between runs. To compare two implementations, collect multiple samples and use `benchstat`, which reports the median and a statistical significance estimate.
+
+```bash
+go install golang.org/x/perf/cmd/benchstat@latest
+
+# Baseline.
+go test -bench=. -benchmem -count=10 ./... > old.txt
+
+# Make the change, then re-run.
+go test -bench=. -benchmem -count=10 ./... > new.txt
+
+benchstat old.txt new.txt
+```
+
+```text
+goos: linux
+goarch: amd64
+pkg: example.com/text
+         │   old.txt    │              new.txt               │
+         │    sec/op    │   sec/op     vs base               │
+Join-16     92.31n ± 1%   61.04n ± 2%  -33.87% (p=0.000 n=10)
+```
+
+The `±` value is the relative variance; `p` is the Mann-Whitney U test result. A change is credible when `p` is small and the difference is larger than the noise.
+
+## Writing meaningful benchmarks
+
+1. **Benchmark a realistic entry point.** Measure `Service.HandleRequest`, not a private helper called once per request, unless you are isolating a known hotspot.
+2. **Use realistic data.** A 10-byte input can show different allocation behavior than a 10 KB one. Add sizes with `b.Run`.
+3. **Keep setup out of the loop.** Parse fixtures, open files, and build inputs before the loop.
+4. **Do not benchmark I/O you do not control** unless that I/O is the subject. Network and disk variance swamps CPU measurements.
+5. **Check allocations, not just time.** An implementation that is 5% faster but allocates 3x more will hurt under GC pressure.
+6. **Run enough samples.** Use `-count=10` and `benchstat` before claiming a win.
+7. **Benchmark without `-race`.** The race detector adds heavy overhead and distorts relative results; use it for correctness tests instead.
+8. **Pin the environment.** CPU frequency scaling, background load, and container CPU limits all move numbers. Run comparisons on the same machine, ideally the same session.
+
+## Common mistakes
+
+| Mistake | Symptom | Fix |
+|---|---|---|
+| Result never used | Sub-nanosecond times | Assign to a sink or use `b.Loop` |
+| Setup inside the loop | Time dominated by parsing files | Move setup out, call `b.ResetTimer` |
+| Measuring one iteration | Wildly noisy results | Let the framework choose `b.N` |
+| Benchmarking `-race` builds | Everything is 10x slower | Benchmark without `-race` |
+| Comparing single runs | False regressions | Use `-count` and `benchstat` |
+| Benchmarking a micro-helper | Optimization that does not affect the program | Benchmark the real call path |
+| Ignoring `allocs/op` | Latency spikes under load | Add `-benchmem` and watch allocations |
+
+## Best practices
+
+- Name benchmarks after the operation: `BenchmarkParsePayload`, not `BenchmarkTest1`.
+- Put benchmarks in the package under test so they can call unexported functions when needed.
+- Keep benchmark files small and focused; one file per area is enough.
+- Record the command and Go version with results when you share them; results are not portable across machines.
+- Treat benchmark numbers as evidence, not truth: verify improvements in a realistic workload before shipping.
+- If a benchmark is flaky in CI, do not gate merges on absolute numbers; compare against a stored baseline with a tolerance.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Profile, optimize, and re-measure.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Allocations, escape analysis, and GC.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'The testing package fundamentals.' },
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Subtest patterns that extend to benchmarks.' },
+  ]}
+/>
+
+## Official references
+
+- [Package `testing`: benchmarks](https://pkg.go.dev/testing#hdr-Benchmarks)
+- [Go blog: Profiling Go Programs](https://go.dev/blog/pprof)
+- [`benchstat` documentation](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat)
+- [`go test` flags](https://pkg.go.dev/cmd/go#hdr-Testing_flags)
+- [Go 1.24 release notes](https://go.dev/doc/go1.24)

@@ -1,0 +1,343 @@
+---
+title: "Mocking Interfaces with GoMock"
+description: "Generate type-safe mocks for Go interfaces with GoMock (go.uber.org/mock): mockgen modes, controllers, expectations, matchers and call ordering."
+---
+
+GoMock is a mocking framework for Go interfaces. Unlike hand-written fakes or string-based mocks, it generates a concrete mock type from an interface declaration, so every expectation call is a real method with real argument types. It consists of a code generator, `mockgen`, plus a small runtime library that records calls and verifies expectations.
+
+<PackageCard
+  name="GoMock"
+  description="Interface mocking framework for Go with a mock generator and a runtime for expectations and matchers."
+  repo="https://github.com/uber-go/mock"
+  docs="https://pkg.go.dev/go.uber.org/mock/gomock"
+  install="go install go.uber.org/mock/mockgen@latest && go get go.uber.org/mock"
+  importPath="go.uber.org/mock/gomock"
+  tags={['Testing', 'Mocks', 'Code Generation']}
+/>
+
+## Installation
+
+Install the generator as a tool and add the runtime module to your test dependencies:
+
+```bash
+# Generator binary (put $GOPATH/bin or go env GOBIN on your PATH).
+go install go.uber.org/mock/mockgen@latest
+
+# Runtime used by generated mocks and tests.
+go get go.uber.org/mock
+```
+
+The maintained implementation is `go.uber.org/mock`. The original `github.com/golang/mock` repository is archived and no longer receives updates; if a project still imports it, migrate to the uber-go fork. The API and generated code are largely compatible, so migration is usually an import-path change plus regenerating mocks.
+
+Pin the generator version in CI (`@vX.Y.Z` matching your runtime, or a `tools.go` file) so regenerated mocks are reproducible. Check the repository for the latest release.
+
+## Go version support
+
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. `go.uber.org/mock` requires a modern Go toolchain for both the generator and the generated code.
+
+## Generating mocks
+
+`mockgen` has two working modes:
+
+| Mode | Flag | How it works | When to use |
+| --- | --- | --- | --- |
+| Source | `-source=file.go` | Parses Go source and generates mocks for all interfaces in the file | Fast, works without compiling the package |
+| Reflect (package) | package path + interface names | Loads the compiled package and reflects over named interfaces | You want only specific interfaces or need build-tag awareness |
+
+```bash
+# Source mode: all interfaces declared in store.go.
+mockgen -source=store.go -destination=mocks/mock_store.go -package=mocks
+
+# Reflect mode: named interfaces from a package.
+mockgen -destination=mocks/mock_store.go -package=mocks example.com/app/users Store,Notifier
+```
+
+The generated package (`-package=mocks`) is derived from the destination directory, and `-destination` may be omitted to write to stdout. Typical source files carry a directive:
+
+```go title="store.go"
+//go:generate mockgen -source=store.go -destination=mocks/mock_store.go -package=mocks
+
+package users
+```
+
+Then `go generate ./...` regenerates every mock. Commit generated mocks or generate them in CI, but do not edit them by hand.
+
+## The controller and expectations
+
+Every mock is bound to a `*gomock.Controller`, usually created from `*testing.T`:
+
+```go
+ctrl := gomock.NewController(t)
+store := mocks.NewMockStore(ctrl)
+```
+
+`NewController(t)` registers a cleanup that calls `ctrl.Finish()` when the test ends, so unmet expectations fail the test. Calling `ctrl.Finish()` explicitly in older code is harmless.
+
+Expectations are declared on `EXPECT()`, which returns a `*gomock.Call` for the generated method:
+
+```go
+store.EXPECT().
+	Get(gomock.Any(), "u-1").
+	Return(&User{ID: "u-1"}, nil).
+	Times(1)
+```
+
+| Call method | Meaning |
+| --- | --- |
+| `.Return(values...)` | Values the method returns; the last value must be the error if the method returns one |
+| `.Times(n)` | Exact number of calls |
+| `.MinTimes(n)` / `.MaxTimes(n)` | Bounds on call count |
+| `.AnyTimes()` | Zero or more calls |
+| `.Do(fn)` | Run a side effect with the raw arguments; returns nothing |
+| `.DoAndReturn(fn)` | Compute return values in a function with typed arguments |
+
+Multiple expectations for the same method are matched in declaration order. Once a matching expectation reaches its maximum count, later calls try the next one.
+
+## Matchers
+
+Generated mock methods take `any` for every parameter. A plain value such as `"u-1"` is treated as `gomock.Eq("u-1")`; pass a `gomock.Matcher` instead when you need looser matching. The controller converts each argument back to the interface's declared parameter types when it calls `Do`, `DoAndReturn` or the mock's `Called`. Common matchers:
+
+| Matcher | Matches |
+| --- | --- |
+| `gomock.Any()` | Any value, including nil |
+| `gomock.Eq(v)` | Values equal to `v` |
+| `gomock.Nil()` | A nil value |
+| `gomock.Len(n)` | A slice, map, string or channel of length `n` |
+| `gomock.Not(m)` | Anything the inner matcher does not match |
+| `gomock.AssignableToTypeOf(v)` | Values assignable to the type of `v` |
+
+For anything else, implement `gomock.Matcher`:
+
+```go title="matcher_test.go"
+package users
+
+import (
+	"strings"
+
+	"go.uber.org/mock/gomock"
+)
+
+// hasPrefix matches string arguments that start with prefix.
+type hasPrefix struct {
+	prefix string
+}
+
+func (h hasPrefix) Matches(x any) bool {
+	s, ok := x.(string)
+	return ok && strings.HasPrefix(s, h.prefix)
+}
+
+func (h hasPrefix) String() string {
+	return "has prefix " + h.prefix
+}
+
+var _ gomock.Matcher = hasPrefix{}
+
+func NewHasPrefix(prefix string) gomock.Matcher {
+	return hasPrefix{prefix: prefix}
+}
+```
+
+`String()` appears in failure output, so make it descriptive: "got call Get(ctx, \"abc\") with \"abc\" not matching has prefix u-".
+
+## Practical examples
+
+### Interface under test
+
+```go title="store.go"
+//go:generate mockgen -source=store.go -destination=mocks/mock_store.go -package=mocks
+
+package users
+
+import (
+	"context"
+	"errors"
+)
+
+type User struct {
+	ID    string
+	Email string
+}
+
+type Store interface {
+	Get(ctx context.Context, id string) (*User, error)
+	Save(ctx context.Context, u *User) error
+}
+
+type Service struct {
+	store Store
+}
+
+func NewService(store Store) *Service { return &Service{store: store} }
+
+func (s *Service) ChangeEmail(ctx context.Context, id, email string) error {
+	if email == "" {
+		return errors.New("email is required")
+	}
+	u, err := s.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	u.Email = email
+	return s.store.Save(ctx, u)
+}
+```
+
+`users` is a placeholder module path in the commands above; in a real project it is the import path of this package, for example `example.com/app/users`.
+
+### A complete generated-mock test
+
+```go title="service_test.go"
+package users
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"go.uber.org/mock/gomock"
+
+	"example.com/app/users/mocks"
+)
+
+func TestChangeEmailUpdatesStore(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mocks.NewMockStore(ctrl)
+
+	store.EXPECT().
+		Get(gomock.Any(), gomock.Eq("u-1")).
+		Return(&User{ID: "u-1", Email: "old@example.com"}, nil).
+		Times(1)
+
+	store.EXPECT().
+		Save(gomock.Any(), gomock.AssignableToTypeOf(&User{})).
+		DoAndReturn(func(_ context.Context, u *User) error {
+			if u.Email != "new@example.com" {
+				t.Errorf("Save received email %q, want %q", u.Email, "new@example.com")
+			}
+			return nil
+		}).
+		Times(1)
+
+	if err := NewService(store).ChangeEmail(context.Background(), "u-1", "new@example.com"); err != nil {
+		t.Fatalf("ChangeEmail: %v", err)
+	}
+}
+
+func TestChangeEmailStopsOnStoreError(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mocks.NewMockStore(ctrl)
+
+	errBoom := errors.New("connection reset")
+	store.EXPECT().
+		Get(gomock.Any(), "u-2").
+		Return(nil, errBoom)
+
+	// No Save expectation is registered: an unexpected Save would fail the test.
+
+	err := NewService(store).ChangeEmail(context.Background(), "u-2", "new@example.com")
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("ChangeEmail error = %v, want %v", err, errBoom)
+	}
+}
+```
+
+The second test demonstrates strictness: because only `Get` is expected, calling `Save` would be an unexpected call and fail. That is often exactly what you want to assert: a failed lookup must not trigger a write.
+
+### Ordering with InOrder
+
+```go title="order_test.go"
+func TestChangeEmailOrder(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mocks.NewMockStore(ctrl)
+
+	get := store.EXPECT().
+		Get(gomock.Any(), "u-3").
+		Return(&User{ID: "u-3", Email: "old@example.com"}, nil)
+	save := store.EXPECT().
+		Save(gomock.Any(), gomock.Any()).
+		Return(nil)
+
+	gomock.InOrder(get, save)
+
+	if err := NewService(store).ChangeEmail(context.Background(), "u-3", "new@example.com"); err != nil {
+		t.Fatalf("ChangeEmail: %v", err)
+	}
+}
+```
+
+`gomock.InOrder(calls...)` enforces call ordering among the listed calls. Do not wrap every expectation in `InOrder` by default; over-specifying order makes tests brittle when the implementation legitimately changes.
+
+## Strictness and call counts
+
+GoMock is strict by default: a method called without a matching expectation fails the test, arguments that do not match a matcher fail, and an expectation whose minimum count is not reached fails at cleanup.
+
+There is no global permissive mode; you relax individual expectations:
+
+- `gomock.Any()` or a custom matcher for arguments you do not care about.
+- `.AnyTimes()` for optional calls that may happen zero or more times.
+- `.MinTimes(1)` when a call is required but repetition is fine.
+- `.MaxTimes(n)` to cap retries or lookups.
+
+Being deliberate here is the main design decision when writing GoMock tests. Asserting only the calls that represent the contract keeps tests useful after refactoring; pinning every call and its order turns tests into a transcript of the current implementation.
+
+## Production use cases
+
+- Testing service layers that depend on repository, queue or payment interfaces with no database or broker running.
+- Verifying error propagation: a failing dependency must produce a specific error and must not trigger later side effects.
+- Contract tests for adapters where you want to assert which downstream methods were called with which identifiers.
+- Large interfaces generated from code or protocol definitions where hand-writing a fake is tedious and error-prone.
+
+## Best practices
+
+- **Define interfaces at the consumer.** Small interfaces owned by the service package produce small mocks and make dependencies obvious.
+- **Do not mock everything.** Value objects, pure functions and standard library types need no mock. Use real implementations for cheap deterministic collaborators.
+- **Prefer hand-written fakes for rich behaviour.** If a fake needs state, callbacks or concurrent safety, a small struct is clearer than a stack of `DoAndReturn`s.
+- **Assert behaviour and side effects, not every call.** Use `Times(1)` on calls that matter; let incidental calls use `AnyTimes()` or go unasserted.
+- **Keep mocks in a `mocks` subpackage or `_test.go` helpers.** Avoid importing test-only generators from production code.
+- **Regenerate in CI and check the diff.** A stale mock hides interface changes; `go generate ./... && git diff --exit-code` catches drift.
+- **Use `DoAndReturn` with `t.Errorf` rather than panicking** when inspecting arguments inside an expectation.
+- **Avoid `gomock.InOrder` unless order is part of the contract.**
+
+## Limitations
+
+- One mock type per interface; mocking concrete types is not supported.
+- Source mode does not understand some build constraints or generic type parameters in older versions; check the release notes for generics support before relying on it.
+- Generated mocks are verbose and inflate the repository if committed.
+- Expectations are declared in code with no compile-time checking of argument count; matcher mismatches appear at runtime.
+- `Times`-based assertions can duplicate what a simpler state assertion would prove.
+- The generator needs to be installed and kept in sync with the runtime module version.
+- Concurrency is supported through the controller's lock, but tests that call mocks from multiple goroutines should still synchronize expectations carefully.
+
+## Comparison with testify/mock and hand-written fakes
+
+| Aspect | GoMock | testify/mock | Hand-written fake |
+| --- | --- | --- | --- |
+| Type safety | Generated methods, typed args | String method names, `Called(args...)` | Full Go type checking |
+| Setup effort | Generator + `go generate` | Write mock struct by hand | Write fake by hand |
+| Expectation style | `EXPECT().Method(matcher)` | `On("Method", args).Return(...)` | Whatever you design |
+| Arguments | Matchers per parameter | Matchers per parameter | Plain Go code |
+| Ordering | `gomock.InOrder` | `mock.Calls` sequencing, `NotBefore` | Explicit in the fake |
+| Best for | Wide interfaces, strict interaction tests | Small interfaces, teams already on testify | Behaviour-rich dependencies |
+
+Many codebases use both: testify's `assert`/`require` for assertions with either GoMock or hand-written fakes for doubles.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Testify', href: '/docs/essential-packages/testify', description: 'Assertions, suites and the testify/mock package.' },
+    { title: 'Mocking', href: '/docs/testing/mocking', description: 'When to fake, mock or use the real dependency.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'The testing package and how mocks fit in.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Designing the small interfaces that are easy to mock.' },
+    { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Where generated mocks and tooling should live.' },
+  ]}
+/>
+
+## Official references
+
+- Repository: [github.com/uber-go/mock](https://github.com/uber-go/mock)
+- Runtime documentation: [pkg.go.dev/go.uber.org/mock/gomock](https://pkg.go.dev/go.uber.org/mock/gomock)
+- Generator documentation: [pkg.go.dev/go.uber.org/mock/mockgen](https://pkg.go.dev/go.uber.org/mock/mockgen)
+- Archived original: [github.com/golang/mock](https://github.com/golang/mock) (no longer maintained)
+- `go generate`: [go.dev/blog/generate](https://go.dev/blog/generate)

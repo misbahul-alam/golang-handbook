@@ -1,0 +1,313 @@
+---
+title: "fmt"
+description: "Print, format and scan values with Go's fmt package, from verbs and width flags to error wrapping and custom Stringers."
+---
+
+The `fmt` package implements formatted I/O: it prints values to a writer, builds strings from a format string, wraps errors, and parses text back into Go values. It is the package you reach for in `main`, in tests, in CLIs, and in error messages.
+
+## Overview
+
+Almost all of `fmt` is built on two ideas:
+
+1. A **format string** with *verbs* (`%v`, `%d`, `%s`) and *flags* (width, precision, alignment).
+2. A **destination** — standard output, an `io.Writer`, or a returned string.
+
+The package never panics on bad verbs; it prints a diagnostic such as `%!d(string=hi)` instead. That makes it safe but also means a wrong verb can silently produce ugly output in production.
+
+## The print family
+
+| Function | Destination | Adds spaces | Adds newline |
+| --- | --- | --- | --- |
+| `fmt.Print` | `os.Stdout` | between operands when neither is a string | no |
+| `fmt.Println` | `os.Stdout` | always | yes |
+| `fmt.Printf` | `os.Stdout` | per format string | no |
+| `fmt.Sprint` / `Sprintln` / `Sprintf` | returns a `string` | same as above | same as above |
+| `fmt.Fprint` / `Fprintln` / `Fprintf` | any `io.Writer` | same as above | same as above |
+| `fmt.Errorf` | returns an `error` | per format string | no |
+
+Use `Fprintf` whenever you have an `io.Writer` (a file, an HTTP response, a `bytes.Buffer`, a `strings.Builder`). Writing to `os.Stdout` directly makes code harder to test.
+
+## Formatting verbs
+
+| Verb | Meaning | Example output |
+| --- | --- | --- |
+| `%v` | default format | `{3 4}` |
+| `%+v` | default format plus struct field names | `{X:3 Y:4}` |
+| `%#v` | Go-syntax representation | `main.Point{X:3, Y:4}` |
+| `%T` | type of the value | `main.Point` |
+| `%q` | double-quoted, escaped string or rune | `"hi\tthere"` |
+| `%d` | base 10 integer | `255` |
+| `%x` / `%X` | hex, lower/upper case | `ff` / `FF` |
+| `%b`, `%o` | binary, octal | `11111111`, `377` |
+| `%f` | decimal float | `3.141593` |
+| `%e` / `%g` | scientific / compact float | `3.141593e+00`, `3.14159` |
+| `%s` | uninterpreted string or byte slice | `go` |
+| `%t` | boolean | `true` |
+| `%c` | character (rune) | `G` |
+| `%p` | pointer address | `0xc0000140a0` |
+| `%w` | wrap an error (only in `Errorf`) | — |
+
+`%v` is the general-purpose verb: for a value that implements `fmt.Stringer` or `error`, it calls `String()` or `Error()`. Use the more specific verbs in logs and user-facing output, because they are stable and easier to grep.
+
+## Width, precision and flags
+
+A verb can carry a width and a precision: `%8.2f` means "at least 8 characters wide, 2 digits after the decimal point".
+
+- `%6d` — right-align in a 6-character field.
+- `%-6d` — left-align (the `-` flag).
+- `%06d` — pad with zeros instead of spaces.
+- `%.3s` — at most 3 characters of a string.
+- `%8.3f` — width 8, precision 3.
+- `%+d` — always show the sign.
+- `% x` — hex with a space between bytes.
+- `%*d` — take the width from the next argument.
+
+## Scanning input
+
+The scan functions are the mirror image of printing: they read whitespace-separated values and store them through pointers.
+
+| Function | Source | Behavior |
+| --- | --- | --- |
+| `fmt.Scan` | `os.Stdin` | space-separated values, newline counts as space |
+| `fmt.Scanln` | `os.Stdin` | stops at newline, errors on extra input |
+| `fmt.Scanf` | `os.Stdin` | uses a format string |
+| `fmt.Sscan` / `Sscanf` | a string | same as above |
+| `fmt.Fscan` / `Fscanf` | an `io.Reader` | same as above |
+
+Each call returns the number of items successfully scanned and an error. For line-oriented input prefer `bufio.Scanner`; `fmt.Scan` is convenient only for simple interactive prompts.
+
+```go title="main.go"
+package main
+
+import "fmt"
+
+func main() {
+	var name string
+	var age int
+	n, err := fmt.Sscan("gopher 14", &name, &age)
+	fmt.Println(n, name, age, err)
+
+	var host string
+	var port int
+	if _, err := fmt.Sscanf("db.internal 5432", "%s %d", &host, &port); err != nil {
+		fmt.Println("parse failed:", err)
+		return
+	}
+	fmt.Printf("host=%s port=%d\n", host, port)
+}
+```
+
+`Sscan` stops at the end of the input, so leftover text is not an error; `Scanln` and `Sscanln` do complain about it. Note that a single `%s` consumes a whole whitespace-delimited token, so `%s:%d` will not split `host:5432` — scan the two fields separately or split with `strings.Cut`.
+
+## Practical examples
+
+### Building aligned output with Sprintf and Fprintf
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Row struct {
+	Name  string
+	Count int
+	Rate  float64
+}
+
+func main() {
+	rows := []Row{
+		{"requests", 1200, 0.982},
+		{"errors", 21, 0.017},
+		{"timeouts", 3, 0.0025},
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-12s %8s %8s\n", "METRIC", "COUNT", "RATE")
+	b.WriteString(strings.Repeat("-", 30))
+	b.WriteByte('\n')
+	for _, r := range rows {
+		fmt.Fprintf(&b, "%-12s %8d %7.2f%%\n", r.Name, r.Count, r.Rate*100)
+	}
+	fmt.Fprint(os.Stdout, b.String())
+}
+```
+
+### Wrapping errors with Errorf
+
+`fmt.Errorf` with `%w` creates a new error that wraps the original. `errors.Is` and `errors.As` can then inspect the chain. Since Go 1.20 a single `Errorf` call may contain several `%w` verbs, which produces an error that matches any of them.
+
+```go title="main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+var ErrNotFound = errors.New("not found")
+
+func load(name string) error {
+	if name == "" {
+		return fmt.Errorf("load: empty name: %w", ErrNotFound)
+	}
+	if _, err := os.Open(name); err != nil {
+		return fmt.Errorf("load %q: %w", name, err)
+	}
+	return nil
+}
+
+func main() {
+	err := load("")
+	fmt.Println(err)
+	fmt.Println("is not found:", errors.Is(err, ErrNotFound))
+
+	err = load("missing.txt")
+	fmt.Println(err)
+
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		fmt.Println("failed path:", pathErr.Path)
+	}
+}
+```
+
+Use `%v` when you only want to include the message, and `%w` when callers must be able to inspect the cause. Never build an error message by concatenating `err.Error()`; you lose the chain.
+
+### Implementing Stringer
+
+A type with a `String() string` method is printed by `%v`, `%s`, and the print functions. Keep `String` cheap, side-effect free, and never panicking on a nil receiver.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Level int
+
+const (
+	LevelDebug Level = iota
+	LevelInfo
+	LevelWarn
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelDebug:
+		return "DEBUG"
+	case LevelInfo:
+		return "INFO"
+	case LevelWarn:
+		return "WARN"
+	default:
+		return fmt.Sprintf("Level(%d)", int(l))
+	}
+}
+
+type Event struct {
+	At    time.Time
+	Level Level
+	Msg   string
+}
+
+func (e Event) String() string {
+	return fmt.Sprintf("%s %-5s %s", e.At.Format("15:04:05"), e.Level, e.Msg)
+}
+
+func main() {
+	e := Event{
+		At:    time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		Level: LevelWarn,
+		Msg:   "disk almost full",
+	}
+	fmt.Println(e)
+	fmt.Printf("%v | %s | %d\n", e.Level, e.Level, int(e.Level))
+}
+```
+
+`%d` bypasses `String()` and formats the underlying integer, which is why the last field prints `2`.
+
+### Implementing Formatter
+
+`fmt.Formatter` gives full control over every verb. Implement it only when `Stringer` cannot express what you need; a type that implements `Formatter` also needs a `String` method to be printed correctly by packages that call `String` directly.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Duration time.Duration
+
+func (d Duration) String() string {
+	return time.Duration(d).String()
+}
+
+func (d Duration) Format(f fmt.State, verb rune) {
+	switch verb {
+	case 'v', 's':
+		fmt.Fprintf(f, "%s", time.Duration(d))
+	case 'd':
+		fmt.Fprintf(f, "%dms", time.Duration(d).Milliseconds())
+	default:
+		fmt.Fprintf(f, "%%!%c(main.Duration)", verb)
+	}
+}
+
+func main() {
+	d := Duration(1500 * time.Millisecond)
+	fmt.Printf("%v\n", d)
+	fmt.Printf("%s\n", d)
+	fmt.Printf("%d\n", d)
+}
+```
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| `fmt.Printf` with no trailing newline in a loop | Output runs together | Add `\n` or use `Println` |
+| Passing a value where a pointer is required (`Scan`) | `%!s(int=0)` style output, or scan error | Pass `&v` |
+| Using `%s` for an `int` | `%!s(int=42)` | Use `%d` |
+| `fmt.Println(err)` then returning the same error | Duplicate logging at several layers | Log once, wrap and return |
+| `errors.New(fmt.Sprintf(...))` | Loses wrapping, double formatting | `fmt.Errorf(...)` |
+| `fmt.Sprintf` inside a hot loop for logging | Allocations and CPU | `slog` with attributes, or `Fprintf` to a buffer |
+| Relying on `%v` of a map for stable output | Map order is randomized | Sort keys first |
+| Forgetting that `%w` is only valid in `Errorf` | Verb printed literally | Use `%v` elsewhere |
+
+## Best practices
+
+- Prefer `fmt.Fprintf(w, ...)` over `fmt.Printf` so output can be redirected and tested.
+- Use `%q` for strings in diagnostics: it makes whitespace and control characters visible.
+- Wrap errors with context at the boundary where you add information, and only once per layer.
+- Keep `String()` methods allocation-light; they are called by `%v` in every log line.
+- When a struct will be printed in logs, implement `String()` or use `slog` attributes instead of `%+v`.
+- Use `strconv` instead of `fmt.Sprintf` for simple number-to-string conversions in hot paths.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'strings', href: '/docs/standard-library/strings', description: 'Build and split the text you print.' },
+    { title: 'strconv', href: '/docs/standard-library/strconv', description: 'Faster number formatting and parsing.' },
+    { title: 'errors', href: '/docs/standard-library/errors', description: 'Wrap, join and inspect errors with %w.' },
+    { title: 'log/slog', href: '/docs/standard-library/log-slog', description: 'Structured logging instead of formatted lines.' },
+    { title: 'Error handling', href: '/docs/best-practices/error-handling', description: 'Where to add context and where to log.' },
+  ]}
+/>
+
+## Official references
+
+- [pkg.go.dev/fmt](https://pkg.go.dev/fmt)
+- [Package fmt documentation — verbs and flags](https://pkg.go.dev/fmt#hdr-Printing)
+- [Go by Example: String Formatting](https://gobyexample.com/string-formatting)
+- [Effective Go: Printing](https://go.dev/doc/effective_go#printing)

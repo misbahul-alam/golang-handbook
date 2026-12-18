@@ -1,0 +1,414 @@
+---
+title: "Zero Values"
+description: "Learn the zero value of every Go type, why zero-value-ready structs matter, and how to avoid nil map, slice, and interface pitfalls."
+---
+
+Go guarantees that every variable is initialized. When you declare a variable without a value, the compiler fills it with the zero value of its type. This design removes undefined behavior, but it also means `nil` shows up in predictable places. Understanding zero values is essential for writing APIs that are safe to use without extra setup.
+
+## Overview
+
+The zero value is the value a variable holds when it is declared without an initializer, when a struct field is omitted, when a map lookup misses, or when a channel is closed and drained. It is always well defined and depends only on the type.
+
+```go
+package main
+
+import "fmt"
+
+type Config struct {
+	Name    string
+	Port    int
+	Enabled bool
+	Tags    []string
+	Limits  map[string]int
+	Handler func() error
+}
+
+func main() {
+	var c Config
+	fmt.Printf("%q %d %t %v %v %v\n", c.Name, c.Port, c.Enabled, c.Tags, c.Limits, c.Handler)
+}
+```
+
+The output is `"" 0 false [] map[] <nil>`. Note that printing a nil slice shows `[]` and a nil map shows `map[]`, even though both are `nil`.
+
+## Zero values by type
+
+| Type | Zero value | Notes |
+| --- | --- | --- |
+| `bool` | `false` | |
+| `int`, `int8` ... `int64` | `0` | |
+| `uint`, `uint8` ... `uint64`, `uintptr` | `0` | |
+| `float32`, `float64` | `0` | Positive zero, not `-0` |
+| `complex64`, `complex128` | `0+0i` | |
+| `string` | `""` | Empty, not `nil` |
+| Array `[N]T` | Array of zero values | Value type, fully initialized |
+| Struct | Struct with zero-valued fields | |
+| Pointer `*T` | `nil` | |
+| Slice `[]T` | `nil` | `len` and `cap` are 0 |
+| Map `map[K]V` | `nil` | Reads work, writes panic |
+| Channel `chan T` | `nil` | Send and receive block forever |
+| Function | `nil` | Calling it panics |
+| Interface | `nil` | No dynamic type and no value |
+
+## nil is not a universal empty value
+
+`nil` is a predeclared identifier that represents the zero value for pointer, slice, map, channel, function, and interface types. It is not a value of its own type, and it cannot be assigned to a numeric or string variable.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var s []int
+	var m map[string]int
+	var p *int
+	var f func()
+
+	fmt.Println(s == nil, m == nil, p == nil, f == nil)
+
+	// var n int = nil // compile error: cannot use nil as int
+}
+```
+
+A nil slice and an empty slice behave the same for `len`, `cap`, `range`, and `append`. A nil map and an empty map behave the same for reads, `len`, and `range`, but only the empty map accepts writes.
+
+## Why zero values are useful
+
+Zero-value readiness means a type is usable immediately after declaration, without a constructor. The standard library is full of such types:
+
+- `bytes.Buffer` is ready to use as a zero value.
+- `sync.Mutex` and `sync.RWMutex` are unlocked when zero.
+- `sync.WaitGroup` is ready to use when zero.
+- `strings.Builder` is ready to use when zero.
+- `sync.Once` has not run when zero.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+	"sync"
+)
+
+func main() {
+	var buf bytes.Buffer
+	buf.WriteString("ready to use")
+	fmt.Println(buf.String())
+
+	var b strings.Builder
+	b.WriteString("also ready")
+	fmt.Println(b.String())
+
+	var mu sync.Mutex
+	mu.Lock()
+	mu.Unlock()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+	}()
+	wg.Wait()
+
+	fmt.Println("all zero values worked")
+}
+```
+
+<Callout type="idea" title="Design for the zero value">
+A well-designed Go type should be useful without a constructor. If a type needs initialization, document it and provide a `New` function, but prefer making the zero value valid.
+</Callout>
+
+## Zero-value-ready structs
+
+A struct is zero-value ready when its methods handle nil fields correctly. The common pattern is lazy initialization of maps and slices.
+
+```go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Registry struct {
+	mu      sync.Mutex
+	clients map[string]struct{}
+}
+
+func (r *Registry) Add(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.clients == nil {
+		r.clients = make(map[string]struct{})
+	}
+	r.clients[name] = struct{}{}
+}
+
+func (r *Registry) Len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.clients)
+}
+
+func main() {
+	var r Registry // no constructor needed
+	r.Add("alpha")
+	r.Add("beta")
+	fmt.Println(r.Len())
+}
+```
+
+Because `nil` map writes panic, lazy initialization inside the method keeps the zero value safe. An alternative is to make the zero value invalid and require `NewRegistry`, but that pushes the burden onto every caller.
+
+## Pitfalls with nil values
+
+### Nil maps reject writes
+
+Reading from a nil map is fine and returns the zero value. Writing panics.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var counts map[string]int
+
+	fmt.Println(counts["missing"], len(counts))
+
+	for k, v := range counts {
+		fmt.Println(k, v)
+	}
+
+	// counts["new"] = 1 // panic: assignment to entry in nil map
+
+	counts = make(map[string]int)
+	counts["new"] = 1
+	fmt.Println(counts["new"])
+}
+```
+
+### Nil slices are safe to append to
+
+`append` allocates when the slice is nil, so a nil slice is a perfectly good starting point.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var s []int
+	s = append(s, 1, 2, 3)
+	fmt.Println(s, len(s), cap(s))
+
+	var empty []int = []int{}
+	fmt.Println(s == nil, empty == nil)
+}
+```
+
+The difference matters for JSON: a nil slice marshals as `null`, while an empty slice marshals as `[]`. Use `make([]T, 0)` when the JSON shape must be an array.
+
+### Nil pointers panic on dereference
+
+A nil pointer can be compared and passed around safely. Dereferencing it, or accessing a field through it, panics.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+}
+
+func (u *User) DisplayName() string {
+	if u == nil {
+		return "anonymous"
+	}
+	return u.Name
+}
+
+func main() {
+	var u *User
+	fmt.Println(u == nil)
+	fmt.Println(u.DisplayName()) // safe: method handles nil receiver
+
+	// fmt.Println(u.Name) // panic: nil pointer dereference
+}
+```
+
+### A nil interface is not a nil pointer
+
+An interface value is nil only when both its dynamic type and value are nil. Returning a typed nil pointer as an `error` produces a non-nil interface.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type MyError struct{}
+
+func (e *MyError) Error() string { return "my error" }
+
+func mayFail(fail bool) error {
+	var err *MyError
+	if fail {
+		err = &MyError{}
+	}
+	return err
+}
+
+func main() {
+	err := mayFail(false)
+	fmt.Println(err == nil) // false: interface holds (*MyError)(nil)
+
+	var target *MyError
+	fmt.Println(errors.As(err, &target)) // true
+}
+```
+
+Return an untyped `nil` instead of a typed nil pointer when there is no error.
+
+### Nil channels block forever
+
+Sending to or receiving from a nil channel blocks forever. Closing a nil channel panics. A nil channel in a `select` is simply never ready, which is occasionally useful for disabling a branch.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	var ch chan int
+
+	select {
+	case v := <-ch:
+		fmt.Println("received", v)
+	default:
+		fmt.Println("nil channel is never ready")
+	}
+}
+```
+
+## Practical examples
+
+### Optional configuration with defaults
+
+```go
+package main
+
+import "fmt"
+
+type Options struct {
+	Timeout int
+	Retries int
+	Verbose bool
+}
+
+func (o Options) withDefaults() Options {
+	if o.Timeout == 0 {
+		o.Timeout = 30
+	}
+	if o.Retries == 0 {
+		o.Retries = 3
+	}
+	return o
+}
+
+func main() {
+	var o Options // all zero values
+	fmt.Printf("%+v\n", o.withDefaults())
+
+	o = Options{Timeout: 5}
+	fmt.Printf("%+v\n", o.withDefaults())
+}
+```
+
+This pattern uses zero values as "unset" markers. It works when `0` and `false` are not meaningful values; otherwise use pointers or an explicit `Set` flag.
+
+### Nil-safe JSON output
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Payload struct {
+	Tags  []string       `json:"tags"`
+	Attrs map[string]int `json:"attrs"`
+}
+
+func main() {
+	var p Payload
+
+	data, err := json.Marshal(p)
+	if err != nil {
+		fmt.Println("marshal error:", err)
+		return
+	}
+	fmt.Println(string(data)) // {"tags":null,"attrs":null}
+
+	p.Tags = []string{}
+	p.Attrs = map[string]int{}
+
+	data, err = json.Marshal(p)
+	if err != nil {
+		fmt.Println("marshal error:", err)
+		return
+	}
+	fmt.Println(string(data)) // {"tags":[],"attrs":{}}
+}
+```
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+| --- | --- | --- |
+| Writing to a nil map | Runtime panic | `make` the map or lazy-initialize |
+| Assuming nil slice and empty slice serialize the same | `null` versus `[]` in JSON | Use `make([]T, 0)` |
+| Returning a typed nil pointer as `error` | `err != nil` unexpectedly | Return plain `nil` |
+| Dereferencing a nil pointer | Runtime panic | Check for nil or use a value type |
+| Selecting on a nil channel | Branch never fires | Initialize the channel |
+| Treating `0` as "unset" when it is valid data | Wrong defaults applied | Use a pointer or a separate flag |
+| Copying a struct containing `sync.Mutex` | Broken synchronization | Pass by pointer or embed carefully |
+
+## Best practices
+
+- Design types so their zero value is usable.
+- Lazy-initialize maps inside methods rather than requiring a constructor.
+- Use `make([]T, 0)` when an empty JSON array is required.
+- Return untyped `nil` for interfaces when there is no value.
+- Document when the zero value is not valid, and provide a `New` constructor.
+- Avoid sentinel values such as `-1` or `""`; use zero values plus explicit presence flags.
+- Remember that `nil` channels block; use them deliberately in `select`.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Variables', href: '/docs/fundamentals/variables', description: 'Declaration forms and scope.' },
+    { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'The types whose defaults are described here.' },
+    { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Nil pointers and receiver behavior.' },
+    { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Why a typed nil is not a nil interface.' },
+    { title: 'Maps', href: '/docs/fundamentals/maps', description: 'Nil map reads, writes, and initialization.' }
+  ]}
+/>
+
+## Official references
+
+- [The Go Programming Language Specification: The zero value](https://go.dev/ref/spec#The_zero_value)
+- [Effective Go: Allocation with new](https://go.dev/doc/effective_go#allocation_new)
+- [Go Blog: JSON and Go](https://go.dev/blog/json)
+- [Go by Example: Maps](https://gobyexample.com/maps)
+- [Go Code Review Comments: Declaring Empty Slices](https://go.dev/wiki/CodeReviewComments#declaring-empty-slices)

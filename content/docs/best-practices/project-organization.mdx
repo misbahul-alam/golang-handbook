@@ -1,0 +1,367 @@
+---
+title: "Project Organization"
+description: "Structure Go repositories that start simple and grow into cmd, internal, and domain packages without circular imports."
+---
+
+Go does not prescribe a project layout. The standard library and the `go` tool impose only one rule that matters: packages live in directories, and imports form a directed acyclic graph. Everything else is a convention that should follow the size of the project. Start with one package, split it when it hurts, and organize by domain rather than by technical layer.
+
+## Overview
+
+| Stage | Layout | When |
+|---|---|---|
+| Script or small service | Single `main` package at the repo root | One binary, a few files |
+| Growing service | `cmd/`, `internal/`, domain packages | Multiple binaries or clear domains |
+| Library | Root package plus subpackages | Consumers import it |
+| Monorepo | Multiple modules plus `go.work` | Independent release cycles |
+
+The most common mistake is starting with the layout of a large project. Empty `pkg/`, `models/`, and `utils/` directories add indirection before there is anything to abstract.
+
+## Start with one package
+
+A small program needs a module and a `main` package, nothing more:
+
+```go title="go.mod"
+module example.com/greeter
+
+go 1.24
+```
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func greet(name string) string {
+	return "Hello, " + strings.TrimSpace(name) + "!"
+}
+
+func main() {
+	name := "world"
+	if len(os.Args) > 1 {
+		name = os.Args[1]
+	}
+	fmt.Println(greet(name))
+}
+```
+
+Tests sit next to the code as `main_test.go`. Split into packages when one of these becomes true:
+
+- The package has more than roughly 10–15 files and unrelated responsibilities.
+- Two binaries need to share code.
+- You need to enforce an API boundary between components.
+- A part of the code has a different dependency or release cadence.
+
+## The standard layout
+
+Once a project grows, this structure is widely understood:
+
+```text
+example.com/shop
+├── cmd/
+│   ├── api/
+│   │   └── main.go
+│   └── worker/
+│       └── main.go
+├── internal/
+│   ├── order/
+│   │   ├── order.go
+│   │   ├── service.go
+│   │   └── service_test.go
+│   ├── payment/
+│   │   └── gateway.go
+│   └── platform/
+│       ├── database/
+│       └── httpserver/
+├── api/
+│   └── openapi.yaml
+├── migrations/
+│   └── 0001_init.sql
+├── go.mod
+└── go.sum
+```
+
+<Files>
+  <Folder name="cmd">
+    <Folder name="api">
+      <File name="main.go" />
+    </Folder>
+    <Folder name="worker">
+      <File name="main.go" />
+    </Folder>
+  </Folder>
+  <Folder name="internal">
+    <Folder name="order">
+      <File name="service.go" />
+      <File name="service_test.go" />
+    </Folder>
+    <Folder name="payment">
+      <File name="gateway.go" />
+    </Folder>
+  </Folder>
+  <Folder name="api">
+    <File name="openapi.yaml" />
+  </Folder>
+  <Folder name="migrations">
+    <File name="0001_init.sql" />
+  </Folder>
+  <File name="go.mod" />
+</Files>
+
+| Directory | Purpose |
+|---|---|
+| `cmd/<binary>` | `main` packages; one directory per executable |
+| `internal/` | Private application code, enforced by the compiler |
+| `pkg/` | Optional; only if you intentionally publish a reusable API |
+| `api/` | OpenAPI specs, protobuf definitions, JSON schemas |
+| `migrations/` | Versioned SQL migrations |
+| `testdata/` | Fixtures; ignored by the `go` tool |
+| `scripts/` | Build and deployment scripts, not Go code |
+
+## Keep main thin
+
+`main` should parse configuration, wire dependencies, start the process, and handle shutdown. Business logic belongs in packages that can be tested without a process.
+
+```go title="cmd/api/main.go"
+package main
+
+import (
+	"log/slog"
+	"os"
+
+	"example.com/shop/internal/httpserver"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	if err := httpserver.Run(logger); err != nil {
+		logger.Error("server exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+```
+
+The `httpserver` package owns the server lifecycle and returns an error instead of calling `os.Exit` or `log.Fatal` itself.
+
+## internal enforces privacy
+
+The compiler enforces `internal`: a package under `internal/` can only be imported by code in the directory tree rooted at the parent of `internal`. In a module rooted at `example.com/shop`, `example.com/shop/internal/order` is importable by `example.com/shop/cmd/api` but not by an unrelated module.
+
+```go title="internal/order/service.go"
+package order
+
+import (
+	"context"
+	"errors"
+)
+
+var ErrEmptyCart = errors.New("empty cart")
+
+type Item struct {
+	SKU      string
+	Quantity int
+	Price    int64
+}
+
+type Order struct {
+	ID    string
+	Items []Item
+	Total int64
+}
+
+type Repository interface {
+	Save(ctx context.Context, o Order) error
+}
+
+type Service struct {
+	repo Repository
+}
+
+func NewService(repo Repository) *Service {
+	return &Service{repo: repo}
+}
+
+func (s *Service) Place(ctx context.Context, id string, items []Item) (Order, error) {
+	if len(items) == 0 {
+		return Order{}, ErrEmptyCart
+	}
+
+	var total int64
+	for _, it := range items {
+		total += it.Price * int64(it.Quantity)
+	}
+
+	o := Order{ID: id, Items: items, Total: total}
+	if err := s.repo.Save(ctx, o); err != nil {
+		return Order{}, err
+	}
+	return o, nil
+}
+```
+
+Use `internal` by default for application code. Move a package out only when an external consumer needs it, and treat that as an API commitment.
+
+<Callout type="info" title="pkg is a convention, not a mechanism">
+`pkg/` has no special meaning to the toolchain. Some projects use it to mark code intended for external reuse; many successful projects do not have it at all. If `internal/` covers everything, skip `pkg/`.
+</Callout>
+
+## Organize by domain, not by type
+
+Layering packages as `models/`, `handlers/`, `services/`, and `repositories/` spreads one feature across four directories and creates import pressure between layers. Group code by what the business does instead:
+
+```text
+internal/
+├── billing/
+│   ├── invoice.go
+│   ├── invoice_test.go
+│   └── repository.go
+├── ordering/
+│   ├── order.go
+│   └── service.go
+└── shipping/
+    ├── label.go
+    └── carrier.go
+```
+
+A domain package owns its types, its interfaces, and its tests. `billing.Invoice` and `billing.Repository` change together, so they live together. A `utils` package is a warning sign: it has no owner, grows without bound, and eventually imports half the repository.
+
+## Avoid circular imports
+
+Go rejects import cycles at compile time. Two packages that need each other are usually one concept split in the wrong place. Options, in order:
+
+1. **Move shared types down.** Put types used by both packages in a third, lower-level package that neither owns.
+2. **Define the interface in the consumer.** The consumer depends on an abstraction it declares; the implementation imports the consumer, not the other way around.
+3. **Merge the packages.** If they cannot be separated without a cycle, they are one package.
+
+```go title="internal/payment/gateway.go"
+package payment
+
+import "context"
+
+// Request contains only primitives; payment does not import order.
+type Request struct {
+	OrderID string
+	Amount  int64
+}
+
+type Gateway interface {
+	Charge(ctx context.Context, req Request) error
+}
+```
+
+```go title="internal/order/checkout.go"
+package order
+
+import (
+	"context"
+
+	"example.com/shop/internal/payment"
+)
+
+type Checkout struct {
+	orders   Repository
+	payments payment.Gateway
+}
+
+func NewCheckout(orders Repository, payments payment.Gateway) *Checkout {
+	return &Checkout{orders: orders, payments: payments}
+}
+
+func (c *Checkout) Pay(ctx context.Context, o Order) error {
+	return c.payments.Charge(ctx, payment.Request{OrderID: o.ID, Amount: o.Total})
+}
+```
+
+The dependency edge points one way: `order` imports `payment`, and `payment` knows nothing about orders. If the direction must be reversed, declare a small interface inside `order` and let `payment` implement it.
+
+## go.mod at the repository root
+
+The module definition belongs at the root of the repository (or of the module within a monorepo). Commands are built from the module root, and `go test ./...` from the root covers every package.
+
+```text title="go.mod"
+module example.com/shop
+
+go 1.24
+
+require github.com/google/uuid v1.6.0
+```
+
+Avoid nested modules inside a single service unless you have a specific reason: they break `./...` traversal, require separate `go mod tidy` runs, and complicate tooling.
+
+## Monorepos and multiple modules
+
+When several services need independent version tags or dependency sets, use one module per service plus a `go.work` file for local development:
+
+```text title="go.work"
+go 1.24
+
+use (
+	./services/orders
+	./services/payments
+	./libs/logging
+)
+```
+
+```text
+shop/
+├── go.work
+├── services/
+│   ├── orders/
+│   │   ├── go.mod
+│   │   └── main.go
+│   └── payments/
+│       ├── go.mod
+│       └── main.go
+└── libs/
+    └── logging/
+        ├── go.mod
+        └── log.go
+```
+
+`go.work` is for local development; CI should usually build each module with its own `go.mod` to verify that released versions resolve. Decide explicitly whether to commit `go.work`; committing it helps contributors but can mask missing version bumps.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Empty `pkg/`, `models/`, `utils/` | Indirection with no benefit | Add directories when needed |
+| Business logic in `main` | Untestable without a process | Move into `internal` packages |
+| One giant `internal/app` package | No boundaries, slow builds | Split by domain |
+| `utils` grab bag | Hidden coupling, import cycles | Name the concern: `retry`, `slug`, `clock` |
+| Deep `internal/a/b/c/d` trees | Navigation cost | Flatten until a real boundary appears |
+| Nested modules by accident | `./...` misses packages | One module per service, deliberately |
+| Exposing everything | No freedom to refactor | Default to `internal` |
+
+## Best practices
+
+1. **Let the layout follow the code.** Create a package when you can name its responsibility in one word.
+2. **Keep dependency direction toward the domain.** Infrastructure (database, HTTP) depends on domain interfaces, not vice versa.
+3. **Put `main` in `cmd/<name>`.** The directory name becomes the binary name.
+4. **Use `internal` for application code and `api` for contracts.** Both communicate intent to readers.
+5. **Keep packages cohesive.** If two files in a package never reference each other, they may belong in different packages.
+6. **Avoid premature `pkg/`.** Publishing an API is a promise; make it when someone asks.
+7. **Run `go list ./...` after reorganizing.** It shows exactly which packages the toolchain sees.
+
+## Related topics
+
+<RelatedTopics
+  links={[
+    { title: 'Modules', href: '/docs/getting-started/modules', description: 'Creating and maintaining go.mod.' },
+    { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Versions, tidy, and vendoring.' },
+    { title: 'Naming Conventions', href: '/docs/best-practices/naming-conventions', description: 'Package and identifier names.' },
+    { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Small interfaces and composition.' },
+    { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Multi-module development with go.work.' },
+  ]}
+/>
+
+## Official references
+
+- [Go documentation: Organizing a Go module](https://go.dev/doc/modules/layout)
+- [Go blog: Organizing Go code](https://go.dev/blog/organizing-go-code)
+- [How to Write Go Code](https://go.dev/doc/code)
+- [Go modules reference](https://go.dev/ref/mod)
+- [`internal` packages](https://pkg.go.dev/cmd/go#hdr-Internal_Directories)

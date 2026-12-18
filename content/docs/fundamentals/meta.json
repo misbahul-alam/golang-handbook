@@ -1,0 +1,29 @@
+{
+  "title": "Fundamentals",
+  "icon": "BookOpen",
+  "pages": [
+    "variables",
+    "constants",
+    "data-types",
+    "zero-values",
+    "type-conversion",
+    "operators",
+    "conditionals",
+    "loops",
+    "switch",
+    "functions",
+    "closures",
+    "variadic-functions",
+    "arrays",
+    "slices",
+    "maps",
+    "structs",
+    "pointers",
+    "methods",
+    "interfaces",
+    "embedding",
+    "error-handling",
+    "generics",
+    "reflection"
+  ]
+}
