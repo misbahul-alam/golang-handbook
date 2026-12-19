@@ -10,9 +10,9 @@ third-party packages, testing, and best practices — with practical, runnable e
   Getting Started, Fundamentals, Concurrency, Standard Library, Essential Packages, Testing, and Best Practices.
 - **Built-in search** powered by Fumadocs (`createFromSource` + `zbsearch`), searching titles, descriptions, and
   documentation content. Press `⌘K` / `Ctrl K`.
-- **Homepage** with hero, section directory, learning path, and contribution links.
-- **Documentation UX** with sidebar navigation, breadcrumbs, table of contents, previous/next links, copy
-  markdown, view-on-GitHub, and gopher-blue Go syntax highlighting.
+- **Homepage** with a minimal landing page under the default Fumadocs home layout.
+- **Documentation UX** with Fumadocs sidebar navigation, table of contents, previous/next links, copy
+  markdown, view-on-GitHub, and default syntax highlighting.
 - **Light and dark themes**, responsive layout, accessible contrast.
 - **SEO** metadata, Open Graph and Twitter cards, generated OG images, `sitemap.xml`, and `robots.txt`.
 - **LLM-friendly endpoints** (`/llms.txt`, `/llms-full.txt`, `/docs/<page>.md`) via Fumadocs.
@@ -61,15 +61,12 @@ src/
 │   ├── docs/                 Docs layout and catch-all page route
 │   ├── og/docs/[...slug]/    Generated Open Graph images
 │   ├── llms*.txt, llms.mdx/  LLM-friendly markdown endpoints
-│   ├── layout.tsx            Root layout, fonts, metadata
-│   ├── global.css            Tailwind + Fumadocs theme overrides
+│   ├── layout.tsx            Root layout, Inter font, metadata
+│   ├── global.css            Tailwind + default Fumadocs styles
 │   ├── sitemap.ts            Sitemap
-│   ├── robots.ts             robots.txt
-│   └── icon.svg              Favicon
+│   └── robots.ts             robots.txt
 ├── components/
-│   ├── home/                 Hero, documentation cards, learning path
 │   ├── docs/                 InfoCard, PackageCard, RelatedTopics, CodeExample
-│   ├── shared/               SiteLogo, SearchButton
 │   └── mdx.tsx               Global MDX component registry
 └── lib/
     ├── source.ts             Fumadocs source loader + LLM text generation
@@ -83,7 +80,6 @@ src/
 - **GitHub repository**: edit `gitConfig` in `src/lib/shared.ts`.
 - **Public site URL** (metadata, sitemap, robots): set the `NEXT_PUBLIC_SITE_URL` environment variable.
   Defaults to `https://golang-handbook.pages.dev`.
-- **Theme colors**: adjust the CSS variables in `src/app/global.css`.
 
 ## Deployment
 
