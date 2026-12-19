@@ -5,6 +5,7 @@
 @theme inline {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
 }
 
 /*
@@ -37,25 +38,29 @@ html > body[data-scroll-locked] {
   --removed-body-scroll-bar-size: 0px !important;
 }
 
-/* Subtle Go-blue hero backdrop for the homepage. */
-.hero-glow {
-  background:
-    radial-gradient(60% 60% at 50% 0%, hsla(192, 100%, 42%, 0.16), transparent 70%),
-    radial-gradient(40% 50% at 85% 20%, hsla(205, 100%, 55%, 0.12), transparent 70%);
+/* Warm paper palette scoped to the homepage. */
+body:has(.home-page) {
+  --color-fd-background: #f7f3ea;
+  --color-fd-foreground: #1d1b16;
+  --color-fd-card: #fbf8f2;
+  --color-fd-muted: #eee7d8;
+  --color-fd-border: #ddd3c0;
+  --color-fd-muted-foreground: #655f54;
+  --color-fd-primary: #00697f;
+  --color-fd-accent: hsla(192, 80%, 45%, 0.12);
+  --color-fd-accent-foreground: #0b4d5c;
 }
 
-.dark .hero-glow {
-  background:
-    radial-gradient(60% 60% at 50% 0%, hsla(190, 95%, 55%, 0.14), transparent 70%),
-    radial-gradient(40% 50% at 85% 20%, hsla(205, 100%, 60%, 0.1), transparent 70%);
-}
-
-.grid-pattern {
-  background-image:
-    linear-gradient(to right, var(--color-fd-border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--color-fd-border) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+.dark body:has(.home-page) {
+  --color-fd-background: #131311;
+  --color-fd-foreground: #ece7da;
+  --color-fd-card: #191814;
+  --color-fd-muted: #1d1b17;
+  --color-fd-border: #302d26;
+  --color-fd-muted-foreground: #a39d8f;
+  --color-fd-primary: #4cc9dc;
+  --color-fd-accent: hsla(190, 90%, 55%, 0.14);
+  --color-fd-accent-foreground: #a6e7f1;
 }
 
 @media (prefers-reduced-motion: no-preference) {

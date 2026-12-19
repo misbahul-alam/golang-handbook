@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArrowRight, CodeXml } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { Hero } from '@/components/home/hero';
 import { DocumentationCard } from '@/components/home/documentation-card';
-import { LearningPath } from '@/components/home/learning-path';
-import { sections } from '@/components/home/sections';
+import { LearningPath, TaskList } from '@/components/home/learning-path';
+import { principles, sections } from '@/components/home/sections';
 import { source } from '@/lib/source';
 import { contributingUrl, githubRepoUrl } from '@/lib/shared';
 
@@ -17,91 +17,162 @@ export default function HomePage() {
   const totalGuides = pages.filter((page) => page.url !== '/docs').length;
 
   return (
-    <div className="flex flex-1 flex-col">
-      <Hero />
+    <div className="home-page flex flex-1 flex-col">
+      <Hero totalGuides={totalGuides} />
 
-      {/* Chapters */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 md:py-20">
-        <div className="flex flex-col gap-2">
-          <p className="text-xs font-semibold uppercase tracking-widest text-fd-primary">
-            Explore the handbook
-          </p>
-          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Everything you need to write idiomatic Go
-          </h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-fd-muted-foreground sm:text-base">
-            {totalGuides}+ focused guides covering the language, its standard library, and the
-            packages teams rely on in production — each with runnable, commented examples.
-          </p>
+      {/* Contents */}
+      <section id="contents" className="border-b border-fd-border">
+        <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[260px_1fr] lg:gap-16">
+          <div className="lg:sticky lg:top-24 lg:self-start">
+            <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-fd-muted-foreground">
+              Contents
+            </p>
+            <h2 className="mt-4 font-serif text-4xl font-medium leading-tight tracking-[-0.01em]">
+              The chapters
+            </h2>
+            <p className="mt-4 text-[15px] leading-7 text-fd-muted-foreground">
+              Seven chapters, arranged like a short book. Read straight through, or open the chapter
+              that matches the problem in front of you.
+            </p>
+            <p className="mt-4 font-serif text-[15px] italic leading-7 text-fd-muted-foreground">
+              Each page ends with links to what comes next, so you can wander without getting lost.
+            </p>
+          </div>
+
+          <ol className="border-t border-fd-border">
+            {sections.map((section, index) => (
+              <DocumentationCard
+                key={section.id}
+                section={section}
+                index={index}
+                count={countSectionPages(section.id)}
+              />
+            ))}
+          </ol>
         </div>
+      </section>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {sections.map((section) => (
-            <DocumentationCard
-              key={section.id}
-              section={section}
-              count={countSectionPages(section.id)}
-            />
-          ))}
+      {/* Start from a task */}
+      <section className="border-b border-fd-border bg-fd-muted/30">
+        <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 md:py-24">
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="max-w-xl">
+              <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-fd-muted-foreground">
+                Shortcuts
+              </p>
+              <h2 className="mt-4 font-serif text-4xl font-medium leading-tight tracking-[-0.01em]">
+                Start from a problem
+              </h2>
+              <p className="mt-3 text-[15px] leading-7 text-fd-muted-foreground">
+                Not sure which chapter covers it? These are the pages people reach for most often.
+              </p>
+            </div>
+            <p className="font-serif text-[15px] italic text-fd-muted-foreground">
+              Short answers for whatever is in your way today.
+            </p>
+          </div>
+
+          <TaskList />
         </div>
       </section>
 
       {/* Learning path */}
-      <section className="border-y bg-fd-muted/30">
-        <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 md:py-20">
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-semibold uppercase tracking-widest text-fd-primary">
+      <section className="border-b border-fd-border">
+        <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-16 sm:px-6 md:grid-cols-[0.8fr_1.2fr] md:gap-16 md:py-24">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-fd-muted-foreground">
               Learning path
             </p>
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              From first program to production service
+            <h2 className="mt-4 font-serif text-4xl font-medium leading-tight tracking-[-0.01em]">
+              A sensible order to learn it
             </h2>
-            <p className="max-w-2xl text-sm leading-relaxed text-fd-muted-foreground sm:text-base">
-              New to Go? Follow this recommended order. Already experienced? Jump straight to the
-              chapter you need.
+            <p className="mt-4 text-[15px] leading-7 text-fd-muted-foreground">
+              You do not have to read everything to get useful work done. These five stops give you
+              enough context to write, test, and ship a small service.
+            </p>
+            <p className="mt-5 font-serif text-[15px] italic leading-7 text-fd-muted-foreground">
+              No certificate at the end. Just fewer surprises.
             </p>
           </div>
 
-          <div className="mt-8">
-            <LearningPath />
+          <LearningPath />
+        </div>
+      </section>
+
+      {/* About and contribute */}
+      <section>
+        <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-2 lg:gap-16">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-fd-muted-foreground">
+              About this handbook
+            </p>
+            <h2 className="mt-4 font-serif text-3xl font-medium leading-tight tracking-[-0.01em] sm:text-4xl">
+              How it is put together
+            </h2>
+
+            <dl className="mt-8 border-t border-fd-border">
+              {principles.map((principle) => (
+                <div key={principle.title} className="border-b border-fd-border py-5">
+                  <dt className="font-medium">{principle.title}</dt>
+                  <dd className="mt-1 text-sm leading-6 text-fd-muted-foreground">
+                    {principle.description}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="lg:border-l lg:border-fd-border lg:pl-16">
+            <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-fd-muted-foreground">
+              Contributing
+            </p>
+            <h2 className="mt-4 font-serif text-3xl font-medium leading-tight tracking-[-0.01em] sm:text-4xl">
+              Found a confusing paragraph?
+            </h2>
+            <p className="mt-4 max-w-lg text-[15px] leading-7 text-fd-muted-foreground">
+              Every page is plain MDX and lives in the repository. Corrections, missing topics, and
+              clearer examples are all welcome — a small pull request goes a long way.
+            </p>
+
+            <div className="mt-8 flex flex-col items-start gap-4 text-sm">
+              <Link
+                href={githubRepoUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-md bg-fd-primary px-4 font-medium text-fd-primary-foreground transition-colors hover:bg-fd-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+              >
+                View source on GitHub
+                <ArrowUpRight className="size-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href={contributingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="underline decoration-fd-border underline-offset-4 transition-colors hover:decoration-fd-primary"
+              >
+                Read the contributing guide
+              </Link>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Contribute */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 md:py-20">
-        <div className="hero-glow flex flex-col items-start gap-6 rounded-2xl border p-6 sm:p-10 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl">
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              Open source, built with the community
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-fd-muted-foreground sm:text-base">
-              Every page is written in MDX and lives in the repository. Found an error, a missing
-              topic, or a clearer way to explain something? Contributions are welcome.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href={githubRepoUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-fd-primary px-4 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
-            >
-              <CodeXml className="size-4" aria-hidden="true" />
-              View on GitHub
+      <footer className="border-t border-fd-border">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-8 font-mono text-[11px] text-fd-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p>GoLang Handbook — an open-source Go reference.</p>
+          <div className="flex flex-wrap gap-5">
+            <Link href="/docs" className="underline-offset-4 hover:underline">
+              Documentation
             </Link>
-            <Link
-              href={contributingUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border bg-fd-background px-4 text-sm font-medium transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
-            >
-              Contribution guidelines
-              <ArrowRight className="size-4" aria-hidden="true" />
+            <Link href={githubRepoUrl} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+              GitHub
+            </Link>
+            <Link href={contributingUrl} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+              Contributing
             </Link>
           </div>
         </div>
-      </section>
+      </footer>
     </div>
   );
 }

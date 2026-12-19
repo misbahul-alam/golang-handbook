@@ -19,14 +19,14 @@ export function SearchButton({ className }: { className?: string }) {
       onClick={() => setOpenSearch(true)}
       aria-label="Search documentation"
       className={cn(
-        'group inline-flex h-11 w-full items-center gap-2.5 rounded-lg border bg-fd-background/80 px-3.5 text-sm text-fd-muted-foreground shadow-sm backdrop-blur transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring',
+        'group inline-flex h-10 w-full items-center gap-2.5 rounded-md border border-fd-border bg-transparent px-3 text-left text-sm text-fd-muted-foreground transition-colors hover:border-fd-primary/40 hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring',
         className,
       )}
     >
       <Search className="size-4 shrink-0" aria-hidden="true" />
-      <span className="flex-1 text-left">Search documentation...</span>
-      <kbd className="hidden items-center gap-0.5 rounded border bg-fd-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-fd-muted-foreground sm:inline-flex">
-        <span className="text-xs">⌘</span>K
+      <span className="flex-1">Search the handbook...</span>
+      <kbd className="hidden items-center gap-0.5 rounded-sm border border-fd-border bg-fd-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-fd-muted-foreground sm:inline-flex">
+        <span className="text-[11px]">⌘</span>K
       </kbd>
     </button>
   );

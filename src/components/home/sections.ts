@@ -1,19 +1,8 @@
-import {
-  BookOpen,
-  Cpu,
-  FlaskConical,
-  Library,
-  Package,
-  Rocket,
-  ShieldCheck,
-} from 'lucide-react';
-
 export interface SectionInfo {
   id: string;
   title: string;
   description: string;
   href: string;
-  icon: typeof Rocket;
   highlights: string[];
 }
 
@@ -28,7 +17,6 @@ export const sections: SectionInfo[] = [
     description:
       'Install Go, understand the toolchain, and build your first module from scratch.',
     href: '/docs/getting-started/introduction',
-    icon: Rocket,
     highlights: ['Installation', 'Toolchain', 'Modules'],
   },
   {
@@ -37,7 +25,6 @@ export const sections: SectionInfo[] = [
     description:
       'Types, functions, collections, methods, interfaces, errors, generics, and reflection.',
     href: '/docs/fundamentals/variables',
-    icon: BookOpen,
     highlights: ['Types & collections', 'Interfaces', 'Generics'],
   },
   {
@@ -46,7 +33,6 @@ export const sections: SectionInfo[] = [
     description:
       'Goroutines, channels, select, sync primitives, context, and concurrency patterns.',
     href: '/docs/concurrency/introduction',
-    icon: Cpu,
     highlights: ['Channels', 'Context', 'Patterns'],
   },
   {
@@ -55,7 +41,6 @@ export const sections: SectionInfo[] = [
     description:
       'Practical guides to the packages shipped with every Go distribution — no dependencies.',
     href: '/docs/standard-library/fmt',
-    icon: Library,
     highlights: ['fmt & strings', 'net/http', 'database/sql'],
   },
   {
@@ -64,7 +49,6 @@ export const sections: SectionInfo[] = [
     description:
       'Production-tested third-party libraries for HTTP, gRPC, databases, messaging, and observability.',
     href: '/docs/essential-packages/gin',
-    icon: Package,
     highlights: ['Web frameworks', 'Databases', 'Observability'],
   },
   {
@@ -73,7 +57,6 @@ export const sections: SectionInfo[] = [
     description:
       'Unit, table-driven, integration, benchmark, fuzz, mocking, and coverage workflows.',
     href: '/docs/testing/unit-testing',
-    icon: FlaskConical,
     highlights: ['Table-driven tests', 'Fuzzing', 'Coverage'],
   },
   {
@@ -82,8 +65,76 @@ export const sections: SectionInfo[] = [
     description:
       'Idiomatic Go, naming, project layout, performance, memory, and code review.',
     href: '/docs/best-practices/idiomatic-go',
-    icon: ShieldCheck,
     highlights: ['Idiomatic Go', 'Performance', 'Code review'],
+  },
+];
+
+export const startingPoints = [
+  {
+    label: 'New to Go',
+    title: 'Install Go and write a first program',
+    href: '/docs/getting-started/installation',
+  },
+  {
+    label: 'Coming from another language',
+    title: 'Why Go looks the way it does',
+    href: '/docs/getting-started/why-go',
+  },
+  {
+    label: 'Here for concurrency',
+    title: 'Goroutines, channels, and when to use them',
+    href: '/docs/concurrency/introduction',
+  },
+];
+
+export const tasks = [
+  {
+    category: 'Getting Started',
+    title: 'Set up a working Go environment',
+    description: 'Install the toolchain, check your paths, and create a first module.',
+    href: '/docs/getting-started/installation',
+  },
+  {
+    category: 'Fundamentals',
+    title: 'Slices without surprises',
+    description: 'Length, capacity, aliasing, and the bugs that follow from them.',
+    href: '/docs/fundamentals/slices',
+  },
+  {
+    category: 'Concurrency',
+    title: 'Stop work when a request is cancelled',
+    description: 'Pass context through handlers, queries, and goroutines.',
+    href: '/docs/concurrency/context',
+  },
+  {
+    category: 'Standard Library',
+    title: 'Serve JSON with net/http',
+    description: 'Routing, handlers, encoding, and graceful shutdown.',
+    href: '/docs/standard-library/net-http',
+  },
+  {
+    category: 'Testing',
+    title: 'Write a table-driven test',
+    description: 'Cases, subtests, and failure output that points to the problem.',
+    href: '/docs/testing/table-driven-testing',
+  },
+  {
+    category: 'Getting Started',
+    title: 'Lay out a project that will grow',
+    description: 'cmd, internal, packages, and where dependencies belong.',
+    href: '/docs/getting-started/project-structure',
+  },
+  {
+    category: 'Best Practices',
+    title: 'Handle an error once',
+    description: 'Wrap, return, or log at the right layer — not all three.',
+    href: '/docs/best-practices/error-handling',
+  },
+  {
+    category: 'Essential Packages',
+    title: 'Pick a database layer',
+    description: 'pgx, database/sql, GORM, and sqlc, and the trade-offs between them.',
+    href: '/docs/essential-packages/pgx',
   },
 ];
 
@@ -122,5 +173,23 @@ export const learningPath = [
     description:
       'Adopt testing workflows, essential packages, and the idioms that keep Go codebases maintainable.',
     href: '/docs/essential-packages/gin',
+  },
+];
+
+export const principles = [
+  {
+    title: 'Standard library first',
+    description:
+      'Start with what ships with Go. Third-party packages appear where they earn their place, with the trade-offs spelled out.',
+  },
+  {
+    title: 'Examples that run',
+    description:
+      'Most examples are small, complete programs rather than fragments, so you can copy them into a file and see what happens.',
+  },
+  {
+    title: 'Edited in the open',
+    description:
+      'Every page is plain MDX in one repository. Mistakes get fixed in public, and the history stays readable.',
   },
 ];

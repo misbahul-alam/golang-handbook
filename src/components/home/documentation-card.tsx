@@ -5,51 +5,46 @@ import type { SectionInfo } from './sections';
 export function DocumentationCard({
   section,
   count,
+  index,
 }: {
   section: SectionInfo;
   count?: number;
+  index: number;
 }) {
-  const Icon = section.icon;
-
   return (
-    <Link
-      href={section.href}
-      className="group relative flex flex-col gap-3 rounded-xl border bg-fd-card p-5 transition-all hover:-translate-y-0.5 hover:border-fd-primary/40 hover:shadow-lg hover:shadow-fd-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span className="inline-flex size-10 items-center justify-center rounded-lg bg-fd-primary/10 text-fd-primary">
-          <Icon className="size-5" aria-hidden="true" />
+    <li className="border-b border-fd-border last:border-b-0">
+      <Link
+        href={section.href}
+        className="group grid grid-cols-[2.5rem_1fr_auto] gap-x-4 py-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fd-ring sm:grid-cols-[3.5rem_1fr_auto] sm:gap-x-6"
+      >
+        <span className="font-serif text-3xl leading-none text-fd-primary/60 transition-colors group-hover:text-fd-primary sm:text-4xl">
+          {String(index + 1).padStart(2, '0')}
         </span>
+
+        <div>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="font-serif text-2xl font-medium leading-tight tracking-[-0.01em] decoration-1 underline-offset-4 group-hover:underline sm:text-[1.65rem]">
+              {section.title}
+            </h3>
+            {count !== undefined && (
+              <span className="font-mono text-[11px] text-fd-muted-foreground">
+                {count} {count === 1 ? 'page' : 'pages'}
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 max-w-2xl text-[15px] leading-7 text-fd-muted-foreground">
+            {section.description}
+          </p>
+          <p className="mt-2 font-mono text-[11px] text-fd-muted-foreground/80">
+            {section.highlights.join(' / ')}
+          </p>
+        </div>
+
         <ArrowUpRight
-          className="size-4 text-fd-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-fd-primary"
+          className="mt-2 size-4 text-fd-muted-foreground/50 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-fd-primary"
           aria-hidden="true"
         />
-      </div>
-
-      <div>
-        <h3 className="flex items-baseline gap-2 text-base font-semibold">
-          {section.title}
-          {count !== undefined && (
-            <span className="text-xs font-normal text-fd-muted-foreground">
-              {count} {count === 1 ? 'guide' : 'guides'}
-            </span>
-          )}
-        </h3>
-        <p className="mt-1.5 text-sm leading-relaxed text-fd-muted-foreground">
-          {section.description}
-        </p>
-      </div>
-
-      <ul className="mt-auto flex flex-wrap gap-1.5 pt-1">
-        {section.highlights.map((item) => (
-          <li
-            key={item}
-            className="rounded-full border bg-fd-muted/50 px-2 py-0.5 text-[11px] font-medium text-fd-muted-foreground"
-          >
-            {item}
-          </li>
-        ))}
-      </ul>
-    </Link>
+      </Link>
+    </li>
   );
 }
