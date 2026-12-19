@@ -31,8 +31,8 @@ If you're new to Go, start with **Getting Started** and work through **Fundament
 **Concurrency** before moving on. Each chapter has a learning order in the sidebar, so following it
 from top to bottom works well.
 
-If you already know Go, jump straight to the chapter you need. Every page can stand on its own,
-with short examples that show the idea in practice.
+If you already know Go, jump straight to the chapter you need. Every page can stand on its own and
+includes short examples.
 
 The standard library comes before the third-party packages on purpose. Learn what Go ships with
 before reaching for an external dependency.

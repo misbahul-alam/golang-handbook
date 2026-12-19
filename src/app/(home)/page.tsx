@@ -20,35 +20,30 @@ const heroChapters = [
     title: 'Getting Started',
     href: '/docs/getting-started/introduction',
     icon: Rocket,
-    pages: '8 pages',
   },
   {
     number: '02',
     title: 'Fundamentals',
     href: '/docs/fundamentals/variables',
     icon: BookOpen,
-    pages: '23 pages',
   },
   {
     number: '03',
     title: 'Concurrency',
     href: '/docs/concurrency/introduction',
     icon: GitBranch,
-    pages: '15 pages',
   },
   {
     number: '04',
     title: 'Standard Library',
     href: '/docs/standard-library/fmt',
     icon: Library,
-    pages: '25 pages',
   },
   {
     number: '05',
     title: 'Essential Packages',
     href: '/docs/essential-packages/gin',
     icon: Package,
-    pages: '20 pages',
   },
 ];
 
@@ -57,14 +52,12 @@ const startHere = [
     title: 'Getting Started',
     href: '/docs/getting-started/introduction',
     icon: Rocket,
-    pages: '8 pages',
     description: 'Install Go, set up your editor and write your first program.',
   },
   {
     title: 'Fundamentals',
     href: '/docs/fundamentals/variables',
     icon: BookOpen,
-    pages: '23 pages',
     description:
       'Variables, types, functions, slices, maps, structs, interfaces and generics.',
   },
@@ -72,7 +65,6 @@ const startHere = [
     title: 'Concurrency',
     href: '/docs/concurrency/introduction',
     icon: GitBranch,
-    pages: '15 pages',
     description: 'Goroutines, channels, context and the mistakes everyone makes at first.',
   },
 ];
@@ -82,28 +74,24 @@ const goDeeper = [
     title: 'Standard Library',
     href: '/docs/standard-library/fmt',
     icon: Library,
-    pages: '25 pages',
     description: "The packages you'll use most days, explained with short examples.",
   },
   {
     title: 'Essential Packages',
     href: '/docs/essential-packages/gin',
     icon: Package,
-    pages: '20 pages',
     description: 'Routers, databases, queues, logging and CLI tools for real projects.',
   },
   {
     title: 'Testing',
     href: '/docs/testing/unit-testing',
     icon: FlaskConical,
-    pages: '7 pages',
     description: 'Unit tests, integration tests, benchmarks, fuzzing and mocks.',
   },
   {
     title: 'Best Practices',
     href: '/docs/best-practices/idiomatic-go',
     icon: ShieldCheck,
-    pages: '8 pages',
     description:
       'How experienced Go developers name things, handle errors, review code and keep services fast.',
   },
@@ -147,7 +135,7 @@ export default function HomePage() {
 
             <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-fd-muted-foreground sm:text-lg lg:mx-0">
               Start with your first program, then move on to packages, concurrency and tests. Every
-              page is short, uses real Go code and explains why things work the way they do.
+              page is short, includes Go examples and explains why things work the way they do.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
@@ -178,21 +166,6 @@ export default function HomePage() {
               </Link>{' '}
               if you want to fix a typo or add a page.
             </p>
-
-            <dl className="mx-auto mt-10 grid max-w-md grid-cols-3 gap-6 border-t pt-6 text-left lg:mx-0">
-              <div>
-                <dt className="text-xs text-fd-muted-foreground">Pages</dt>
-                <dd className="mt-1 text-2xl font-semibold tracking-tight">107</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-fd-muted-foreground">Chapters</dt>
-                <dd className="mt-1 text-2xl font-semibold tracking-tight">7</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-fd-muted-foreground">Code examples</dt>
-                <dd className="mt-1 text-2xl font-semibold tracking-tight">741</dd>
-              </div>
-            </dl>
           </div>
 
           <div className="relative mx-auto w-full max-w-md lg:max-w-none">
@@ -207,16 +180,11 @@ export default function HomePage() {
 
             <div className="relative rounded-2xl border bg-fd-card p-2 shadow-xl shadow-black/5">
               <div className="rounded-xl border bg-fd-background/70 p-4">
-                <div className="flex items-center justify-between border-b pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex size-7 items-center justify-center rounded-md bg-fd-primary/10 text-fd-primary">
-                      <BookOpen className="size-4" aria-hidden="true" />
-                    </span>
-                    <span className="text-sm font-semibold">Where to start</span>
-                  </div>
-                  <span className="rounded-full border px-2 py-0.5 text-[11px] font-medium text-fd-muted-foreground">
-                    7 chapters
+                <div className="flex items-center gap-2 border-b pb-3">
+                  <span className="inline-flex size-7 items-center justify-center rounded-md bg-fd-primary/10 text-fd-primary">
+                    <BookOpen className="size-4" aria-hidden="true" />
                   </span>
+                  <span className="text-sm font-semibold">Where to start</span>
                 </div>
 
                 <ul className="mt-3 space-y-1.5">
@@ -239,12 +207,7 @@ export default function HomePage() {
                         >
                           <item.icon className="size-4" aria-hidden="true" />
                         </span>
-                        <span className="flex-1">
-                          <span className="block text-sm font-medium">{item.title}</span>
-                          <span className="block text-xs text-fd-muted-foreground">
-                            {item.pages}
-                          </span>
-                        </span>
+                        <span className="flex-1 text-sm font-medium">{item.title}</span>
                         <span className="font-mono text-[11px] text-fd-muted-foreground">
                           {item.number}
                         </span>
@@ -305,9 +268,6 @@ export default function HomePage() {
               <p className="mt-2 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
                 {item.description}
               </p>
-              <span className="mt-4 text-xs font-medium text-fd-muted-foreground">
-                {item.pages}
-              </span>
             </Link>
           ))}
         </div>
@@ -340,22 +300,8 @@ export default function HomePage() {
               <p className="mt-2 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
                 {item.description}
               </p>
-              <span className="mt-4 text-xs font-medium text-fd-muted-foreground">
-                {item.pages}
-              </span>
             </Link>
           ))}
-        </div>
-      </section>
-
-      <section className="border-t bg-fd-muted/30">
-        <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-20">
-          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Written to be read</h2>
-          <p className="mt-4 leading-relaxed text-fd-muted-foreground">
-            There are no videos to watch and no sign-up. Just pages you can read at your own pace,
-            with short examples you can follow one line at a time. If something is confusing, that's
-            a bug in the writing and you're welcome to open an issue.
-          </p>
         </div>
       </section>
 

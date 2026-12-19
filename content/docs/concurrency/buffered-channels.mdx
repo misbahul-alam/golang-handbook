@@ -245,7 +245,7 @@ explicitly.
 Cancellation with buffered channels requires care about draining: if a producer stops on `ctx.Done()` while the buffer
 still holds items, consumers may process stale items after cancellation. Decide the contract (drain or discard) and
 implement it in one place. The [Worker pool](/docs/concurrency/worker-pool) and [Pipeline](/docs/concurrency/pipeline)
-pages walk through full shutdown sequences.
+pages walk through shutdown sequences.
 
 ## Common mistakes
 
