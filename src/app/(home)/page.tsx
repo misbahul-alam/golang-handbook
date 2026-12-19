@@ -83,7 +83,7 @@ const goDeeper = [
     href: '/docs/standard-library/fmt',
     icon: Library,
     pages: '25 pages',
-    description: "The packages you'll use most days, with working examples.",
+    description: "The packages you'll use most days, explained with short examples.",
   },
   {
     title: 'Essential Packages',
@@ -133,7 +133,7 @@ export default function HomePage() {
           className="pointer-events-none absolute -right-24 top-10 size-96 rounded-full bg-fd-primary/10 blur-3xl"
         />
 
-        <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 py-16 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:py-28">
+        <div className="relative mx-auto grid max-w-(--fd-layout-width) items-center gap-14 px-4 py-16 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:py-28">
           <div className="text-center lg:text-left">
             <span className="inline-flex items-center gap-1.5 rounded-full border bg-fd-card px-3 py-1 text-xs font-medium text-fd-muted-foreground">
               <Heart className="size-3.5 text-fd-primary" aria-hidden="true" />
@@ -264,9 +264,9 @@ export default function HomePage() {
                 <CheckCircle2 className="size-4" aria-hidden="true" />
               </span>
               <span>
-                <span className="block text-xs font-semibold">Code you can run</span>
+                <span className="block text-xs font-semibold">Code with context</span>
                 <span className="block text-[11px] text-fd-muted-foreground">
-                  Copy it and poke around
+                  Short examples, clear reasoning
                 </span>
               </span>
             </div>
@@ -274,7 +274,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20">
+      <section className="mx-auto max-w-(--fd-layout-width) px-4 py-16 sm:py-20">
         <div className="max-w-2xl">
           <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Start here if you&apos;re new to Go
@@ -352,15 +352,14 @@ export default function HomePage() {
         <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-20">
           <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Written to be read</h2>
           <p className="mt-4 leading-relaxed text-fd-muted-foreground">
-            There are no videos to watch and no sign-up. Just pages you can read at your own pace.
-            The examples are complete programs, so you can copy them into a file and run them right
-            away. If something is confusing, that's a bug in the writing and you're welcome to
-            open an issue.
+            There are no videos to watch and no sign-up. Just pages you can read at your own pace,
+            with short examples you can follow one line at a time. If something is confusing, that's
+            a bug in the writing and you're welcome to open an issue.
           </p>
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20">
+      <section className="mx-auto max-w-(--fd-layout-width) px-4 py-16 sm:py-20">
         <div className="flex flex-col items-center rounded-2xl border bg-fd-card px-6 py-12 text-center">
           <h2 className="max-w-xl text-2xl font-bold tracking-tight sm:text-3xl">
             Try your first program

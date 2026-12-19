@@ -26,7 +26,7 @@ example or write a new guide.
 2. **Start with YAML frontmatter** containing `title` and a specific one-sentence `description`.
 3. **No placeholder content.** Every page must be technically accurate and useful.
 4. **Code examples must be valid Go.** Follow `gofmt` formatting and modern Go conventions:
-   - Include imports and complete runnable `package main` examples where possible.
+   - Include the imports and surrounding context a reader needs to follow the example.
    - Prefer `any` over `interface{}`, `errors.Is`/`As`/`Join` and the `slices`/`maps` packages.
    - Avoid deprecated APIs and unused imports or variables (Go treats them as compile errors).
    - Explain why code does something, not just what each line does.
@@ -63,7 +63,7 @@ npm run build         # Production build (validates MDX, routes and static param
 Additional checks:
 
 - Verify internal links in any page you added or changed.
-- Confirm code examples compile and follow `gofmt`.
+- Confirm standalone code examples compile where possible and follow `gofmt`.
 - Test light and dark modes and a narrow mobile viewport if you changed UI components.
 - Confirm search still finds your new page (search the title after a production build or in dev).
 

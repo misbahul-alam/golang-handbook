@@ -3,7 +3,7 @@ import { FileCode } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
 /**
- * Titled wrapper for a runnable example. The child is typically a fenced Go
+ * Titled wrapper for a Go code example. The child is typically a fenced Go
  * code block, which keeps Fumadocs' syntax highlighting and copy button.
  */
 export function CodeExample({

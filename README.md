@@ -1,8 +1,8 @@
 # Golang Handbook
 
 Golang Handbook is a free, open-source guide to learning Go. It starts with your first `go run` and
-works up to concurrent services you can run in production. Every page explains the idea in plain
-language, shows complete runnable examples and points out the mistakes people usually make.
+works up to concurrent services and production patterns. Every page explains the idea in plain
+language, shows short Go examples and points out the mistakes people usually make.
 
 The guide is written for new Go developers and for developers coming from other languages who want
 to write idiomatic Go, not just Go that compiles.
@@ -31,8 +31,8 @@ If you're new to Go, start with **Getting Started** and work through **Fundament
 **Concurrency** before moving on. Each chapter has a learning order in the sidebar, so following it
 from top to bottom works well.
 
-If you already know Go, jump straight to the chapter you need. Every page can stand on its own and
-the examples are complete enough to copy and run.
+If you already know Go, jump straight to the chapter you need. Every page can stand on its own,
+with short examples that show the idea in practice.
 
 The standard library comes before the third-party packages on purpose. Learn what Go ships with
 before reaching for an external dependency.

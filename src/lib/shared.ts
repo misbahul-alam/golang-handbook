@@ -2,7 +2,7 @@ import { createGetUrl } from "fumadocs-core/source";
 
 export const appName = "Golang Handbook";
 export const appDescription =
-  "Learn Go from your first program to real services, with runnable examples and plain explanations.";
+  "Learn Go from your first program to real services, with short examples and plain explanations.";
 export const docsRoute = "/docs";
 export const docsImageRoute = "/og/docs";
 

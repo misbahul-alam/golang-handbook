@@ -29,6 +29,10 @@ that names a directory embeds its entire subtree except files whose names start 
 A `string` or `[]byte` variable can embed exactly one file, matched by a single pattern. This is the simplest form for
 version strings, default configs and small assets.
 
+The examples below use example file names such as `assets/message.txt`, `templates/page.tmpl` and `version.txt`.
+`//go:embed` patterns must match real files in the package directory when you build, so adjust the names to match
+files in your project.
+
 ```go
 package main
 
