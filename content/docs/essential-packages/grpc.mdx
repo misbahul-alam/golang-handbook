@@ -369,7 +369,7 @@ Client streaming and bidirectional streaming follow the same pattern with `strea
 
 ## Deadlines and context
 
-Deadlines are mandatory in practice. A client sets one with `context.WithTimeout`; the server sees it through `ctx.Deadline()` and `ctx.Done()`. When the deadline passes, in-flight handlers should stop work and return quickly:
+Always set a deadline. A client sets one with `context.WithTimeout`; the server sees it through `ctx.Deadline()` and `ctx.Done()`. When the deadline passes, in-flight handlers should stop work and return quickly:
 
 ```go title="handler.go"
 func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*greetv1.SlowReply, error) {

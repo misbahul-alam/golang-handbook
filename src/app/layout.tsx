@@ -11,7 +11,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: `${appName} — Learn Go programming`,
+    default: `Learn Go with ${appName}`,
     template: `%s | ${appName}`,
   },
   description: appDescription,
@@ -29,13 +29,13 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: appName,
-    title: `${appName} — Learn Go programming`,
+    title: `Learn Go with ${appName}`,
     description: appDescription,
     url: siteUrl,
   },
   twitter: {
     card: "summary_large_image",
-    title: `${appName} — Learn Go programming`,
+    title: `Learn Go with ${appName}`,
     description: appDescription,
   },
   alternates: {

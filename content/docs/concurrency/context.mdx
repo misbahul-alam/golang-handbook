@@ -108,7 +108,7 @@ func main() {
 `ctx.Err()` still reports the generic `context.Canceled`. The goroutine is joined by receiving from `result`; no
 goroutine outlives `main`.
 
-## Cancellation in practice
+## Using cancellation in real code
 
 The pattern for any goroutine that should be stoppable is: pass `ctx` in, wait on `ctx.Done()` alongside real work and
 return promptly when it closes. A `select` makes blocking operations cancellable; a `for` loop checks between

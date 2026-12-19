@@ -1,6 +1,6 @@
 ---
 title: "Table-Driven Testing"
-description: "Write Go tests as tables of inputs and expectations, run them as subtests and compare results with clear diffs."
+description: "Write Go tests as tables of inputs and expectations, run them as subtests and compare results with readable diffs."
 ---
 
 A table-driven test expresses many cases as data instead of code. Instead of copying a test function for every input, you declare a slice (or map) of cases and loop over it, running each case as a subtest with `t.Run`. This is the dominant style in the Go standard library and in most Go projects.

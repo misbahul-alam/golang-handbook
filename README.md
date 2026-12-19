@@ -19,7 +19,7 @@ The handbook is organized into seven chapters that build on each other:
 - **Standard Library**: practical guides to packages you use every day, including `fmt`, `strings`,
   `io`, `net/http`, `encoding/json`, `database/sql` and `log/slog`.
 - **Essential Packages**: widely used third-party packages for web services, gRPC, databases, Redis,
-  Kafka, observability, CLI tools and more.
+  Kafka, observability and CLI tools.
 - **Testing**: unit tests, table-driven tests, integration tests, benchmarks, fuzzing, mocking and
   coverage.
 - **Best Practices**: idiomatic Go, naming, project organization, error design, dependency management,
@@ -31,11 +31,11 @@ If you're new to Go, start with **Getting Started** and work through **Fundament
 **Concurrency** before moving on. Each chapter has a learning order in the sidebar, so following it
 from top to bottom works well.
 
-If you already know Go, jump straight to the chapter you need. Every page can stand on its own, and
+If you already know Go, jump straight to the chapter you need. Every page can stand on its own and
 the examples are complete enough to copy and run.
 
-The standard library comes before the third-party packages on purpose. It is worth knowing what Go
-ships with before reaching for an external dependency.
+The standard library comes before the third-party packages on purpose. Learn what Go ships with
+before reaching for an external dependency.
 
 ## About the project
 

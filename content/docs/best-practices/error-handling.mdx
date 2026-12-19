@@ -1,6 +1,6 @@
 ---
 title: "Error Handling Best Practices"
-description: "Design Go error strategies with wrapping, sentinel and typed errors, single-point logging, HTTP mapping and clear messages."
+description: "Wrap, match and log Go errors in one place, map them to HTTP responses and write messages people can act on."
 ---
 
 Error handling in Go is a design question, not a syntax afterthought. Good error handling answers three questions: who is responsible for handling each failure, how much context travels with the error and how callers can tell failure modes apart without parsing strings. The goal is an error that is handled once, logged once and gives an operator something useful to act on.

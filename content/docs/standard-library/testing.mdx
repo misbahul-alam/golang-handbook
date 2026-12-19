@@ -177,7 +177,7 @@ func BenchmarkJoinOldStyle(b *testing.B) {
 
 `b.ReportAllocs()` turns on allocation reporting for one benchmark. `b.SetBytes(n)` reports throughput for fixed-size
 inputs. `b.Run(name, fn)` creates sub-benchmarks. Do not include slow setup inside `b.Loop`; perform it before the loop.
-If you call `b.ResetTimer` in old-style benchmarks, keep in mind that every call resets the accumulated measurement.
+In old-style benchmarks, every call to `b.ResetTimer` resets the accumulated measurement.
 
 Benchmarks are regular tests for correctness purposes: they must be deterministic and must not depend on wall-clock
 timing or external services. Run with `-benchtime=100ms` for quick checks and longer for final measurements.

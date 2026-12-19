@@ -1,42 +1,41 @@
 # Contributing to Golang Handbook
 
 Thanks for your interest in improving Golang Handbook! This site is a community-maintained, open-source
-reference for Go programming. Contributions of all sizes are welcome — fixing a typo, correcting a code
-example, or writing a new guide.
+reference for Go programming. Contributions of all sizes are welcome. You can fix a typo, correct a code
+example or write a new guide.
 
 ## Ways to contribute
 
-- **Report an issue** for incorrect, outdated, or unclear content.
+- **Report an issue** for incorrect, outdated or unclear content.
 - **Fix small problems directly** with a pull request (typos, broken links, clarified sentences).
 - **Write or expand documentation pages** using the structure and style described below.
 - **Suggest new topics** by opening an issue before writing a large page.
 
 ## Repository layout
 
-- `content/docs/<chapter>/<page>.mdx` — documentation pages written in MDX.
-- `content/docs/<chapter>/meta.json` — sidebar order and folder titles.
-- `src/components/` — React components used on the homepage and inside MDX.
-- `src/lib/` — source loader, shared site configuration, and layout options.
-- `src/app/` — Next.js routes, metadata, search API, sitemap, robots, and OG images.
+- `content/docs/<chapter>/<page>.mdx`: documentation pages written in MDX.
+- `content/docs/<chapter>/meta.json`: sidebar order and folder titles.
+- `src/components/`: React components used on the homepage and inside MDX.
+- `src/lib/`: source loader, shared site configuration and layout options.
+- `src/app/`: Next.js routes, metadata, search API, sitemap, robots and OG images.
 
 ## Writing guidelines
 
-1. **Use the existing page structure.** Most pages follow: overview, core concepts, syntax/API, practical
-   examples, common mistakes, best practices, related topics, official references. Adapt when a topic does
-   not need every section.
+1. **Use the existing page structure.** Most pages follow: overview, core concepts, syntax or API, examples,
+   common mistakes, best practices and related topics. Adapt when a topic does not need every section.
 2. **Start with YAML frontmatter** containing `title` and a specific one-sentence `description`.
 3. **No placeholder content.** Every page must be technically accurate and useful.
 4. **Code examples must be valid Go.** Follow `gofmt` formatting and modern Go conventions:
    - Include imports and complete runnable `package main` examples where possible.
-   - Prefer `any` over `interface{}`, `errors.Is`/`As`/`Join`, and the `slices`/`maps` packages.
+   - Prefer `any` over `interface{}`, `errors.Is`/`As`/`Join` and the `slices`/`maps` packages.
    - Avoid deprecated APIs and unused imports or variables (Go treats them as compile errors).
    - Explain why code does something, not just what each line does.
 5. **Verify third-party package information** against official repositories and documentation. Never invent
-   APIs, versions, flags, or installation commands.
+   APIs, versions, flags or installation commands.
 6. **Link only to existing routes.** Internal links use the path `/docs/<chapter>/<page>`. Run the link
    checker described below before opening a pull request.
 7. **Use components already registered for MDX:** `Callout`, `Cards`, `Card`, `Tabs`, `Tab`, `Files`,
-   `InfoCard`, `PackageCard`, `RelatedTopics`, and `CodeExample`.
+   `InfoCard`, `PackageCard`, `RelatedTopics` and `CodeExample`.
 
 ## Adding a new page
 
@@ -58,7 +57,7 @@ Open <http://localhost:3000>. The documentation is served at `/docs`.
 
 ```bash
 npm run types:check   # Next.js type generation + TypeScript checks
-npm run build         # Production build (validates MDX, routes, and static params)
+npm run build         # Production build (validates MDX, routes and static params)
 ```
 
 Additional checks:
@@ -79,7 +78,7 @@ Additional checks:
 
 ## Code of conduct
 
-Be respectful, constructive, and generous with context in reviews. Feedback should focus on the content and
+Be respectful, constructive and generous with context in reviews. Feedback should focus on the content and
 the code, never the person. Contributors of all experience levels are welcome.
 
 ## License
