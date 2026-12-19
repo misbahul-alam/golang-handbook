@@ -1,97 +1,44 @@
 # Golang Handbook
 
-An open-source Go documentation site built with [Next.js](https://nextjs.org) and
-[Fumadocs](https://fumadocs.dev). It covers Go basics, concurrency, the standard library, widely used
-third-party packages, testing and best practices, with plenty of runnable examples.
+Golang Handbook is a free, open-source guide to learning Go. It starts with your first `go run` and
+works up to concurrent services you can run in production. Every page explains the idea in plain
+language, shows complete runnable examples and points out the mistakes people usually make.
 
-## Features
+The guide is written for new Go developers and for developers coming from other languages who want
+to write idiomatic Go, not just Go that compiles.
 
-- **100+ documentation pages** organized into seven chapters:
-  Getting Started, Fundamentals, Concurrency, Standard Library, Essential Packages, Testing and Best Practices.
-- **Built-in search** powered by Fumadocs (`createFromSource` + `zbsearch`), searching titles, descriptions and
-  documentation content. Press `⌘K` / `Ctrl K`.
-- **Homepage** with a simple landing page under the default Fumadocs home layout.
-- **Docs layout** with Fumadocs sidebar navigation, table of contents, previous/next links, copy
-  markdown, view-on-GitHub and default syntax highlighting.
-- **Light and dark themes**, responsive layout, accessible contrast.
-- **SEO** metadata, Open Graph and Twitter cards, generated OG images, `sitemap.xml` and `robots.txt`.
-- **LLM-friendly endpoints** (`/llms.txt`, `/llms-full.txt`, `/docs/<page>.md`) via Fumadocs.
+## What you'll find
 
-## Tech stack
+The handbook is organized into seven chapters that build on each other:
 
-- Next.js 16 (App Router)
-- Fumadocs 17 (`fumadocs-core`, `fumadocs-ui`, `fumadocs-mdx`)
-- React 19, TypeScript, Tailwind CSS 4
-- `lucide-react` icons
+- **Getting Started**: installing Go, the toolchain, modules, workspaces and your first program.
+- **Fundamentals**: variables, types, functions, slices, maps, structs, interfaces, errors, generics
+  and reflection.
+- **Concurrency**: goroutines, channels, `select`, mutexes, atomics, context and common patterns like
+  worker pools and pipelines.
+- **Standard Library**: practical guides to packages you use every day, including `fmt`, `strings`,
+  `io`, `net/http`, `encoding/json`, `database/sql` and `log/slog`.
+- **Essential Packages**: widely used third-party packages for web services, gRPC, databases, Redis,
+  Kafka, observability, CLI tools and more.
+- **Testing**: unit tests, table-driven tests, integration tests, benchmarks, fuzzing, mocking and
+  coverage.
+- **Best Practices**: idiomatic Go, naming, project organization, error design, dependency management,
+  performance, memory and code review.
 
-## Getting started
+## How to read it
 
-```bash
-npm install
-npm run dev
-```
+If you're new to Go, start with **Getting Started** and work through **Fundamentals** and
+**Concurrency** before moving on. Each chapter has a learning order in the sidebar, so following it
+from top to bottom works well.
 
-Open [http://localhost:3000](http://localhost:3000). Documentation starts at `/docs`.
+If you already know Go, jump straight to the chapter you need. Every page can stand on its own, and
+the examples are complete enough to copy and run.
 
-Other scripts:
+The standard library comes before the third-party packages on purpose. It is worth knowing what Go
+ships with before reaching for an external dependency.
 
-```bash
-npm run build         # Production build
-npm run start         # Serve the production build
-npm run types:check   # Generate Next.js types and run tsc --noEmit
-```
+## About the project
 
-## Project structure
-
-```text
-content/docs/                 Documentation content (MDX + meta.json navigation)
-├── index.mdx                 Documentation overview page
-├── getting-started/          Installation, toolchain, modules, project structure
-├── fundamentals/             Language basics: types, functions, slices, interfaces, generics, ...
-├── concurrency/              Goroutines, channels, sync primitives, context, patterns
-├── standard-library/         Practical guides to Go's standard library
-├── essential-packages/       Third-party packages used in real Go projects
-├── testing/                  Unit, integration, benchmark, fuzz, mocking, coverage
-└── best-practices/           Idiomatic Go, naming, performance, memory, code review
-
-src/
-├── app/
-│   ├── (home)/               Homepage layout and page
-│   ├── api/search/route.ts   Search route handler
-│   ├── docs/                 Docs layout and catch-all page route
-│   ├── og/docs/[...slug]/    Generated Open Graph images
-│   ├── llms*.txt, llms.mdx/  LLM-friendly markdown endpoints
-│   ├── layout.tsx            Root layout, Inter font, metadata
-│   ├── global.css            Tailwind + default Fumadocs styles
-│   ├── sitemap.ts            Sitemap
-│   └── robots.ts             robots.txt
-├── components/
-│   ├── docs/                 InfoCard, PackageCard, RelatedTopics, CodeExample
-│   └── mdx.tsx               Global MDX component registry
-└── lib/
-    ├── source.ts             Fumadocs source loader + LLM text generation
-    ├── shared.ts             Site metadata, GitHub config, image URLs
-    ├── layout.shared.tsx     Shared navigation options
-    └── cn.ts                 Class name helper
-```
-
-## Site configuration
-
-- **GitHub repository**: edit `gitConfig` in `src/lib/shared.ts`.
-- **Public site URL** (metadata, sitemap, robots): set the `NEXT_PUBLIC_SITE_URL` environment variable.
-  Defaults to `https://golang-handbook.pages.dev`.
-
-## Deployment
-
-The site is a standard Next.js App Router application. It can be deployed to Vercel, or to Cloudflare Workers
-with the OpenNext adapter. The search API route, OG image route, and LLM endpoints require a Next.js server
-runtime (or a platform that supports route handlers); they are not compatible with `output: 'export'` as-is.
-
-## Contributing
-
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) for writing guidelines and the checks to run before opening a pull
-request.
-
-## License
-
-See the repository for license details.
+The site is open source. If you spot a mistake or want to improve an explanation, you can open an
+issue or send a pull request. See [CONTRIBUTING.md](./CONTRIBUTING.md) for writing guidelines and
+the checks to run before submitting a change.

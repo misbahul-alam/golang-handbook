@@ -17,7 +17,7 @@ const docs = defineDocs({
 // See https://fumadocs.dev/docs/headless/source-api for more info
 export const source = loader(docs.toFumadocsSource(), {
   baseUrl: docsRoute,
-  plugins: [lucideIconsPlugin({ defaultIcon: 'FileText' })],
+  plugins: [lucideIconsPlugin({ defaultIcon: 'BookOpen' })],
 });
 
 export const docsLlms = llms(source, {
