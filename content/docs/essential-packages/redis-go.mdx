@@ -1,9 +1,9 @@
 ---
 title: "go-redis"
-description: "Use go-redis v9 for typed Redis commands in Go, covering strings, hashes, sorted sets, pipelines, transactions, pub/sub, caching, and locks."
+description: "Use go-redis v9 for typed Redis commands in Go, covering strings, hashes, sorted sets, pipelines, transactions, pub/sub, caching and locks."
 ---
 
-go-redis is the most widely used Redis client for Go. Version 9 requires a `context.Context` on every command, exposes typed command results, manages a connection pool, and supports standalone Redis, Sentinel, and Cluster deployments. This page covers connection setup, the command families you use most, pipelines and transactions, pub/sub, streams, and two production patterns: cache-aside and distributed locks.
+go-redis is the most widely used Redis client for Go. Version 9 requires a `context.Context` on every command, exposes typed command results, manages a connection pool and supports standalone Redis, Sentinel and Cluster deployments. This page covers connection setup, the command families you use most, pipelines and transactions, pub/sub, streams and two production patterns: cache-aside and distributed locks.
 
 <PackageCard
   name="go-redis"
@@ -17,7 +17,7 @@ go-redis is the most widely used Redis client for Go. Version 9 requires a `cont
 
 ## Overview
 
-The main type is `*redis.Client`, which is safe for concurrent use and owns a pool of connections. Create one per process, share it through dependency injection, and close it when the process exits. Commands return command objects such as `*redis.StringCmd`; terminal methods bring back results:
+The main type is `*redis.Client`, which is safe for concurrent use and owns a pool of connections. Create one per process, share it through dependency injection and close it when the process exits. Commands return command objects such as `*redis.StringCmd`; terminal methods bring back results:
 
 - `Err()` returns only the error.
 - `Result()` returns the value and error.
@@ -84,7 +84,7 @@ func main() {
 }
 ```
 
-`redis.Nil` is the sentinel error for missing keys. It is not a connection error and should be handled as a cache miss. Other errors indicate network, authentication, or server problems.
+`redis.Nil` is the sentinel error for missing keys. It is not a connection error and should be handled as a cache miss. Other errors indicate network, authentication or server problems.
 
 You can also build options from a URL:
 
@@ -315,7 +315,7 @@ func publish(ctx context.Context, rdb *redis.Client, channel, payload string) er
 
 ## Streams
 
-Redis Streams persist messages and support consumer groups, acknowledgements, and replay. They are a better fit than Pub/Sub when work must not be lost:
+Redis Streams persist messages and support consumer groups, acknowledgements and replay. They are a better fit than Pub/Sub when work must not be lost:
 
 ```go title="streams.go"
 package main
@@ -430,7 +430,7 @@ Cache failures should not fail reads when the database is healthy: log Redis wri
 
 ## Practical pattern: distributed lock sketch
 
-A simple lock uses `SET key token NX PX ttl`. The token proves ownership, and release must compare and delete atomically:
+A simple lock uses `SET key token NX PX ttl`. The token proves ownership and release must compare and delete atomically:
 
 ```go title="lock.go"
 package main
@@ -471,7 +471,7 @@ func releaseLock(ctx context.Context, rdb *redis.Client, key, token string) erro
 }
 ```
 
-This sketch is single-instance correct: only the owner deletes the key, and a crashed owner's lock expires. It does not renew the lease, so long operations can outlive the TTL. For real workloads that need fencing and renewal, prefer a maintained lock library or a consensus system.
+This sketch is single-instance correct: only the owner deletes the key and a crashed owner's lock expires. It does not renew the lease, so long operations can outlive the TTL. For real workloads that need fencing and renewal, prefer a maintained lock library or a consensus system.
 
 ## Production use cases
 
@@ -487,10 +487,10 @@ This sketch is single-instance correct: only the owner deletes the key, and a cr
 - Create one `*redis.Client` per process; never instantiate per request.
 - Pass a context with a deadline to every call and keep commands off request paths when they are optional.
 - Handle `redis.Nil` explicitly; never treat it as a generic error.
-- Set `PoolSize`, `PoolTimeout`, and timeouts that match your latency budget.
+- Set `PoolSize`, `PoolTimeout` and timeouts that match your latency budget.
 - Use key prefixes (`product:123`, `user:42:profile`) and keep keys short but readable.
 - Never run `KEYS` in production; use `SCAN` or maintain an index.
-- Pipeline independent commands to cut round trips, and avoid hot keys that serialize all traffic.
+- Pipeline independent commands to cut round trips and avoid hot keys that serialize all traffic.
 - Prefer Lua scripts or `SET NX PX` over client-side check-then-act.
 - Monitor `PoolStats()` and Redis latency; alert on evictions and memory pressure.
 
@@ -501,7 +501,7 @@ This sketch is single-instance correct: only the owner deletes the key, and a cr
 - Pub/Sub is fire-and-forget with no persistence; a subscriber that is down loses messages.
 - Blocking commands (`BLPOP`, `XREAD BLOCK`, `Subscribe`) hold connections and can exhaust the pool.
 - Large values and `KEYS`/`FLUSHALL` operations can stall the single-threaded server.
-- No object mapping, schema, or migrations; serialization and versioning are your responsibility.
+- No object mapping, schema or migrations; serialization and versioning are your responsibility.
 - Cache invalidation and consistency remain application concerns.
 
 ## Comparison with alternatives
@@ -523,6 +523,6 @@ valkey-go and rueidis target Valkey, the open-source fork of Redis; go-redis wor
     { title: 'Context', href: '/docs/concurrency/context', description: 'Deadlines and cancellation for every Redis call.' },
     { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Using errors.Is with sentinels such as redis.Nil.' },
     { title: 'encoding/json', href: '/docs/standard-library/encoding-json', description: 'Serializing values for cache entries.' },
-    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Pipelines, pooling, and hot-path overhead.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Pipelines, pooling and hot-path overhead.' },
   ]}
 />

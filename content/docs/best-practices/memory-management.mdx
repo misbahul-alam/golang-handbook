@@ -1,9 +1,9 @@
 ---
 title: "Memory Management"
-description: "Understand stack and heap allocation, escape analysis, Go's concurrent garbage collector, GOGC and GOMEMLIMIT tuning, and common memory leaks."
+description: "Understand stack and heap allocation, escape analysis, Go's concurrent garbage collector, GOGC and GOMEMLIMIT tuning and common memory leaks."
 ---
 
-Go manages memory for you, but it does not make memory behavior invisible. Whether a value lives on the stack or the heap affects allocation cost, and retention bugs — slices pinning large arrays, goroutines blocked forever, maps that only grow — keep memory alive long after it is no longer needed. This page explains the allocation model, the garbage collector, and how to find and fix retention problems.
+Go manages memory for you, but it does not make memory behavior invisible. Whether a value lives on the stack or the heap affects allocation cost and retention bugs (slices pinning large arrays, goroutines blocked forever, maps that only grow) keep memory alive long after it is no longer needed. This page explains the allocation model, the garbage collector and how to find and fix retention problems.
 
 ## Overview
 
@@ -21,7 +21,7 @@ Go manages memory for you, but it does not make memory behavior invisible. Wheth
 
 Every function call gets a stack frame holding local variables that do not escape. Go grows stacks dynamically, so recursion and large locals are fine; when a function returns, its frame is reclaimed instantly with no collector work.
 
-A value must move to the heap when it outlives the function that created it, is referenced by a heap object, is stored in a global, or is too large for the compiler to keep on the stack. The decision is made by escape analysis:
+A value must move to the heap when it outlives the function that created it, is referenced by a heap object, is stored in a global or is too large for the compiler to keep on the stack. The decision is made by escape analysis:
 
 ```go title="escape.go"
 package escape
@@ -70,7 +70,7 @@ Use `-gcflags='-m=2'` for full reasoning and `-gcflags='-m -l'` to disable inlin
 
 ## Value vs pointer semantics
 
-Pointer semantics are appropriate when a value has identity (a server, a connection, a mutex), is mutated by methods, or is large enough that copying it is expensive. Value semantics are appropriate for small immutable data such as points, colors, times, and configuration records.
+Pointer semantics are appropriate when a value has identity (a server, a connection, a mutex), is mutated by methods or is large enough that copying it is expensive. Value semantics are appropriate for small immutable data such as points, colors, times and configuration records.
 
 ```go title="config.go"
 package config
@@ -100,7 +100,7 @@ Pointer-rich data structures allocate more and hurt cache locality. A `[]Item` s
 Go uses a concurrent tri-color mark-sweep collector:
 
 1. **Mark setup** (brief stop-the-world): enable the write barrier and prepare workers.
-2. **Concurrent mark**: application goroutines run while collector workers trace reachable objects. Objects are colored white (unvisited), grey (visited, children pending), or black (visited, children scanned). The write barrier keeps colors consistent when the application mutates pointers.
+2. **Concurrent mark**: application goroutines run while collector workers trace reachable objects. Objects are colored white (unvisited), grey (visited, children pending) or black (visited, children scanned). The write barrier keeps colors consistent when the application mutates pointers.
 3. **Mark termination** (brief stop-the-world): finish remaining work and disable the barrier.
 4. **Sweep**: free unmarked objects, largely lazily and concurrently.
 
@@ -124,7 +124,7 @@ GOMEMLIMIT=512MiB ./app
 
 ## Tuning from code
 
-The `runtime/debug` package adjusts the collector at runtime, and `runtime.ReadMemStats` reports heap statistics:
+The `runtime/debug` package adjusts the collector at runtime and `runtime.ReadMemStats` reports heap statistics:
 
 ```go title="main.go"
 package main
@@ -240,7 +240,7 @@ If a map grew very large and is now mostly empty, drop the old map so its bucket
 
 ### Goroutine leaks
 
-A goroutine stays alive until it returns. Blocking forever on a channel send, receive, mutex, or I/O pins its stack and any values it references.
+A goroutine stays alive until it returns. Blocking forever on a channel send, receive, mutex or I/O pins its stack and any values it references.
 
 ```go title="produce.go"
 package produce
@@ -270,7 +270,7 @@ func Produce(ctx context.Context, out chan<- int) {
 }
 ```
 
-Give every spawned goroutine a termination path via `context.Context`, a closed channel, or a bounded loop. Test with `go.uber.org/goleak` when leaks are suspected.
+Give every spawned goroutine a termination path via `context.Context`, a closed channel or a bounded loop. Test with `go.uber.org/goleak` when leaks are suspected.
 
 ### Unstopped tickers and timers
 
@@ -305,7 +305,7 @@ func Poll(ctx context.Context, interval time.Duration, fn func(context.Context) 
 
 ### Caches without eviction
 
-An unbounded `map[Key]Value` used as a cache is a memory leak with extra steps. Set a maximum size and evict entries — LRU, LFU, or TTL — or use a bounded cache library. The standard library has no cache type; `container/list` plus a map implements LRU in a few dozen lines, and third-party caches exist for production use. Always cap the value size too: one large value can dominate the budget.
+An unbounded `map[Key]Value` used as a cache is a memory leak with extra steps. Set a maximum size and evict entries (LRU, LFU or TTL) or use a bounded cache library. The standard library has no cache type; `container/list` plus a map implements LRU in a few dozen lines and third-party caches exist for production use. Always cap the value size too: one large value can dominate the budget.
 
 ### String and []byte conversions
 
@@ -334,7 +334,7 @@ go tool pprof -inuse_space mem.out
 go tool pprof -http=:8080 mem.out
 ```
 
-Use `-inuse_space` to find leaks and retention, and `-alloc_space` to find allocation rate. In the pprof shell, `list FuncName` shows the source lines responsible, and `top -cum` ranks by cumulative cost.
+Use `-inuse_space` to find leaks and retention and `-alloc_space` to find allocation rate. In the pprof shell, `list FuncName` shows the source lines responsible and `top -cum` ranks by cumulative cost.
 
 ## Common mistakes
 
@@ -364,10 +364,10 @@ Use `-inuse_space` to find leaks and retention, and `-alloc_space` to find alloc
 
 <RelatedTopics
   links={[
-    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarks, pprof, and allocations.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarks, pprof and allocations.' },
     { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Pointer semantics and method receivers.' },
     { title: 'runtime', href: '/docs/standard-library/runtime', description: 'runtime and runtime/debug APIs.' },
     { title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Lifecycle and leaks.' },
-    { title: 'slices', href: '/docs/fundamentals/slices', description: 'Backing arrays, capacity, and full slice expressions.' },
+    { title: 'slices', href: '/docs/fundamentals/slices', description: 'Backing arrays, capacity and full slice expressions.' },
   ]}
 />

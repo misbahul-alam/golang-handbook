@@ -3,7 +3,7 @@ title: "slices"
 description: "Sort, search, clone and modify slices with Go's generic slices package, including cmp helpers and iterator functions from Go 1.23."
 ---
 
-The `slices` package (Go 1.21) provides generic helpers for the built-in slice type. It replaces the reflection-based `sort.Slice` with typed functions, and adds operations that used to require hand-written loops: `Contains`, `Index`, `Insert`, `Delete`, `Compact`, `Clone`, `Equal`, `Compare`, and the Go 1.23 iterator helpers.
+The `slices` package (Go 1.21) provides generic helpers for the built-in slice type. It replaces the reflection-based `sort.Slice` with typed functions and adds operations that used to require hand-written loops: `Contains`, `Index`, `Insert`, `Delete`, `Compact`, `Clone`, `Equal`, `Compare` and the Go 1.23 iterator helpers.
 
 ## Overview
 
@@ -20,11 +20,11 @@ Everything in the package is generic over `[]E`, so the compiler emits type-spec
 | Extremes | `Min`, `Max`, `MinFunc`, `MaxFunc` |
 | Iterators (Go 1.23) | `All`, `Backward`, `Values`, `Collect`, `AppendSeq`, `Sorted`, `SortedFunc`, `Chunk` |
 
-`Sort` is not stable; equal elements may be reordered. Use `SortStableFunc` when the previous order of equal elements matters — for example when sorting by one column of a table that was already sorted by another.
+`Sort` is not stable; equal elements may be reordered. Use `SortStableFunc` when the previous order of equal elements matters: for example when sorting by one column of a table that was already sorted by another.
 
 ## Sorting with cmp
 
-`slices.SortFunc` takes a comparator that returns a negative number, zero, or a positive number. The `cmp` package provides `cmp.Compare` for ordered types and `cmp.Or` to chain comparisons, which removes most hand-written comparator code.
+`slices.SortFunc` takes a comparator that returns a negative number, zero or a positive number. The `cmp` package provides `cmp.Compare` for ordered types and `cmp.Or` to chain comparisons, which removes most hand-written comparator code.
 
 ```go title="main.go"
 package main
@@ -101,7 +101,7 @@ func main() {
 }
 ```
 
-`Compact` removes consecutive duplicates, so it only deduplicates a sorted slice. `Delete` and `Insert` shift elements in place and return the updated slice — always assign the result back, because the length may have changed.
+`Compact` removes consecutive duplicates, so it only deduplicates a sorted slice. `Delete` and `Insert` shift elements in place and return the updated slice: always assign the result back, because the length may have changed.
 
 ## Cloning, comparing and binary search
 
@@ -137,11 +137,11 @@ func main() {
 }
 ```
 
-When the value is absent, `BinarySearch` returns the index where it would be inserted, which is exactly what you need for ordered insertion. The slice must be sorted in ascending order, or the result is undefined.
+When the value is absent, `BinarySearch` returns the index where it would be inserted, which is exactly what you need for ordered insertion. The slice must be sorted in ascending order or the result is undefined.
 
 ## Iterators and collecting
 
-Go 1.23 turned `slices` into an iterator toolkit. `All` and `Values` yield elements, `Backward` yields index-value pairs in reverse, and `Collect` materializes any sequence into a slice.
+Go 1.23 turned `slices` into an iterator toolkit. `All` and `Values` yield elements, `Backward` yields index-value pairs in reverse and `Collect` materializes any sequence into a slice.
 
 ```go title="main.go"
 package main

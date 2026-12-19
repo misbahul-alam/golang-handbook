@@ -1,6 +1,6 @@
 ---
 title: "Generics"
-description: "Type parameters, constraints and type sets, generic functions and types, inference, and when generics are the wrong tool in Go."
+description: "Type parameters, constraints and type sets, generic functions and types, inference and when generics are the wrong tool in Go."
 ---
 
 Generics let functions and types operate on a family of types while keeping compile-time type safety. Go's design centers on type parameters constrained by interfaces: a constraint lists the operations and underlying types that type arguments must support.
@@ -15,7 +15,7 @@ func Map[T, U any](in []T, f func(T) U) []U
 
 `T` and `U` are type parameters; `any` is their constraint, meaning any type is allowed. Callers either let the compiler infer the arguments or state them explicitly: `Map[int, string](nums, strconv.Itoa)`.
 
-Inside the function, values of type `T` support only what the constraint guarantees. With `any`, that means assignment, comparison to nil is not allowed, and passing to functions that accept `any`. To use operators or methods, the constraint must provide them.
+Inside the function, values of type `T` support only what the constraint guarantees. With `any`, values can be assigned and passed to functions that accept `any`, but they cannot be compared to `nil`. To use operators or methods, the constraint must provide them.
 
 ## Constraints and type sets
 
@@ -122,7 +122,7 @@ Type inference works from the arguments: `Map(evens, func(n int) int {...})` inf
 
 ## Generic types
 
-Types can be parameterized as well. A generic type declares its parameters after the name, and methods on it must repeat them.
+Types can be parameterized as well. A generic type declares its parameters after the name and methods on it must repeat them.
 
 ```go
 package main
@@ -172,7 +172,7 @@ Note `var zero T`: a type parameter has no usable literal, so the zero value is 
 
 ## A type-safe set
 
-Combining a generic type with a `comparable` constraint produces a reusable set that works for strings, integers, structs, and any other comparable type.
+Combining a generic type with a `comparable` constraint produces a reusable set that works for strings, integers, structs and any other comparable type.
 
 ```go
 package main
@@ -207,11 +207,11 @@ func main() {
 }
 ```
 
-Slices, maps, and functions are not comparable, so `Set[[]int]` is rejected at compile time — exactly the safety a runtime assertion would lack.
+Slices, maps and functions are not comparable, so `Set[[]int]` is rejected at compile time: exactly the safety a runtime assertion would lack.
 
 ## Constraints with methods
 
-A constraint can require methods, which lets generic code call them. This is useful for formatting, sorting keys, and validation.
+A constraint can require methods, which lets generic code call them. This is useful for formatting, sorting keys and validation.
 
 ```go
 package main
@@ -248,18 +248,18 @@ Generics are a tool for eliminating duplication across types, not a default. Avo
 
 - **Only one concrete type is involved.** A plain function is simpler and faster to read.
 - **Behavior varies by type.** An interface with methods is the right abstraction; generics do not provide dynamic dispatch.
-- **You need to switch on the type.** Type switches on a type parameter are not allowed; use `any` and assertions, or rethink the design.
+- **You need to switch on the type.** Type switches on a type parameter are not allowed; use `any` and assertions or rethink the design.
 - **The constraint becomes huge.** A long union or many methods usually means the abstraction is forced.
 - **The code is called once.** Abstraction has a readability cost; duplicate two short functions instead.
 - **You need methods with new type parameters.** Go does not allow `func (s Stack[T]) Map[U any](...)`; use a top-level generic function.
 
-The standard library already covers many cases: `slices.Sort`, `slices.Contains`, `maps.Clone`, and `cmp.Compare` are generic and should be preferred over reimplementations.
+The standard library already covers many cases: `slices.Sort`, `slices.Contains`, `maps.Clone` and `cmp.Compare` are generic and should be preferred over reimplementations.
 
 ## Common mistakes
 
 - **Using `any` and asserting inside.** This throws away compile-time safety; constrain the type parameter instead.
 - **Forgetting `~`.** `int` does not match `type UserID int`; use `~int`.
-- **Assuming `comparable` covers slices.** It does not, and neither do structs containing slices.
+- **Assuming `comparable` covers slices.** It does not and neither do structs containing slices.
 - **Trying `v == nil` on a type parameter.** Not allowed for arbitrary `T`; constrain to a pointer type or compare through an interface.
 - **Declaring a type parameter that is never used in the signature.** It cannot be inferred and adds noise.
 - **Expecting specialization.** Go compiles generic code once per shape, not per type; there is no C++-style template specialization.
@@ -272,7 +272,7 @@ The standard library already covers many cases: `slices.Sort`, `slices.Contains`
 - Prefer `cmp.Ordered` over hand-written numeric unions when ordering is all you need.
 - Use conventional parameter names: `T` for a value, `K`/`V` for map-like types, `E` for elements.
 - Return zero values with `var zero T` and document failure behavior.
-- Lean on the generic `slices`, `maps`, and `cmp` packages before writing helpers.
+- Lean on the generic `slices`, `maps` and `cmp` packages before writing helpers.
 
 <RelatedTopics
   links={[

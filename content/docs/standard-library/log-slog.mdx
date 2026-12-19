@@ -1,10 +1,10 @@
 ---
 title: "Log and Slog"
-description: "Configure the classic log package and emit structured, leveled, handler-driven logs with log/slog, including groups, LogValuer, and migration."
+description: "Configure the classic log package and emit structured, leveled, handler-driven logs with log/slog, including groups, LogValuer and migration."
 ---
 
-Go has two logging packages in the standard library. `log` is the original line-oriented logger: timestamps, flags, and
-formatted messages. `log/slog`, added in Go 1.21, adds levels, structured key-value attributes, pluggable handlers, and
+Go has two logging packages in the standard library. `log` is the original line-oriented logger: timestamps, flags and
+formatted messages. `log/slog`, added in Go 1.21, adds levels, structured key-value attributes, pluggable handlers and
 context-aware methods. New code should use `log/slog`; the `log` package remains for simple tools and for libraries whose
 only dependency is the standard logger.
 
@@ -12,8 +12,8 @@ only dependency is the standard logger.
 
 | Package | Output model | Best for |
 | --- | --- | --- |
-| `log` | A line of text with optional date, time, file, and prefix | Small CLIs, scripts, legacy dependencies |
-| `log/slog` | Records with time, level, message, and attributes | Services, libraries, structured log pipelines |
+| `log` | A line of text with optional date, time, file and prefix | Small CLIs, scripts, legacy dependencies |
+| `log/slog` | Records with time, level, message and attributes | Services, libraries, structured log pipelines |
 
 The two packages are connected. By default, `slog`'s top-level functions eventually write through `log`'s default logger.
 Calling `slog.SetDefault` redirects the `log` package's default logger into the `slog` handler you install.
@@ -57,7 +57,7 @@ func main() {
 
 `log.Fatal` and `log.Fatalf` write the message and call `os.Exit(1)`. They skip deferred functions, so they belong only
 at the top of `main`, never in libraries or handlers. `log.Panic` panics after logging, which is useful only in
-impossible states. For everything else, use `Printf`, `Println`, or `Print`.
+impossible states. For everything else, use `Printf`, `Println` or `Print`.
 
 ## Structured logging with slog
 
@@ -68,7 +68,7 @@ slog.Info("server started", "port", 8080, "debug", false)
 ```
 
 Values can be `any`; keys should be strings. For hot paths and type safety, use the typed constructors `slog.String`,
-`slog.Int`, `slog.Int64`, `slog.Uint64`, `slog.Float64`, `slog.Bool`, `slog.Time`, `slog.Duration`, `slog.Any`, and
+`slog.Int`, `slog.Int64`, `slog.Uint64`, `slog.Float64`, `slog.Bool`, `slog.Time`, `slog.Duration`, `slog.Any` and
 `slog.Group`.
 
 Create a logger with an explicit handler. `TextHandler` is readable for local work; `JSONHandler` is the usual choice
@@ -112,13 +112,13 @@ func main() {
 
 - `Level` is the minimum level that is logged. It accepts any `slog.Leveler`; nil means `LevelInfo`.
 - `AddSource` records the calling file and line under the `source` key.
-- `ReplaceAttr` can rewrite or drop attributes, including built-ins such as `time`, `level`, `msg`, and `source`.
+- `ReplaceAttr` can rewrite or drop attributes, including built-ins such as `time`, `level`, `msg` and `source`.
   Returning a zero `slog.Attr` removes the attribute.
 
 ## Levels and logger context
 
-Built-in levels are `slog.LevelDebug` (-4), `slog.LevelInfo` (0), `slog.LevelWarn` (4), and `slog.LevelError` (8). Higher
-values are more severe, and custom levels are allowed. A `*slog.LevelVar` is an atomic holder you can change at runtime
+Built-in levels are `slog.LevelDebug` (-4), `slog.LevelInfo` (0), `slog.LevelWarn` (4) and `slog.LevelError` (8). Higher
+values are more severe and custom levels are allowed. A `*slog.LevelVar` is an atomic holder you can change at runtime
 without rebuilding the handler.
 
 ```go
@@ -153,7 +153,7 @@ verbosity. `slog.SetLogLoggerLevel` sets the bridge level for the `log` package.
 which `slog` top-level calls reach the `log` logger; after `slog.SetDefault`, it controls the level at which `log.Printf`
 is recorded by the new default handler.
 
-`Logger.With` returns a derived logger that always includes the given attributes, and `WithGroup` namespaces every
+`Logger.With` returns a derived logger that always includes the given attributes and `WithGroup` namespaces every
 attribute added afterward. `slog.Group` groups attributes for a single call.
 
 ```go
@@ -191,12 +191,12 @@ log ingestion can index them.
 
 ## Context-aware logging
 
-`InfoContext`, `DebugContext`, `WarnContext`, `ErrorContext`, and `LogAttrs` pass a `context.Context` to the handler's
+`InfoContext`, `DebugContext`, `WarnContext`, `ErrorContext` and `LogAttrs` pass a `context.Context` to the handler's
 `Enabled` and `Handle` methods. The built-in handlers ignore the context, but custom handlers can extract trace IDs,
-tenant IDs, or request metadata from it. Libraries should accept a context for operations that already have one and use
+tenant IDs or request metadata from it. Libraries should accept a context for operations that already have one and use
 the `...Context` methods at the boundary.
 
-A custom handler implements four methods: `Enabled`, `Handle`, `WithAttrs`, and `WithGroup`. Usually you wrap an existing
+A custom handler implements four methods: `Enabled`, `Handle`, `WithAttrs` and `WithGroup`. Usually you wrap an existing
 handler and enrich the record rather than writing formatting code:
 
 ```go
@@ -236,7 +236,7 @@ interface.
 
 ## Protecting sensitive values
 
-A type implementing `slog.LogValuer` controls how it appears in logs. `LogValue` returns a `slog.Value`, and the logger
+A type implementing `slog.LogValuer` controls how it appears in logs. `LogValue` returns a `slog.Value` and the logger
 calls it before formatting. Resolve errors: if a value implements both `error` and `LogValuer`, `LogValue` wins for
 `slog.Any` and string-keyed arguments.
 
@@ -304,7 +304,7 @@ tests that assert log output to catch these mistakes.
 ## Best practices
 
 - Log messages in lowercase without trailing punctuation; put variable data in attributes.
-- Use stable, snake_case keys such as `user_id`, `request_id`, `duration_ms`, and `err`.
+- Use stable, snake_case keys such as `user_id`, `request_id`, `duration_ms` and `err`.
 - Attach request-scoped attributes once with `With`, then pass the derived logger down.
 - Keep production output to one stream (usually stdout or stderr) and let the collector route it.
 - Sample or rate-limit high-volume debug logs rather than leaving them on in production.

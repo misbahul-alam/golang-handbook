@@ -1,19 +1,19 @@
 ---
 title: "Go Workspace"
-description: "Understand GOPATH, modules, and go.work multi-module workspaces so you know where Go code and caches live."
+description: "Understand GOPATH, modules and go.work multi-module workspaces so you know where Go code and caches live."
 ---
 
 The word "workspace" means different things depending on the era of Go you are reading about. Modern Go uses
-**modules** for dependency management, and an optional **workspace file** (`go.work`) to develop multiple
+**modules** for dependency management and an optional **workspace file** (`go.work`) to develop multiple
 modules together. This page clarifies the landscape and shows how to use workspaces effectively.
 
 ## Overview
 
-- **GOPATH mode** (historical, pre-Go 1.11) — all Go code lived under `$GOPATH/src` and dependencies were
+- **GOPATH mode** (historical, pre-Go 1.11): all Go code lived under `$GOPATH/src` and dependencies were
   fetched there. This mode is effectively obsolete for new projects.
-- **Module mode** (Go 1.11+, default since Go 1.16) — each project is a module with a `go.mod` file and can
+- **Module mode** (Go 1.11+, default since Go 1.16): each project is a module with a `go.mod` file and can
   live anywhere on disk. Dependencies are versioned and cached in `GOMODCACHE`.
-- **Workspace mode** (Go 1.18+) — a `go.work` file at a parent directory lists multiple modules so they can
+- **Workspace mode** (Go 1.18+): a `go.work` file at a parent directory lists multiple modules so they can
   be built and tested together without `replace` directives.
 
 Most developers only need module mode. Workspaces matter when one repository contains multiple modules or
@@ -56,7 +56,7 @@ module example.com/myproject
 go 1.24.0
 ```
 
-Build, test, and add dependencies from anywhere inside the tree:
+Build, test and add dependencies from anywhere inside the tree:
 
 ```bash
 go mod init example.com/myproject
@@ -69,7 +69,7 @@ Each module has its own dependency graph. Read [Modules](/docs/getting-started/m
 
 ## Multi-module workspaces with go.work
 
-Suppose you maintain two modules side by side — a shared library and a service that imports it:
+Suppose you maintain two modules side by side: a shared library and a service that imports it:
 
 ```text
 workspace/
@@ -124,11 +124,11 @@ go work edit -json
 
 ### When not to use workspaces
 
-- A single-module project — it adds a file with no benefit.
-- Reproducible CI builds — `go.work` is usually environment-specific and often kept out of version control
+- A single-module project: it adds a file with no benefit.
+- Reproducible CI builds: `go.work` is usually environment-specific and often kept out of version control
   or ignored (`.gitignore` entries such as `go.work` and `go.work.sum` are common unless the monorepo relies
   on it deliberately).
-- Replacing published dependencies for everyone — use explicit `replace` directives in `go.mod` only when
+- Replacing published dependencies for everyone: use explicit `replace` directives in `go.mod` only when
   the team agrees.
 
 ## Workspaces in CI
@@ -196,4 +196,4 @@ go env GOWORK
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Modules', href: '/docs/getting-started/modules', description: 'Create, version, and manage Go modules.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command and toolchain versions.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Organizing packages inside a module.' }, { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Dependency hygiene, MVS, and vulnerability scanning.' }]} />
+<RelatedTopics links={[{ title: 'Modules', href: '/docs/getting-started/modules', description: 'Create, version and manage Go modules.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command and toolchain versions.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Organizing packages inside a module.' }, { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Dependency hygiene, MVS and vulnerability scanning.' }]} />

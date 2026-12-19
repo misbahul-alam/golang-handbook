@@ -1,9 +1,9 @@
 ---
 title: "Naming Conventions"
-description: "Go naming rules and idioms for packages, identifiers, acronyms, interfaces, receivers, constructors, errors, and tests."
+description: "Go naming rules and idioms for packages, identifiers, acronyms, interfaces, receivers, constructors, errors and tests."
 ---
 
-Names in Go carry meaning: whether an identifier is exported is decided by its first letter, and short names inside small scopes are idiomatic. The conventions below come from Effective Go, the standard library, and the Go community style guide. Consistent naming makes code read quickly and makes package APIs predictable.
+Names in Go carry meaning: whether an identifier is exported is decided by its first letter and short names inside small scopes are idiomatic. The conventions below come from Effective Go, the standard library and the Go community style guide. Consistent naming makes code read quickly and makes package APIs predictable.
 
 ## Overview
 
@@ -21,7 +21,7 @@ Names in Go carry meaning: whether an identifier is exported is decided by its f
 
 ## Package names
 
-Package names are part of every call site (`http.Get`, `json.Marshal`), so they should be short, lowercase, single words without underscores or mixed caps. Avoid generic names such as `util`, `common`, `base`, and `helpers`; they communicate nothing and invite dependency tangle.
+Package names are part of every call site (`http.Get`, `json.Marshal`), so they should be short, lowercase, single words without underscores or mixed caps. Avoid generic names such as `util`, `common`, `base` and `helpers`; they communicate nothing and invite dependency tangle.
 
 ```go title="avoid.go"
 // Avoid: underscore, verbose, generic.
@@ -151,7 +151,7 @@ For interfaces with two or more methods, choose a noun describing the role (`Sto
 
 ## Constructors and getters
 
-Constructor functions are named `New` when the package returns one primary type, or `NewX` when it returns several. Pair them with `MustNewX` only if the function panics on invalid input.
+Constructor functions are named `New` when the package returns one primary type or `NewX` when it returns several. Pair them with `MustNewX` only if the function panics on invalid input.
 
 ```go title="pool.go"
 package pool
@@ -185,7 +185,7 @@ func MustNew(size int) *Pool {
 }
 ```
 
-Getters omit `Get`. A method that returns a field is simply the field's capitalized name. Setters can use `Set` when assignment is more than a field write.
+Getters omit `Get`. A method that returns a field is the field's capitalized name. Setters can use `Set` when assignment is more than a field write.
 
 ```go title="account.go"
 package account
@@ -213,7 +213,7 @@ func (a *Account) Balance() int {
 
 ## Receivers
 
-Receiver names are short (one or two letters), consistent across all methods of a type, and never `this` or `self`. Use the first letter of the type, or a short abbreviation: `s` for `Server`, `c` for `Counter`, `m` for `Monitor`. Value and pointer receivers should use the same name.
+Receiver names are short (one or two letters), consistent across all methods of a type and never `this` or `self`. Use the first letter of the type or a short abbreviation: `s` for `Server`, `c` for `Counter`, `m` for `Monitor`. Value and pointer receivers should use the same name.
 
 ```go title="counter.go"
 package counter

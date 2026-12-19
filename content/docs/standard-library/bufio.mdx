@@ -1,11 +1,11 @@
 ---
 title: "Bufio"
-description: "Use buffered readers, writers, and scanners to reduce syscalls and process line-oriented data safely in Go."
+description: "Use buffered readers, writers and scanners to reduce syscalls and process line-oriented data safely in Go."
 ---
 
 `bufio` wraps an `io.Reader` or `io.Writer` with an in-memory buffer. Reads and writes hit the underlying resource in
-large chunks instead of one small call at a time, which matters for files, sockets, and anything with per-call overhead.
-The package also provides `Scanner`, a convenient tokenizer for lines, words, and custom delimiters.
+large chunks instead of one small call at a time, which matters for files, sockets and anything with per-call overhead.
+The package also provides `Scanner`, a convenient tokenizer for lines, words and custom delimiters.
 
 ## Overview
 
@@ -23,7 +23,7 @@ pattern. Very small buffers defeat the purpose; very large buffers waste memory 
 ## Scanner
 
 `Scanner` is the default choice for line-oriented input. `Scan` advances to the next token, `Text` returns it as a
-string, `Bytes` returns a slice that is only valid until the next `Scan`, and `Err` reports the first error.
+string, `Bytes` returns a slice that is only valid until the next `Scan` and `Err` reports the first error.
 
 ```go
 package main
@@ -71,7 +71,7 @@ Built-in split functions:
 | `bufio.ScanRunes` | One UTF-8 rune per token |
 | `bufio.ScanBytes` | One byte per token |
 
-Custom split functions follow a simple protocol: return the number of bytes to advance, the token, and an error. Return
+Custom split functions follow a simple protocol: return the number of bytes to advance, the token and an error. Return
 `0, nil, nil` to request more data.
 
 ```go
@@ -150,7 +150,7 @@ func main() {
 ```
 
 For unbounded input such as a file with very long JSON records, do not raise the limit forever. Use `bufio.Reader` and
-`ReadString`, or a streaming decoder instead.
+`ReadString` or a streaming decoder instead.
 
 ## Reader
 
@@ -280,7 +280,7 @@ func main() {
 }
 ```
 
-`Available()` reports free buffer space, and `Buffered()` reports pending bytes. `Reset` discards buffered data and
+`Available()` reports free buffer space and `Buffered()` reports pending bytes. `Reset` discards buffered data and
 points the writer at a new destination; it does **not** flush.
 
 ## Performance notes
@@ -295,8 +295,8 @@ Buffering hurts when it adds latency without reducing cost, for example a CLI th
 appear immediately. In that case write directly to `os.Stdout` or flush after the prompt.
 
 <Callout type="warn" title="Scanner is not a parser">
-`Scanner` splits tokens; it does not understand quoting, escaping, or nested structures. For CSV use `encoding/csv`, for
-JSON use `encoding/json`, and for shell-like syntax use a real parser.
+`Scanner` splits tokens; it does not understand quoting, escaping or nested structures. For CSV use `encoding/csv`, for
+JSON use `encoding/json` and for shell-like syntax use a real parser.
 </Callout>
 
 ## Common mistakes

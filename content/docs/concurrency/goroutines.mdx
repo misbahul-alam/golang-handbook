@@ -1,11 +1,11 @@
 ---
 title: "Goroutines"
-description: "How to start goroutines with the go statement, how their lifecycle works, and how to avoid leaks and premature exits."
+description: "How to start goroutines with the go statement, how their lifecycle works and how to avoid leaks and premature exits."
 ---
 
 A goroutine is a function executing concurrently with other goroutines in the same address space. Goroutines are
-cheap, start with the `go` statement, and are scheduled by the Go runtime onto a small pool of operating system threads.
-This page covers how to start them, what their lifecycle looks like, how their stacks behave, and the two failures you
+cheap, start with the `go` statement and are scheduled by the Go runtime onto a small pool of operating system threads.
+This page covers how to start them, what their lifecycle looks like, how their stacks behave and the two failures you
 must design against: exiting too early and leaking forever.
 
 ## What is a goroutine?
@@ -29,7 +29,7 @@ func main() {
 }
 ```
 
-Run this and you will usually see only `started` — and occasionally nothing at all. `main` does not wait for the new
+Run this and you will usually see only `started` and occasionally nothing at all. `main` does not wait for the new
 goroutine. When the `main` goroutine returns, the program exits immediately and every other goroutine is destroyed
 mid-execution. There is no "join on exit" and no daemon-goroutine concept.
 
@@ -76,9 +76,9 @@ func main() {
 }
 ```
 
-The closure form prints whichever value `msg` holds when the goroutine executes — here `second` is possible and even
+The closure form prints whichever value `msg` holds when the goroutine executes: here `second` is possible and even
 likely. The argument form copies `msg` at the moment the `go` statement runs, so it always prints `first`. Passing
-values explicitly is the clearest way to snapshot state, and it stays correct regardless of loop-variable rules.
+values explicitly is the clearest way to snapshot state and it stays correct regardless of loop-variable rules.
 
 Other valid forms:
 
@@ -90,29 +90,29 @@ go obj.Refresh(ctx)       // method call with arguments
 ```
 
 A goroutine cannot return a value to the caller. If you need a result, send it over a channel or capture it into a
-variable that is read only after synchronization. Also note that `go` requires a function call: `go 42`, `go f`, and
-`go func() {}` are all compile errors with `expression in go must be function call`. You must invoke the function —
+variable that is read only after synchronization. `go` requires a function call: `go 42`, `go f` and
+`go func() {}` are all compile errors with `expression in go must be function call`. Write the call explicitly:
 `go f()`, `go func() { /* ... */ }()`, `go wg.Done()`.
 
 ## Goroutine lifecycle
 
 A goroutine passes through a small set of states managed by the runtime:
 
-1. **Created** — the `go` statement allocates a goroutine and puts it on a run queue as *runnable*.
-2. **Running** — the scheduler attaches a thread and the goroutine executes Go code.
-3. **Blocked** — waiting on a channel operation, a mutex, a network syscall, `time.Sleep`, or similar. It consumes no
+1. **Created**: the `go` statement allocates a goroutine and puts it on a run queue as *runnable*.
+2. **Running**: the scheduler attaches a thread and the goroutine executes Go code.
+3. **Blocked**: waiting on a channel operation, a mutex, a network syscall, `time.Sleep` or similar. It consumes no
    CPU while blocked and does not occupy an OS thread during network waits.
-4. **Finished** — the function returns. The goroutine exits and its stack is recycled. It cannot be restarted; start a
+4. **Finished**: the function returns. The goroutine exits and its stack is recycled. It cannot be restarted; start a
    new goroutine instead.
 
 Two consequences follow directly:
 
-- **Only `main` returning terminates the program.** There is no ordering guarantee for other goroutines, and nothing
+- **Only `main` returning terminates the program.** There is no ordering guarantee for other goroutines and nothing
   is flushed or deferred on their behalf.
 - **Goroutines cannot be killed from outside.** There is no `kill` call. You stop one by signalling it (a `close`d
-  channel, a `context.Context`, or a done channel) and letting it return on its own.
+  channel, a `context.Context` or a done channel) and letting it return on its own.
 
-That is why every goroutine you start should have a clear **owner** that knows how it stops, and a **synchronization
+That is why every goroutine you start should have a clear **owner** that knows how it stops and a **synchronization
 point** so someone can observe that it has stopped. The `sync.WaitGroup` is the usual tool for a group of goroutines
 with a known end; a done channel is the usual tool for background workers that run until told to exit.
 
@@ -141,19 +141,19 @@ func main() {
 ```
 
 Rules for the zero-value `sync.WaitGroup`: call `Add` before launching the goroutine it accounts for, call `Done` once
-per `Add` (usually with `defer`), and call `Wait` from the goroutine that needs to join them. Copying a `WaitGroup`
+per `Add` (usually with `defer`) and call `Wait` from the goroutine that needs to join them. Copying a `WaitGroup`
 after first use is a bug. See [WaitGroups](/docs/concurrency/waitgroups) for the full treatment.
 
 ## Stack growth
 
-Goroutine stacks start small — about 2 KB — and grow and shrink on demand. A stack starts as a contiguous block; when a
-goroutine needs more space, the runtime allocates a larger block, copies the contents, and frees the old one. The
+Goroutine stacks start small (about 2 KB) and grow and shrink on demand. A stack starts as a contiguous block; when a
+goroutine needs more space, the runtime allocates a larger block, copies the contents and frees the old one. The
 maximum stack size is controlled by the runtime (`runtime/debug.SetMaxStack`, default 1 GB on 64-bit systems). Deep or
 unbounded recursion therefore produces a `runtime: goroutine stack exceeds` fatal error rather than a crash of the whole
 OS process from thread stack exhaustion.
 
 Practically this means you should not fear creating goroutines for short-lived work, but you should still avoid
-unbounded recursion and avoid keeping millions of goroutines blocked indefinitely — each still holds its stack and the
+unbounded recursion and avoid keeping millions of goroutines blocked indefinitely: each still holds its stack and the
 objects it references.
 
 The runtime can report how many goroutines exist:
@@ -188,10 +188,10 @@ varies while the program runs.
 ## Goroutine leaks
 
 A goroutine leak is a goroutine that is blocked forever with no remaining way to make progress. It never exits, its
-stack is never freed, and anything it references stays alive. A program with a slow leak looks healthy until memory or
+stack is never freed and anything it references stays alive. A program with a slow leak looks healthy until memory or
 file descriptors run out.
 
-The classic shape is a goroutine sending on a channel that no one will ever receive from, or receiving from a channel
+The classic shape is a goroutine sending on a channel that no one will ever receive from or receiving from a channel
 that no one will ever send to:
 
 ```go title="main.go"
@@ -218,8 +218,8 @@ func main() {
 }
 ```
 
-The number of goroutines grows by one and never comes back. The fix is to give the goroutine a way out — a done
-channel, a buffered result channel sized for every sender, or a `context.Context`:
+The number of goroutines grows by one and never comes back. The fix is to give the goroutine a way out: a done
+channel, a buffered result channel sized for every sender or a `context.Context`:
 
 ```go title="main.go"
 package main
@@ -251,12 +251,12 @@ func main() {
 With `go test -race` and `go vet ./...` in CI, leaks are not statically detected, so tests should include a goroutine
 count check or the `goleak`-style pattern for long-lived packages. During development, import
 `net/http/pprof` in a server and inspect `go tool pprof http://localhost:6060/debug/pprof/goroutine` to see where
-goroutines are blocked — the stack traces point straight at the stuck send, receive, or lock.
+goroutines are blocked: the stack traces point straight at the stuck send, receive or lock.
 
 ## Goroutines and cancellation
 
 Because a running goroutine cannot be killed, cancellation is cooperative: the owner closes a channel or cancels a
-context, and the goroutine polls for it at safe points. A goroutine that is blocked in a channel operation or a
+context and the goroutine polls for it at safe points. A goroutine that is blocked in a channel operation or a
 `select` can react immediately. A goroutine in a tight CPU loop must check periodically:
 
 ```go title="main.go"
@@ -294,8 +294,8 @@ func main() {
 ```
 
 The result is intentionally non-deterministic; the point is that `spin` always terminates shortly after the deadline.
-Long-running CPU work that is passed a context should check it at loop boundaries, and blocking calls that take a
-context — HTTP requests, SQL queries, `time.Sleep` alternatives — should receive it directly.
+Long-running CPU work that is passed a context should check it at loop boundaries and blocking calls that take a
+context (HTTP requests, SQL queries, `time.Sleep` alternatives) should receive it directly.
 
 ## Using goroutines wisely
 
@@ -312,8 +312,8 @@ context — HTTP requests, SQL queries, `time.Sleep` alternatives — should rec
 
 | Mistake | Symptom | Fix |
 |---|---|---|
-| `main` does not wait for goroutines | Missing output; program exits early | `sync.WaitGroup`, result channel, or `<-done` |
-| Goroutine blocked on send with no receiver | Growing goroutine count, memory use | Buffer sized to senders, or select on done/context |
+| `main` does not wait for goroutines | Missing output; program exits early | `sync.WaitGroup`, result channel or `<-done` |
+| Goroutine blocked on send with no receiver | Growing goroutine count, memory use | Buffer sized to senders or select on done/context |
 | Closing a channel the goroutine still sends on | Panic: send on closed channel | Only the sender closes; coordinate with WaitGroup |
 | Loop variable capture before Go 1.22 | All goroutines see the last value | Pass as argument; per-iteration semantics since Go 1.22 |
 | Copying a `WaitGroup` | `go vet` copylocks warning, broken wait | Pass `*sync.WaitGroup` |

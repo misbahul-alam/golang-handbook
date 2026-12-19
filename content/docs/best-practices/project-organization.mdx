@@ -1,9 +1,9 @@
 ---
 title: "Project Organization"
-description: "Structure Go repositories that start simple and grow into cmd, internal, and domain packages without circular imports."
+description: "Structure Go repositories that start simple and grow into cmd, internal and domain packages without circular imports."
 ---
 
-Go does not prescribe a project layout. The standard library and the `go` tool impose only one rule that matters: packages live in directories, and imports form a directed acyclic graph. Everything else is a convention that should follow the size of the project. Start with one package, split it when it hurts, and organize by domain rather than by technical layer.
+Go does not prescribe a project layout. The standard library and the `go` tool impose only one rule that matters: packages live in directories and imports form a directed acyclic graph. Everything else is a convention that should follow the size of the project. Start with one package, split it when it hurts and organize by domain rather than by technical layer.
 
 ## Overview
 
@@ -14,7 +14,7 @@ Go does not prescribe a project layout. The standard library and the `go` tool i
 | Library | Root package plus subpackages | Consumers import it |
 | Monorepo | Multiple modules plus `go.work` | Independent release cycles |
 
-The most common mistake is starting with the layout of a large project. Empty `pkg/`, `models/`, and `utils/` directories add indirection before there is anything to abstract.
+The most common mistake is starting with the layout of a large project. Empty `pkg/`, `models/` and `utils/` directories add indirection before there is anything to abstract.
 
 ## Start with one package
 
@@ -123,7 +123,7 @@ example.com/shop
 
 ## Keep main thin
 
-`main` should parse configuration, wire dependencies, start the process, and handle shutdown. Business logic belongs in packages that can be tested without a process.
+`main` should parse configuration, wire dependencies, start the process and handle shutdown. Business logic belongs in packages that can be tested without a process.
 
 ```go title="cmd/api/main.go"
 package main
@@ -203,7 +203,7 @@ func (s *Service) Place(ctx context.Context, id string, items []Item) (Order, er
 }
 ```
 
-Use `internal` by default for application code. Move a package out only when an external consumer needs it, and treat that as an API commitment.
+Use `internal` by default for application code. Move a package out only when an external consumer needs it and treat that as an API commitment.
 
 <Callout type="info" title="pkg is a convention, not a mechanism">
 `pkg/` has no special meaning to the toolchain. Some projects use it to mark code intended for external reuse; many successful projects do not have it at all. If `internal/` covers everything, skip `pkg/`.
@@ -211,7 +211,7 @@ Use `internal` by default for application code. Move a package out only when an 
 
 ## Organize by domain, not by type
 
-Layering packages as `models/`, `handlers/`, `services/`, and `repositories/` spreads one feature across four directories and creates import pressure between layers. Group code by what the business does instead:
+Layering packages as `models/`, `handlers/`, `services/` and `repositories/` spreads one feature across four directories and creates import pressure between layers. Group code by what the business does instead:
 
 ```text
 internal/
@@ -227,7 +227,7 @@ internal/
     └── carrier.go
 ```
 
-A domain package owns its types, its interfaces, and its tests. `billing.Invoice` and `billing.Repository` change together, so they live together. A `utils` package is a warning sign: it has no owner, grows without bound, and eventually imports half the repository.
+A domain package owns its types, its interfaces and its tests. `billing.Invoice` and `billing.Repository` change together, so they live together. A `utils` package is a warning sign: it has no owner, grows without bound and eventually imports half the repository.
 
 ## Avoid circular imports
 
@@ -276,11 +276,11 @@ func (c *Checkout) Pay(ctx context.Context, o Order) error {
 }
 ```
 
-The dependency edge points one way: `order` imports `payment`, and `payment` knows nothing about orders. If the direction must be reversed, declare a small interface inside `order` and let `payment` implement it.
+The dependency edge points one way: `order` imports `payment` and `payment` knows nothing about orders. If the direction must be reversed, declare a small interface inside `order` and let `payment` implement it.
 
 ## go.mod at the repository root
 
-The module definition belongs at the root of the repository (or of the module within a monorepo). Commands are built from the module root, and `go test ./...` from the root covers every package.
+The module definition belongs at the root of the repository (or of the module within a monorepo). Commands are built from the module root and `go test ./...` from the root covers every package.
 
 ```text title="go.mod"
 module example.com/shop
@@ -290,7 +290,7 @@ go 1.24
 require github.com/google/uuid v1.6.0
 ```
 
-Avoid nested modules inside a single service unless you have a specific reason: they break `./...` traversal, require separate `go mod tidy` runs, and complicate tooling.
+Avoid nested modules inside a single service unless you have a specific reason: they break `./...` traversal, require separate `go mod tidy` runs and complicate tooling.
 
 ## Monorepos and multiple modules
 
@@ -351,7 +351,7 @@ shop/
 <RelatedTopics
   links={[
     { title: 'Modules', href: '/docs/getting-started/modules', description: 'Creating and maintaining go.mod.' },
-    { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Versions, tidy, and vendoring.' },
+    { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'Versions, tidy and vendoring.' },
     { title: 'Naming Conventions', href: '/docs/best-practices/naming-conventions', description: 'Package and identifier names.' },
     { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Small interfaces and composition.' },
     { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Multi-module development with go.work.' },

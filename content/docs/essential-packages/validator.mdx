@@ -3,7 +3,7 @@ title: "Struct Validation with validator"
 description: "Validate Go structs and individual values with go-playground/validator tags, custom rules, nested dive checks and structured error handling."
 ---
 
-`github.com/go-playground/validator/v10` validates struct fields through `validate` tags. You declare a rule once on the field, call `v.Struct(value)`, and receive `validator.ValidationErrors` that tell you which field failed, which rule failed and what parameter it used — everything an API needs to return useful errors.
+`github.com/go-playground/validator/v10` validates struct fields through `validate` tags. You declare a rule once on the field, call `v.Struct(value)` and receive `validator.ValidationErrors` that tell you which field failed, which rule failed and what parameter it used: everything an API needs to return useful errors.
 
 <PackageCard
   name="validator"
@@ -34,9 +34,9 @@ Validation is reflection-driven and intentionally tag-based:
 1. Create a validator once with `validator.New()` and reuse it. It is safe for concurrent use after configuration; registering rules concurrently is not.
 2. Annotate fields with the `validate` tag, e.g. `` `validate:"required,email"` ``.
 3. Call `v.Struct(value)` for structs or `v.Var(value, "required,uuid")` for a single value.
-4. Inspect the returned error: `nil`, `*validator.InvalidValidationError` (you passed a non-struct or nil), or `validator.ValidationErrors`.
+4. Inspect the returned error: `nil`, `*validator.InvalidValidationError` (you passed a non-struct or nil) or `validator.ValidationErrors`.
 
-With no `validate` tag on a field, that field is not checked. A `-` in the tag skips validation entirely, which is useful for fields like `ID` that are assigned by the database.
+If a field has no `validate` tag, it is not checked. A `-` in the tag skips validation entirely, which is useful for fields like `ID` that are assigned by the database.
 
 ```go
 type User struct {
@@ -198,7 +198,7 @@ func main() {
 }
 ```
 
-`validator.Func` has the signature `func(fl validator.FieldLevel) bool`. Inside it, `fl.Field()` returns the `reflect.Value`, `fl.Param()` returns the tag parameter after `=`, and `fl.Parent()` gives the containing struct for cross-field logic. For rules that need more than a boolean, use `RegisterStructValidation` or `RegisterStructValidationMapRules`.
+`validator.Func` has the signature `func(fl validator.FieldLevel) bool`. Inside it, `fl.Field()` returns the `reflect.Value`, `fl.Param()` returns the tag parameter after `=` and `fl.Parent()` gives the containing struct for cross-field logic. For rules that need more than a boolean, use `RegisterStructValidation` or `RegisterStructValidationMapRules`.
 
 ### Cross-field comparisons
 

@@ -1,13 +1,13 @@
 ---
 title: "kafka-go"
-description: "Produce and consume Kafka messages in Go with segmentio/kafka-go, covering writers, reader groups, commits, retries, and operations."
+description: "Produce and consume Kafka messages in Go with segmentio/kafka-go, covering writers, reader groups, commits, retries and operations."
 ---
 
-`segmentio/kafka-go` is a pure Go client for Apache Kafka with no C dependency. It offers a low-level `Conn` API for administrative work and two high-level abstractions: `kafka.Writer` for producing and `kafka.Reader` for consuming, including consumer groups with offsets committed by the broker. This page covers configuration, examples, delivery semantics, and how it compares with other Go Kafka clients.
+`segmentio/kafka-go` is a pure Go client for Apache Kafka with no C dependency. It offers a low-level `Conn` API for administrative work and two high-level abstractions: `kafka.Writer` for producing and `kafka.Reader` for consuming, including consumer groups with offsets committed by the broker. This page covers configuration, examples, delivery semantics and how it compares with other Go Kafka clients.
 
 <PackageCard
   name="kafka-go"
-  description="Pure Go Kafka client with high-level Writer and Reader types, consumer groups, batching, and a low-level connection API."
+  description="Pure Go Kafka client with high-level Writer and Reader types, consumer groups, batching and a low-level connection API."
   repo="https://github.com/segmentio/kafka-go"
   docs="https://pkg.go.dev/github.com/segmentio/kafka-go"
   install="go get github.com/segmentio/kafka-go"
@@ -17,15 +17,15 @@ description: "Produce and consume Kafka messages in Go with segmentio/kafka-go, 
 
 ## Overview
 
-Kafka organizes messages into **topics** split into **partitions**. Each message has a key, a value, headers, and a timestamp. Within a partition, messages are ordered and identified by an increasing **offset**. Messages with the same key are normally routed to the same partition, which preserves per-key ordering.
+Kafka organizes messages into **topics** split into **partitions**. Each message has a key, a value, headers and a timestamp. Within a partition, messages are ordered and identified by an increasing **offset**. Messages with the same key are normally routed to the same partition, which preserves per-key ordering.
 
-A **consumer group** distributes partitions among its members. Each partition is assigned to exactly one consumer in the group at a time, and the group commits the last processed offset per partition. Configuration details differ by broker version but are out of scope here; see the Kafka documentation.
+A **consumer group** distributes partitions among its members. Each partition is assigned to exactly one consumer in the group at a time and the group commits the last processed offset per partition. Configuration details differ by broker version but are out of scope here; see the Kafka documentation.
 
 kafka-go provides:
 
-- `kafka.Writer` — buffered, concurrent-safe producer with pluggable partitioners and batching.
-- `kafka.Reader` — consumer over a topic or partition, with optional consumer group and auto-commit.
-- `kafka.Conn` — direct connection for topic and partition administration.
+- `kafka.Writer`: buffered, concurrent-safe producer with pluggable partitioners and batching.
+- `kafka.Reader`: consumer over a topic or partition, with optional consumer group and auto-commit.
+- `kafka.Conn`: direct connection for topic and partition administration.
 
 ## Installation
 
@@ -36,7 +36,7 @@ go get github.com/segmentio/kafka-go
 
 ### Go version support
 
-Check the `go.mod` in the `kafka-go` repository for its current minimum Go version, and review release notes before upgrading. Broker compatibility depends on the Kafka protocol version implemented by the client, so verify features such as consumer groups and headers against the Kafka version you run.
+Check the `go.mod` in the `kafka-go` repository for its current minimum Go version and review release notes before upgrading. Broker compatibility depends on the Kafka protocol version implemented by the client, so verify features such as consumer groups and headers against the Kafka version you run.
 
 ## Producing with `kafka.Writer`
 
@@ -113,7 +113,7 @@ Key `Writer` settings:
 | `Addr` | Broker list, typically built with `kafka.TCP(...)` |
 | `Topic` | Target topic; leave empty and set `Message.Topic` to write to several topics |
 | `Balancer` | Partition selection: `&kafka.Hash{}` (key hash), `&kafka.LeastBytes{}`, `&kafka.RoundRobin{}` |
-| `RequiredAcks` | `kafka.RequireNone`, `kafka.RequireOne`, or `kafka.RequireAll` for durability |
+| `RequiredAcks` | `kafka.RequireNone`, `kafka.RequireOne` or `kafka.RequireAll` for durability |
 | `BatchSize` / `BatchTimeout` | Batching trade-off between throughput and latency |
 | `Async` | When true, `WriteMessages` returns before broker acknowledgement |
 | `MaxAttempts` | Retries per message before failing |
@@ -308,7 +308,7 @@ func main() {
 
 ## Error handling and retries
 
-Kafka failures are often transient: leader elections, broker restarts, and metadata refresh. kafka-go exposes `kafka.Error`, which reports whether an error is temporary or a timeout:
+Kafka failures are often transient: leader elections, broker restarts and metadata refresh. kafka-go exposes `kafka.Error`, which reports whether an error is temporary or a timeout:
 
 ```go title="retry.go"
 func isRetriable(err error) bool {
@@ -356,7 +356,7 @@ Idempotence patterns that work with kafka-go:
 - Use `RequiredAcks: kafka.RequireAll` and replication factor at least three in production.
 - Fetch, process, then commit; make handlers idempotent for at-least-once delivery.
 - Commit with bounded retries and backoff; avoid committing before processing.
-- Tune `BatchSize`, `BatchTimeout`, `MinBytes`, `MaxBytes`, and `MaxWait` from measured latency and throughput.
+- Tune `BatchSize`, `BatchTimeout`, `MinBytes`, `MaxBytes` and `MaxWait` from measured latency and throughput.
 - Disable `AllowAutoTopicCreation` in production and create topics through infrastructure.
 - On shutdown, stop fetching, finish in-flight messages, commit, then close the reader and writer.
 - Propagate trace context through `kafka.Header` so consumers can continue distributed traces.
@@ -365,11 +365,11 @@ Idempotence patterns that work with kafka-go:
 ## Limitations
 
 - No transactional producer API, so exactly-once semantics are not available through `Writer` and `Reader` alone.
-- Admin API coverage is basic compared with dedicated clients; ACLs, quotas, and config changes need another tool.
+- Admin API coverage is basic compared with dedicated clients; ACLs, quotas and config changes need another tool.
 - `Async: true` hides individual delivery failures until `Close`; prefer synchronous writes for critical events.
 - `Reader` is designed around one group member per instance; partitioning a single topic across many goroutines in one process is fine, but partition assignment is handled by the group coordinator.
 - Rebalance behavior depends on the Kafka protocol version and group configuration.
-- No schema registry integration or serialization framework; JSON, Avro, or protobuf encoding is your responsibility.
+- No schema registry integration or serialization framework; JSON, Avro or protobuf encoding is your responsibility.
 - The project's issue tracker and release cadence should be reviewed for the features you depend on.
 
 ## Comparison with other Go Kafka clients
@@ -384,7 +384,7 @@ Idempotence patterns that work with kafka-go:
 | API ergonomics | Simple, idiomatic | Verbose, lower level | Functional options, kgo |
 | Best for | Straightforward produce/consume | Teams needing mature admin features | High performance and full feature coverage |
 
-`github.com/segmentio/kafka-go` remains a good fit for services that need reliable produce and consume without advanced Kafka features. `github.com/IBM/sarama` is a long-standing alternative, and `github.com/twmb/franz-go` is preferred when you need transactions, full protocol coverage, or maximum throughput.
+`github.com/segmentio/kafka-go` remains a good fit for services that need reliable produce and consume without advanced Kafka features. `github.com/IBM/sarama` is a long-standing alternative and `github.com/twmb/franz-go` is preferred when you need transactions, full protocol coverage or maximum throughput.
 
 ## Related topics
 

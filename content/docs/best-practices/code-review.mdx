@@ -1,6 +1,6 @@
 ---
 title: "Code Review"
-description: "A practical Go code review checklist covering correctness, errors, concurrency, API design, tests, performance, security, docs, and etiquette."
+description: "A practical Go code review checklist covering correctness, errors, concurrency, API design, tests, performance, security, docs and etiquette."
 ---
 
 Code review in Go is less about style debates and more about catching defects that compilers and tests miss: a goroutine that never exits, an error that is logged and returned, a query built with string concatenation. This page provides a checklist you can apply to pull requests and a set of habits that make reviews faster and kinder.
@@ -9,12 +9,12 @@ Code review in Go is less about style debates and more about catching defects th
 
 Aim reviews at behavior and maintainability, in roughly this priority order:
 
-1. **Correctness** — does it do what it claims for all inputs?
-2. **Safety** — races, leaks, security, data loss.
-3. **API and design** — will this be easy to use and change later?
-4. **Tests** — do they cover edge cases and error paths?
-5. **Performance** — only where it matters.
-6. **Readability** — names, structure, comments.
+1. **Correctness**: does it do what it claims for all inputs?
+2. **Safety**: races, leaks, security, data loss.
+3. **API and design**: will this be easy to use and change later?
+4. **Tests**: do they cover edge cases and error paths?
+5. **Performance**: only where it matters.
+6. **Readability**: names, structure, comments.
 
 Keep pull requests small. A reviewer can meaningfully review a few hundred lines at a time; a thousand-line diff gets a rubber stamp.
 
@@ -35,11 +35,11 @@ Keep pull requests small. A reviewer can meaningfully review a few hundred lines
 Check what happens on the unhappy paths. Common defects:
 
 - Ignored errors (assignments to `_` without justification).
-- Returning the raw error without context, or wrapping with `%v` so `errors.Is` stops working.
+- Returning the raw error without context or wrapping with `%v` so `errors.Is` stops working.
 - Logging an error and returning it, producing duplicate log entries.
 - Comparisons against `err.Error()` instead of sentinel values or types.
 - Panics in library code for inputs that can be invalid at runtime.
-- Off-by-one errors in slices, pagination, and buffer sizes.
+- Off-by-one errors in slices, pagination and buffer sizes.
 
 ```go title="before.go"
 func (s *Store) Save(ctx context.Context, u User) error {
@@ -60,13 +60,13 @@ func (s *Store) Save(ctx context.Context, u User) error {
 }
 ```
 
-Ask for the log line to move to the boundary that handles the request, and for `%w` so callers can use `errors.Is`. The full strategy is covered in [Error Handling Best Practices](/docs/best-practices/error-handling).
+Ask for the log line to move to the boundary that handles the request and for `%w` so callers can use `errors.Is`. The full strategy is covered in [Error Handling Best Practices](/docs/best-practices/error-handling).
 
 ## Concurrency safety
 
-Every goroutine introduced in a patch needs a visible exit path, and every shared map, slice, or struct needs synchronization or ownership rules.
+Every goroutine introduced in a patch needs a visible exit path and every shared map, slice or struct needs synchronization or ownership rules.
 
-- Is shared mutable state protected by a mutex, channel, or atomic operation?
+- Is shared mutable state protected by a mutex, channel or atomic operation?
 - Is the mutex copied anywhere? Value receivers and struct copies of types containing `sync.Mutex` are bugs; `go vet` catches some cases.
 - Does each goroutine stop when its `context.Context` is cancelled or its input channel is closed?
 - Are `WaitGroup.Add` calls made before starting goroutines?
@@ -113,13 +113,13 @@ func (s *Server) Refresh(ctx context.Context) error {
 }
 ```
 
-The fix bounds concurrency through `errgroup`, propagates the first error, and runs `go test -race ./...` clean. On Go 1.22 and later, loop variables are per-iteration, so the closure no longer needs a local copy of `id`.
+The fix bounds concurrency through `errgroup`, propagates the first error and runs `go test -race ./...` clean. On Go 1.22 and later, loop variables are per-iteration, so the closure no longer needs a local copy of `id`.
 
 ## API design and naming
 
 - Are interfaces small and defined by the consumer, not the producer?
 - Do exported names avoid stutter with the package name?
-- Are constructors `New`/`NewX`, getters unprefixed (`Name()` not `GetName()`), and receivers short and consistent?
+- Are constructors `New`/`NewX`, getters unprefixed (`Name()` not `GetName()`) and receivers short and consistent?
 - Does the change add an exported symbol that will need support forever? Could it stay unexported for now?
 - Are options and configuration explicit rather than global variables?
 - Does a function take a `context.Context` as its first parameter when it does I/O?
@@ -140,9 +140,9 @@ See [Naming Conventions](/docs/best-practices/naming-conventions) and [Idiomatic
 
 Only block a PR on performance when the change affects a hot path or introduces an obvious regression:
 
-- Allocations inside hot loops, especially from `fmt.Sprintf`, string concatenation, and boxing into `any`.
+- Allocations inside hot loops, especially from `fmt.Sprintf`, string concatenation and boxing into `any`.
 - N+1 database queries or per-row network calls that could be batched.
-- Unbounded goroutines, caches, or buffers driven by user input.
+- Unbounded goroutines, caches or buffers driven by user input.
 - Missing `http.Client` reuse or connection pooling.
 - Holding a lock while doing I/O.
 
@@ -150,9 +150,9 @@ For suspected issues, ask for a benchmark rather than speculating. Micro-optimiz
 
 ## Security basics
 
-- **Validate input at boundaries.** Check lengths, ranges, and formats; reject unexpected JSON fields or bodies that are too large.
+- **Validate input at boundaries.** Check lengths, ranges and formats; reject unexpected JSON fields or bodies that are too large.
 - **Use parameterized queries.** Never build SQL with string concatenation or `fmt.Sprintf`.
-- **Never log secrets.** Tokens, passwords, session IDs, and full request bodies must be redacted.
+- **Never log secrets.** Tokens, passwords, session IDs and full request bodies must be redacted.
 - **Use `crypto/rand`** for tokens and keys; `math/rand` is predictable.
 - **Check authorization, not just authentication.** Verify the caller may act on the specific resource.
 - **Set timeouts on servers and clients.** Slowloris and hung dependencies are availability issues.
@@ -245,7 +245,7 @@ CI should run these checks so reviewers never comment on formatting. A clean `go
 - **Review the code, not the author.** Ask questions and explain reasoning.
 - **Label severity.** Prefix optional suggestions with `nit:` so the author knows they are not blocking.
 - **Offer alternatives.** "This can race with X; would a mutex or a channel per worker work here?" is easier to act on than "this is wrong".
-- **Explain why, and link to docs or code.** A concrete guideline or example ends debates faster than opinion.
+- **Explain why and link to docs or code.** A concrete guideline or example ends debates faster than opinion.
 - **Limit comments to what matters.** Ten nits bury one real bug.
 - **Approve with follow-ups** for minor issues; do not block a good change on style preferences.
 - **Respond to every comment**, even if the answer is a short explanation or a follow-up ticket.
@@ -279,7 +279,7 @@ CI should run these checks so reviewers never comment on formatting. A clean `go
 <RelatedTopics
   links={[
     { title: 'Error Handling Best Practices', href: '/docs/best-practices/error-handling', description: 'Error design and logging rules.' },
-    { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Races, leaks, and deadlocks to look for.' },
+    { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Races, leaks and deadlocks to look for.' },
     { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Idioms reviewers expect to see.' },
     { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Leaks and retention patterns.' },
     { title: 'Naming Conventions', href: '/docs/best-practices/naming-conventions', description: 'Names that need no comment.' },

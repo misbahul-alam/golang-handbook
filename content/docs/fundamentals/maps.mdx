@@ -1,9 +1,9 @@
 ---
 title: "Maps"
-description: "Go maps explained: creation, lookup, iteration order, key comparability, reference semantics, and concurrency rules."
+description: "Go maps explained: creation, lookup, iteration order, key comparability, reference semantics and concurrency rules."
 ---
 
-A map is Go's built-in hash table: an unordered collection of key-value pairs with average O(1) lookup, insertion, and deletion. Maps are reference types, so copies of a map share the same underlying data.
+A map is Go's built-in hash table: an unordered collection of key-value pairs with average O(1) lookup, insertion and deletion. Maps are reference types, so copies of a map share the same underlying data.
 
 ## Overview
 
@@ -13,7 +13,7 @@ ages := make(map[string]int) // ready for writes
 scores := map[string]int{"ada": 10, "grace": 20}
 ```
 
-The key type must be comparable. The value type can be anything, including slices, maps, functions, and structs. A map variable is a pointer to a runtime hash table structure, so assigning a map or passing it to a function does not copy the entries.
+The key type must be comparable. The value type can be anything, including slices, maps, functions and structs. A map variable is a pointer to a runtime hash table structure, so assigning a map or passing it to a function does not copy the entries.
 
 ## Creating and using maps
 
@@ -82,7 +82,7 @@ func main() {
 
 ## Nil maps
 
-A nil map is usable for reads, `len`, `delete`, and `range`, but writing to it panics. This asymmetry is a frequent runtime bug.
+A nil map is usable for reads, `len`, `delete` and `range`, but writing to it panics. This asymmetry is a frequent runtime bug.
 
 ```go
 package main
@@ -102,11 +102,11 @@ func main() {
 }
 ```
 
-Always initialize a map before writing, either with `make`, a literal, or by accepting one from the caller. A function that only reads can safely accept a nil map.
+Always initialize a map before writing, either with `make`, a literal or by accepting one from the caller. A function that only reads can safely accept a nil map.
 
 ## Key comparability
 
-Map keys must support `==`. Valid key types include booleans, numbers, strings, pointers, channels, interfaces holding comparable dynamic values, and structs or arrays whose fields/elements are comparable.
+Map keys must support `==`. Valid key types include booleans, numbers, strings, pointers, channels, interfaces holding comparable dynamic values and structs or arrays whose fields/elements are comparable.
 
 ```go
 type Point struct {
@@ -122,11 +122,11 @@ type Bad struct{ Tags []string }
 // var invalid map[Bad]int // compile error: Bad contains a slice
 ```
 
-Slices, maps, and functions are not comparable and cannot be keys. Floating-point keys are legal but hazardous: `NaN != NaN`, so a lookup with the same NaN key can fail to find an entry.
+Slices, maps and functions are not comparable and cannot be keys. Floating-point keys are legal but hazardous: `NaN != NaN`, so a lookup with the same NaN key can fail to find an entry.
 
 ## Reference semantics
 
-Assigning a map copies the reference, not the entries. Mutations through any copy are visible through all of them, and passing a map to a function lets the callee add, change, or delete entries in the caller's map. Maps can only be compared to `nil`; there is no element-wise `==`. Use `maps.Equal` for content comparison, and `maps.Clone` when a function must not mutate the caller's map.
+Assigning a map copies the reference, not the entries. Mutations through any copy are visible through all of them and passing a map to a function lets the callee add, change or delete entries in the caller's map. Maps can only be compared to `nil`; there is no element-wise `==`. Use `maps.Equal` for content comparison and `maps.Clone` when a function must not mutate the caller's map.
 
 ## The maps package
 
@@ -169,7 +169,7 @@ Cloning is shallow: if values are pointers or structs containing slices, the cop
 
 Maps are not safe for concurrent use when at least one goroutine writes. Concurrent writes cause a fatal runtime error (`concurrent map writes`) that cannot be recovered. Concurrent reads are safe only if no writer is active.
 
-Use a mutex around access, or `sync.Map` for specialized cases such as write-once caches with disjoint keys. A read-write mutex is the usual choice for read-heavy maps.
+Use a mutex around access or `sync.Map` for specialized cases such as write-once caches with disjoint keys. A read-write mutex is the usual choice for read-heavy maps.
 
 ```go
 package main
@@ -217,7 +217,7 @@ Run tests with `go test -race` to catch unsynchronized map access.
 
 ### Grouping values by a computed key
 
-Appending to a map of slices works because the slice header is stored back into the map after each append. Note that this pattern copies headers, not elements.
+Appending to a map of slices works because the slice header is stored back into the map after each append. This pattern copies headers, not elements.
 
 ```go
 package main
@@ -269,7 +269,7 @@ func main() {
 
 - **Writing to a nil map.** Allocate with `make` first; reads on nil maps are fine.
 - **Depending on iteration order.** Sort keys explicitly when output must be stable.
-- **Taking the address of an element.** `&m[k]` does not compile; for struct values, copy, modify, and store back, or store pointers.
+- **Taking the address of an element.** `&m[k]` does not compile; for struct values, copy, modify and store back or store pointers.
 - **Comparing maps with `==`.** Only nil comparison is allowed; use `maps.Equal`.
 - **Mutating a map while another goroutine reads it.** Use a mutex or `sync.Map`.
 - **Using a slice as a key.** It is not comparable; encode it as a string or use a struct of comparable fields.
@@ -278,9 +278,9 @@ func main() {
 
 - Provide a size hint to `make` when the entry count is roughly known.
 - Use the comma-ok form whenever zero is a meaningful value.
-- Return an initialized map from constructors, or document that callers must initialize it.
+- Return an initialized map from constructors or document that callers must initialize it.
 - Prefer `maps.Clone` at ownership boundaries and `maps.Copy` to merge.
-- Keep maps behind a mutex when shared across goroutines, and prefer `sync.RWMutex` for read-heavy workloads.
+- Keep maps behind a mutex when shared across goroutines and prefer `sync.RWMutex` for read-heavy workloads.
 
 <RelatedTopics
   links={[

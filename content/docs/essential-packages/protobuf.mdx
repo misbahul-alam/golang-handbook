@@ -1,9 +1,9 @@
 ---
 title: "Protocol Buffers"
-description: "Define proto3 messages and use the Go protobuf runtime for serialization, JSON mapping, well-known types, and safe schema evolution."
+description: "Define proto3 messages and use the Go protobuf runtime for serialization, JSON mapping, well-known types and safe schema evolution."
 ---
 
-Protocol Buffers is a language-neutral, binary serialization format with a schema. In Go, the runtime lives in `google.golang.org/protobuf`, and `protoc-gen-go` generates structs that implement `proto.Message`. This page covers proto3 syntax, the generated API, marshaling, JSON mapping, well-known types, and the rules that keep a schema compatible as it evolves.
+Protocol Buffers is a language-neutral, binary serialization format with a schema. In Go, the runtime lives in `google.golang.org/protobuf` and `protoc-gen-go` generates structs that implement `proto.Message`. This page covers proto3 syntax, the generated API, marshaling, JSON mapping, well-known types and the rules that keep a schema compatible as it evolves.
 
 <PackageCard
   name="Protocol Buffers for Go"
@@ -17,7 +17,7 @@ Protocol Buffers is a language-neutral, binary serialization format with a schem
 
 ## Overview
 
-A `.proto` file defines messages (records) and enums. Each field has a name, a type, and a **field number**. The field number, not the name, identifies the field on the wire, which is why schemas can rename fields without breaking readers.
+A `.proto` file defines messages (records) and enums. Each field has a name, a type and a **field number**. The field number, not the name, identifies the field on the wire, which is why schemas can rename fields without breaking readers.
 
 The Go toolchain splits responsibilities:
 
@@ -45,7 +45,7 @@ protoc --go_out=. --go_opt=paths=source_relative proto/order/v1/order.proto
 
 ### Go version support
 
-Check the `go.mod` in `protobuf-go` for the current minimum Go version, and read the release notes before upgrading. Generated code and the runtime must be compatible; regenerate code after upgrading the runtime rather than mixing versions.
+Check the `go.mod` in `protobuf-go` for the current minimum Go version and read the release notes before upgrading. Generated code and the runtime must be compatible; regenerate code after upgrading the runtime rather than mixing versions.
 
 ## proto3 syntax
 
@@ -109,7 +109,7 @@ Proto3 enums must have a zero value, conventionally suffixed `_UNSPECIFIED`. Eve
 
 ### Scalar defaults
 
-Absent scalar fields decode to the Go zero value. This makes `0` and "not set" indistinguishable unless you use `optional`, a wrapper type, or a `oneof`. Design APIs with that in mind.
+Absent scalar fields decode to the Go zero value. This makes `0` and "not set" indistinguishable unless you use `optional`, a wrapper type or a `oneof`. Design APIs with that in mind.
 
 ## Generated API
 
@@ -117,7 +117,7 @@ For a message `Order`, `protoc-gen-go` generates:
 
 - `type Order struct` with exported fields such as `Id string`, `Items []*Order_Item`, `Labels map[string]string`.
 - Getters `GetId()`, `GetItems()`, `GetStatus()`, which are nil-safe.
-- `Reset()`, `String()`, and `ProtoReflect()`.
+- `Reset()`, `String()` and `ProtoReflect()`.
 - Enum constants and maps such as `Status_name` and `Status_value`.
 - Oneof wrapper types such as `Order_Card` and `Order_InvoiceId`.
 
@@ -203,7 +203,7 @@ func format(o *orderv1.Order) string {
 }
 ```
 
-Important differences from `encoding/json`:
+Differences from `encoding/json`:
 
 | Proto concept | JSON representation |
 | --- | --- |
@@ -286,7 +286,7 @@ Other useful helpers:
 
 - `durationpb.New(d)` and `dur.AsDuration()` for durations.
 - `timestamppb.Now()` for the current time.
-- `wrapperspb.String`, `wrapperspb.Int64`, and friends for explicit presence; prefer `optional` fields in new schemas.
+- `wrapperspb.String`, `wrapperspb.Int64` and friends for explicit presence; prefer `optional` fields in new schemas.
 - `fieldmaskpb` for partial update semantics.
 
 ## Equality and cloning
@@ -315,7 +315,7 @@ func describe(o *orderv1.Order) string {
 }
 ```
 
-`proto.Equal` compares semantic content, including unknown fields and presence, and is not the same as `reflect.DeepEqual` on the struct. `proto.Clone` performs a deep copy, including nested messages, maps, and slices.
+`proto.Equal` compares semantic content, including unknown fields and presence and is not the same as `reflect.DeepEqual` on the struct. `proto.Clone` performs a deep copy, including nested messages, maps and slices.
 
 ## Schema evolution rules
 
@@ -352,7 +352,7 @@ message Account {
 ## Limitations
 
 - Binary payloads are not human-readable; you need `protoc --decode` or tooling to inspect them.
-- Generated Go structs are not idiomatic domain models: fields are exported, getters are verbose, and zero values need care.
+- Generated Go structs are not idiomatic domain models: fields are exported, getters are verbose and zero values need care.
 - JSON mapping has special rules that surprise developers, especially for 64-bit integers.
 - Unknown-field preservation increases memory usage for forward-compatible readers.
 - Codegen adds a toolchain dependency and a build step.
@@ -370,7 +370,7 @@ message Account {
 | Evolution | Field numbers and reserved ranges | Ad hoc, tolerant by default |
 | Browser support | Needs a library | Native |
 
-JSON remains the right choice for public APIs and debugging surfaces. Protobuf is a better fit for internal service contracts, high-volume telemetry, and gRPC.
+JSON remains the right choice for public APIs and debugging surfaces. Protobuf is a better fit for internal service contracts, high-volume telemetry and gRPC.
 
 ## Related topics
 

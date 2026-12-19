@@ -1,11 +1,11 @@
 ---
 title: "Database/SQL"
-description: "Use database/sql connection pools, queries, transactions, prepared statements, NULL types, and context deadlines with any SQL driver."
+description: "Use database/sql connection pools, queries, transactions, prepared statements, NULL types and context deadlines with any SQL driver."
 ---
 
 `database/sql` is a generic database interface. It does not implement a database protocol itself; it manages connection
-pools and transactions, and delegates the wire protocol to a driver registered under a short name. Your application uses
-the same `*sql.DB` API whether the driver talks to PostgreSQL, MySQL, or SQLite.
+pools and transactions and delegates the wire protocol to a driver registered under a short name. Your application uses
+the same `*sql.DB` API whether the driver talks to PostgreSQL, MySQL or SQLite.
 
 ## Overview
 
@@ -36,7 +36,7 @@ PostgreSQL and pgx use `$1, $2`, while MySQL and SQLite drivers use `?`.
 
 ## Opening and configuring a pool
 
-`sql.Open` rarely returns an error for valid arguments, and it never proves the database is reachable. Call
+`sql.Open` rarely returns an error for valid arguments and it never proves the database is reachable. Call
 `PingContext` at startup to verify connectivity and credentials.
 
 ```go
@@ -124,7 +124,7 @@ pooling. It is safe for concurrent use by multiple goroutines.
 
 ## Querying rows
 
-`QueryContext` returns a cursor. Iterate with `Next`, extract columns with `Scan`, check `rows.Err()` after the loop, and
+`QueryContext` returns a cursor. Iterate with `Next`, extract columns with `Scan`, check `rows.Err()` after the loop and
 always `Close`. The `Close` releases the connection back to the pool; without it, a partial read can pin a connection.
 
 ```go
@@ -188,7 +188,7 @@ func main() {
 ```
 
 Scan destinations must match the selected columns in number and order. A `NULL` cannot be scanned into a plain `string`,
-`int64`, or `time.Time`; it produces a conversion error. Options:
+`int64` or `time.Time`; it produces a conversion error. Options:
 
 - Use `sql.NullString`, `sql.NullInt64`, `sql.NullFloat64`, `sql.NullBool`, `sql.NullTime`, checking `.Valid`.
 - Select a default with `COALESCE(email, '')` when NULL has no distinct meaning.
@@ -199,7 +199,7 @@ the IDs first, close the rows, then run follow-up queries.
 
 ## Executing writes
 
-`ExecContext` runs statements that do not return rows: `INSERT`, `UPDATE`, `DELETE`, and DDL. Use it for one-off writes
+`ExecContext` runs statements that do not return rows: `INSERT`, `UPDATE`, `DELETE` and DDL. Use it for one-off writes
 and the `sql.Result` methods to inspect the effect.
 
 ```go
@@ -256,7 +256,7 @@ that is how SQL injection happens.
 
 ## Transactions
 
-A transaction is bound to a single connection. `BeginTx` accepts options for isolation and read-only mode, and every
+A transaction is bound to a single connection. `BeginTx` accepts options for isolation and read-only mode and every
 query inside it must use the `*sql.Tx` value (calling `db.QueryContext` runs outside the transaction).
 
 ```go
@@ -319,7 +319,7 @@ Rules for transactions:
 - Keep transactions short. Do not perform HTTP calls or sleep while holding locks.
 - Set `ReadOnly: true` for read-only transactions so the database can optimize and reject writes.
 
-## Context, prepared statements, and errors
+## Context, prepared statements and errors
 
 All operations that can block have context variants: `ExecContext`, `QueryContext`, `QueryRowContext`, `PrepareContext`,
 `BeginTx`, `PingContext`. Use them instead of the non-context forms in servers so request cancellation and deadlines reach

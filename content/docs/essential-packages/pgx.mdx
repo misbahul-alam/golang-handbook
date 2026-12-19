@@ -1,9 +1,9 @@
 ---
 title: "pgx"
-description: "Use pgx v5 and pgxpool for high-performance PostgreSQL access in Go, including scanning, transactions, batching, COPY, and pool tuning."
+description: "Use pgx v5 and pgxpool for high-performance PostgreSQL access in Go, including scanning, transactions, batching, COPY and pool tuning."
 ---
 
-pgx is a PostgreSQL driver and toolkit for Go that speaks the native wire protocol instead of going through `database/sql`. The v5 module ships a low-level connection type, a concurrency-safe connection pool (`pgxpool`), a `database/sql` adapter (`stdlib`), and rich PostgreSQL types. It is the choice when you want control, performance, and PostgreSQL-specific features without an ORM.
+pgx is a PostgreSQL driver and toolkit for Go that speaks the native wire protocol instead of going through `database/sql`. The v5 module ships a low-level connection type, a concurrency-safe connection pool (`pgxpool`), a `database/sql` adapter (`stdlib`) and rich PostgreSQL types. It is the choice when you want control, performance and PostgreSQL-specific features without an ORM.
 
 <PackageCard
   name="pgx"
@@ -19,12 +19,12 @@ pgx is a PostgreSQL driver and toolkit for Go that speaks the native wire protoc
 
 pgx exposes two layers:
 
-- `pgx.Conn` — a single connection. Fast, but **not** safe for concurrent use.
-- `pgxpool.Pool` — a concurrency-safe pool of connections. This is what server code should use.
+- `pgx.Conn`: a single connection. Fast, but **not** safe for concurrent use.
+- `pgxpool.Pool`: a concurrency-safe pool of connections. This is what server code should use.
 
-The module also provides `pgtype` for PostgreSQL types, `pgconn` for connection-level errors and command tags, and `stdlib` for `database/sql` compatibility.
+The module also provides `pgtype` for PostgreSQL types, `pgconn` for connection-level errors and command tags and `stdlib` for `database/sql` compatibility.
 
-Compared with `database/sql`, pgx avoids the driver abstraction overhead, supports PostgreSQL binary formats, exposes `COPY`, `LISTEN/NOTIFY`, and batch queries, and returns typed errors such as `*pgconn.PgError`.
+Compared with `database/sql`, pgx avoids the driver abstraction overhead, supports PostgreSQL binary formats, exposes `COPY`, `LISTEN/NOTIFY` and batch queries and returns typed errors such as `*pgconn.PgError`.
 
 ## Installation
 
@@ -33,7 +33,7 @@ go mod init example.com/accounts
 go get github.com/jackc/pgx/v5
 ```
 
-The module path includes `/v5`; imports use `github.com/jackc/pgx/v5`, `github.com/jackc/pgx/v5/pgxpool`, and `github.com/jackc/pgx/v5/pgconn`.
+The module path includes `/v5`; imports use `github.com/jackc/pgx/v5`, `github.com/jackc/pgx/v5/pgxpool` and `github.com/jackc/pgx/v5/pgconn`.
 
 ### Go version support
 
@@ -72,7 +72,7 @@ func main() {
 }
 ```
 
-`pgxpool.New` parses the DSN, applies defaults, and returns immediately; connections are established lazily. Call `Ping` during startup if you want to fail fast on bad credentials.
+`pgxpool.New` parses the DSN, applies defaults and returns immediately; connections are established lazily. Call `Ping` during startup if you want to fail fast on bad credentials.
 
 For a one-off connection outside a pool:
 
@@ -145,7 +145,7 @@ func isMissing(err error) bool {
 }
 ```
 
-`pgx.CollectRows` closes the rows and returns the accumulated slice. `pgx.RowToStructByName` maps columns to fields by `db` tag or field name; it errors if a struct field has no matching column. Use `pgx.RowToStructByNameLax` to ignore extra columns, or `pgx.RowToStructByPos` for positional scanning.
+`pgx.CollectRows` closes the rows and returns the accumulated slice. `pgx.RowToStructByName` maps columns to fields by `db` tag or field name; it errors if a struct field has no matching column. Use `pgx.RowToStructByNameLax` to ignore extra columns or `pgx.RowToStructByPos` for positional scanning.
 
 ### Nullable columns
 
@@ -182,7 +182,7 @@ func nicknameOr(p Profile, fallback string) string {
 }
 ```
 
-`pgtype.Text` has `String` and `Valid` fields. The `pgtype` package covers arrays, ranges, JSON, UUID, numerics, and timestamps.
+`pgtype.Text` has `String` and `Valid` fields. The `pgtype` package covers arrays, ranges, JSON, UUID, numerics and timestamps.
 
 ### Named arguments
 
@@ -356,7 +356,7 @@ func classify(err error) string {
 }
 ```
 
-`*pgconn.PgError` exposes `Code`, `Message`, `Detail`, `Hint`, `ConstraintName`, and `TableName`. Use `errors.As` rather than string matching. Check `pgx.ErrNoRows` for `QueryRow().Scan` misses, and `pgx.ErrTxClosed` for transaction misuse.
+`*pgconn.PgError` exposes `Code`, `Message`, `Detail`, `Hint`, `ConstraintName` and `TableName`. Use `errors.As` rather than string matching. Check `pgx.ErrNoRows` for `QueryRow().Scan` misses and `pgx.ErrTxClosed` for transaction misuse.
 
 ## Connection pool configuration
 
@@ -387,7 +387,7 @@ func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 }
 ```
 
-Defaults are derived from the number of CPUs; production services usually need explicit limits so that many replicas do not exhaust PostgreSQL's `max_connections`. Size pools from measured concurrency, and set `MaxConnLifetime` below any idle-connection timeout in a proxy.
+Defaults are derived from the number of CPUs; production services usually need explicit limits so that many replicas do not exhaust PostgreSQL's `max_connections`. Size pools from measured concurrency and set `MaxConnLifetime` below any idle-connection timeout in a proxy.
 
 ## database/sql compatibility
 
@@ -426,7 +426,7 @@ Use `stdlib` when a library requires `*sql.DB`, for example a migration tool or 
 - `pgx.Conn` is not concurrency-safe, which surprises newcomers.
 - `pgtype` types are more verbose than `sql.NullString` or pointers.
 - Binary format support varies by type and server version.
-- Migrations, model mapping, and relationship loading are out of scope.
+- Migrations, model mapping and relationship loading are out of scope.
 
 ## Comparison with GORM and sqlc
 

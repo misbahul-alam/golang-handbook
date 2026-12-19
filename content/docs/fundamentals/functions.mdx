@@ -1,13 +1,13 @@
 ---
 title: "Functions"
-description: "Declare Go functions with multiple and named returns, defer, value and pointer parameters, recursion, and functions as values."
+description: "Declare Go functions with multiple and named returns, defer, value and pointer parameters, recursion and functions as values."
 ---
 
-Functions are the primary unit of code organization in Go. They support multiple return values, deferred cleanup, first-class function values, and value or pointer parameters. Go has no default arguments, no overloading, and no optional parameters; the language favors explicit, simple signatures.
+Functions are the primary unit of code organization in Go. They support multiple return values, deferred cleanup, first-class function values and value or pointer parameters. Go has no default arguments, no overloading and no optional parameters; the language favors explicit, simple signatures.
 
 ## Overview
 
-A function declaration names the function, lists its parameters and results, and provides a body.
+A function declaration names the function, lists its parameters and results and provides a body.
 
 ```go
 package main
@@ -27,7 +27,7 @@ Consecutive parameters of the same type can share a type annotation: `func add(a
 
 ## Parameters and results
 
-A function can have zero or more parameters and zero or more results. The result list can be a single type, a parenthesized list, or named results.
+A function can have zero or more parameters and zero or more results. The result list can be a single type, a parenthesized list or named results.
 
 ```go
 package main
@@ -48,7 +48,7 @@ func main() {
 }
 ```
 
-Parameters are passed by value: the function receives a copy. For slices, maps, and channels, the copied value is a small descriptor that refers to the same underlying data, so mutations are visible to the caller. For arrays and structs, the entire value is copied.
+Parameters are passed by value: the function receives a copy. For slices, maps and channels, the copied value is a small descriptor that refers to the same underlying data, so mutations are visible to the caller. For arrays and structs, the entire value is copied.
 
 ## Multiple return values
 
@@ -104,7 +104,7 @@ func main() {
 
 ## Named return values
 
-Results can be named. They are declared and zero-initialized at the start of the function, and a bare `return` returns their current values.
+Results can be named. They are declared and zero-initialized at the start of the function and a bare `return` returns their current values.
 
 ```go
 package main
@@ -224,7 +224,7 @@ func main() {
 ```
 
 <Callout type="warn" title="defer inside loops">
-A deferred call runs when the function returns, not at the end of the loop iteration. Deferring inside a large loop can hold many resources open. Extract the loop body into a function, or close explicitly.
+A deferred call runs when the function returns, not at the end of the loop iteration. Deferring inside a large loop can hold many resources open. Extract the loop body into a function or close explicitly.
 </Callout>
 
 ## Value and pointer parameters
@@ -259,11 +259,11 @@ func main() {
 }
 ```
 
-Use pointers when the function must mutate the value, when the struct is large enough that copying is expensive, or when `nil` is a meaningful state. Use values for small immutable data; they are simpler and safer.
+Use pointers when the function must mutate the value, when the struct is large enough that copying is expensive or when `nil` is a meaningful state. Use values for small immutable data; they are simpler and safer.
 
 ## Functions as values
 
-Functions are first-class values. They can be assigned to variables, passed as arguments, returned, and stored in maps.
+Functions are first-class values. They can be assigned to variables, passed as arguments, returned and stored in maps.
 
 ```go
 package main
@@ -329,7 +329,7 @@ func main() {
 }
 ```
 
-Go goroutine stacks start small and grow and shrink dynamically as needed, so ordinary recursion does not need a preallocated large stack. Growth is not unlimited: each goroutine has a maximum stack size, and runaway recursion eventually causes a fatal stack overflow that cannot be recovered. Go does not perform tail-call optimization, so deeply recursive code should often be rewritten as a loop.
+Go goroutine stacks start small and grow and shrink dynamically as needed, so ordinary recursion does not need a preallocated large stack. Growth is not unlimited: each goroutine has a maximum stack size and runaway recursion eventually causes a fatal stack overflow that cannot be recovered. Go does not perform tail-call optimization, so deeply recursive code should often be rewritten as a loop.
 
 ## Practical examples
 
@@ -431,7 +431,7 @@ func main() {
 - Return errors last and handle them at the call site.
 - Use named results only when they clarify meaning or support deferred mutation.
 - Call `defer` immediately after acquiring a resource.
-- Pass pointers for mutation, large structs, or meaningful `nil`; otherwise pass values.
+- Pass pointers for mutation, large structs or meaningful `nil`; otherwise pass values.
 - Accept interfaces and return concrete types when designing APIs.
 - Prefer function values over duplicated control flow.
 - Replace deep recursion with iteration when the depth is unbounded.

@@ -1,6 +1,6 @@
 ---
 title: "Arrays"
-description: "Fixed-size arrays in Go, their value semantics, comparison rules, iteration, and when to prefer slices instead."
+description: "Fixed-size arrays in Go, their value semantics, comparison rules, iteration and when to prefer slices instead."
 ---
 
 An array is a numbered sequence of elements of a single type with a length fixed at compile time. Arrays are values: assigning or passing one copies every element. That property makes them predictable and comparable, but also expensive for large data.
@@ -18,11 +18,11 @@ c := [...]int{1, 2, 3, 4} // length inferred as 4
 d := [5]int{1: 10, 4: 50} // indexed elements, rest zero
 ```
 
-`[...]T{...}` lets the compiler count the elements. Indexing is bounds-checked at runtime, and `len(a)` is a constant for arrays.
+`[...]T{...}` lets the compiler count the elements. Indexing is bounds-checked at runtime and `len(a)` is a constant for arrays.
 
 ## Value semantics
 
-Every assignment, function argument, and return value copies the array. There is no shared backing storage, so modifying the copy never affects the original.
+Every assignment, function argument and return value copies the array. There is no shared backing storage, so modifying the copy never affects the original.
 
 ```go
 package main
@@ -50,7 +50,7 @@ The same rule applies inside structs: a struct containing an array copies that a
 
 ## Comparison and map keys
 
-Arrays are comparable with `==` and `!=` when their element type is comparable. Comparison is element-wise, and arrays can therefore be used as map keys.
+Arrays are comparable with `==` and `!=` when their element type is comparable. Comparison is element-wise and arrays can therefore be used as map keys.
 
 ```go
 package main
@@ -72,7 +72,7 @@ func main() {
 }
 ```
 
-Arrays whose elements are slices, maps, or functions are not comparable, so they cannot be used as map keys either. Structs containing such arrays inherit the restriction.
+Arrays whose elements are slices, maps or functions are not comparable, so they cannot be used as map keys either. Structs containing such arrays inherit the restriction.
 
 ## Iteration and multidimensional arrays
 
@@ -104,7 +104,7 @@ func main() {
 }
 ```
 
-A multidimensional array is an array of arrays, not a slice of slices. Its rows are contiguous in memory, and the inner length must be part of the type. Slices of slices are usually more flexible for dynamic matrices.
+A multidimensional array is an array of arrays, not a slice of slices. Its rows are contiguous in memory and the inner length must be part of the type. Slices of slices are usually more flexible for dynamic matrices.
 
 ## Arrays versus slices
 
@@ -121,7 +121,7 @@ Use arrays when the size is genuinely fixed and known at compile time: hash dige
 
 ## Passing arrays by value
 
-An array argument is copied. For a `[1000]int` that is roughly 8 KB copied on every call, which shows up in profiles and stresses the stack. Pass a pointer when the callee needs to mutate, or when the array is large and read-only.
+An array argument is copied. For a `[1000]int` that is roughly 8 KB copied on every call, which shows up in profiles and stresses the stack. Pass a pointer when the callee needs to mutate or when the array is large and read-only.
 
 ```go
 package main
@@ -168,23 +168,23 @@ s[0] = 100 // a[0] is now 100
 copyOf := append([]int(nil), a[:]...)
 ```
 
-This is useful for passing an array to APIs that accept slices. Remember that the slice remains valid only while the array is alive; if the array was a local variable and the slice escapes, the array is heap-allocated by the compiler.
+This is useful for passing an array to APIs that accept slices. The slice remains valid only while the array is alive. If the array was a local variable and the slice escapes, the array is heap-allocated by the compiler.
 
 ## Common mistakes
 
 - **Expecting a function to modify an array argument.** The callee receives a copy; pass `*[N]T` or a slice instead.
 - **Assuming arrays grow.** `append` requires a slice; convert with `a[:]` first.
 - **Using `[...]` with a dynamic length.** The length must be known at compile time; a variable inside the brackets is invalid.
-- **Copying large arrays in hot loops.** Pass pointers or slices, and check escape analysis with `go build -gcflags='-m'`.
+- **Copying large arrays in hot loops.** Pass pointers or slices and check escape analysis with `go build -gcflags='-m'`.
 - **Comparing arrays of uncomparable elements.** `[2][]int` cannot be compared with `==`; use `slices.Equal` on the outer slices or compare manually.
 - **Confusing `len` of a multidimensional array.** `len(grid)` is the number of rows, not the total number of elements.
 
 ## Best practices
 
 - Default to slices; choose arrays only for fixed-size data with meaningful value semantics.
-- Keep array sizes small when passing by value, or pass a pointer.
+- Keep array sizes small when passing by value or pass a pointer.
 - Use named array types such as `type Digest [32]byte` to attach methods and document intent.
-- Prefer `slices.Equal` when comparing slices, and `==` only for arrays.
+- Prefer `slices.Equal` when comparing slices and `==` only for arrays.
 - Use `[N]byte` for wire formats and cryptographic values, converting with `[:]` at API boundaries.
 
 <RelatedTopics

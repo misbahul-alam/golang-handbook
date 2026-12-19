@@ -1,11 +1,11 @@
 ---
 title: "Encoding/JSON"
-description: "Marshal and unmarshal JSON safely, control field names and omission, stream large payloads, and preserve numeric precision."
+description: "Marshal and unmarshal JSON safely, control field names and omission, stream large payloads and preserve numeric precision."
 ---
 
-`encoding/json` converts Go values to and from JSON. It is the default wire format for HTTP APIs, configuration files, and
+`encoding/json` converts Go values to and from JSON. It is the default wire format for HTTP APIs, configuration files and
 message payloads. The package is reflection-based and easy to start with, but several behaviors surprise newcomers:
-numbers decode as `float64`, unexported fields are ignored, `omitempty` does not omit zero structs, and the default client
+numbers decode as `float64`, unexported fields are ignored, `omitempty` does not omit zero structs and the default client
 escapes HTML characters.
 
 ## Overview
@@ -47,8 +47,8 @@ type Account struct {
 | `json:",omitempty"` | Keep the default name, add the option |
 | `json:"created,omitzero"` | Omit the zero value (Go 1.24+) |
 
-`omitempty` considers `false`, `0`, `""`, `nil` pointers and interfaces, and zero-length slices and maps empty. It does
-**not** omit a zero struct such as `time.Time`, and it cannot distinguish an intentional `false` from an unset field. If
+`omitempty` considers `false`, `0`, `""`, `nil` pointers and interfaces and zero-length slices and maps empty. It does
+**not** omit a zero struct such as `time.Time` and it cannot distinguish an intentional `false` from an unset field. If
 that distinction matters, use a pointer (`*bool`) or the `omitzero` option.
 
 Embedded structs are flattened by default. A named field containing a struct nests it under that field name.
@@ -185,7 +185,7 @@ struct. `UnmarshalJSON` must handle `null` if the field can be null.
 ## Streaming with Encoder and Decoder
 
 `Encoder.Encode` writes one JSON value followed by a newline. `Decoder.Decode` reads one value at a time, which is ideal
-for NDJSON logs, concatenated objects, and HTTP bodies.
+for NDJSON logs, concatenated objects and HTTP bodies.
 
 ```go
 package main
@@ -227,7 +227,7 @@ func main() {
 }
 ```
 
-Important decoder behaviors:
+Decoder behaviors to know:
 
 - `DisallowUnknownFields` turns unexpected keys into errors. Use it for strict configuration, not for forward-compatible
   APIs where clients may add fields.
@@ -273,13 +273,13 @@ func main() {
 }
 ```
 
-For identifiers, prefer decoding into a typed struct with `int64`, `uint64`, or `string`. If you must use `any`, enable
-`UseNumber` and convert explicitly with `Int64`, `Float64`, or `String`.
+For identifiers, prefer decoding into a typed struct with `int64`, `uint64` or `string`. If you must use `any`, enable
+`UseNumber` and convert explicitly with `Int64`, `Float64` or `String`.
 
 ## Encoding output
 
-`Encoder` writes to any `io.Writer`, adds a trailing newline, and can pretty-print. It also exposes `SetEscapeHTML`,
-which is on by default and turns `&`, `<`, and `>` into `\u0026`, `\u003c`, and `\u003e`.
+`Encoder` writes to any `io.Writer`, adds a trailing newline and can pretty-print. It also exposes `SetEscapeHTML`,
+which is on by default and turns `&`, `<` and `>` into `\u0026`, `\u003c` and `\u003e`.
 
 ```go
 package main
@@ -331,7 +331,7 @@ same applies to `Decoder.Decode`.
 - Validate after decoding; JSON syntax validity says nothing about business rules.
 - Keep tags close to the struct and document optional fields.
 - Use `json.RawMessage` for polymorphic payloads instead of decoding twice.
-- Test round-trips, including zero values, `null`, and unknown fields.
+- Test round-trips, including zero values, `null` and unknown fields.
 - Prefer `Decoder.DisallowUnknownFields` for configuration files, not for public APIs.
 
 ## Related topics

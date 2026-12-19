@@ -1,11 +1,11 @@
 ---
 title: "Embed"
-description: "Embed files and directory trees into the Go binary with //go:embed, then serve or parse them through embed.FS, io/fs, and net/http."
+description: "Embed files and directory trees into the Go binary with //go:embed, then serve or parse them through embed.FS, io/fs and net/http."
 ---
 
 The `embed` package lets a Go program carry files inside its binary at build time. Templates, static web assets, SQL
-migrations, default configuration, and test fixtures stop being runtime deployment problems: there is no working
-directory to guess, no missing file in a container, and no separate asset archive to ship.
+migrations, default configuration and test fixtures stop being runtime deployment problems: there is no working
+directory to guess, no missing file in a container and no separate asset archive to ship.
 
 ## Overview
 
@@ -16,18 +16,18 @@ directory to guess, no missing file in a container, and no separate asset archiv
 | File system | `//go:embed static/*` then `var content embed.FS` | Directories and multiple files |
 
 The `//go:embed` directive must sit directly before a variable declaration (only blank lines and line comments are
-allowed between them), the variable must be at package scope, and the variable's type must be `string`, `[]byte`, or
+allowed between them), the variable must be at package scope and the variable's type must be `string`, `[]byte` or
 `embed.FS`. Every source file that contains a `//go:embed` directive must import `"embed"`, using a blank import
 `_ "embed"` when the file only embeds plain strings or bytes.
 
-Patterns are relative to the directory of the source file, use forward slashes, and follow `path.Match` rules. A pattern
+Patterns are relative to the directory of the source file, use forward slashes and follow `path.Match` rules. A pattern
 that names a directory embeds its entire subtree except files whose names start with `.` or `_`. Prefix the pattern with
 `all:` to include those files too.
 
 ## Embedding strings and bytes
 
 A `string` or `[]byte` variable can embed exactly one file, matched by a single pattern. This is the simplest form for
-version strings, default configs, and small assets.
+version strings, default configs and small assets.
 
 ```go
 package main
@@ -56,7 +56,7 @@ ordinary import. Use `import _ "embed"` to satisfy the directive without referen
 ## Embedding directories with embed.FS
 
 Use `embed.FS` for anything more than one file. The variable points to a read-only file system rooted at the package
-directory. `embed.FS` implements `fs.FS`, `fs.ReadFileFS`, and `fs.ReadDirFS`, so it works with all `io/fs` helpers and any
+directory. `embed.FS` implements `fs.FS`, `fs.ReadFileFS` and `fs.ReadDirFS`, so it works with all `io/fs` helpers and any
 package that accepts an `fs.FS`.
 
 ```go
@@ -108,7 +108,7 @@ func main() {
 }
 ```
 
-Paths passed to `ReadFile`, `ReadDir`, or `Open` on the embedded FS include the directory prefix from the pattern. Use
+Paths passed to `ReadFile`, `ReadDir` or `Open` on the embedded FS include the directory prefix from the pattern. Use
 `fs.Sub(fsys, "templates")` to strip it and work with names relative to the subtree.
 
 Useful pattern examples:
@@ -122,12 +122,12 @@ Useful pattern examples:
 | `//go:embed "dir with spaces/file.txt"` | Quoted patterns for names with spaces |
 
 Multiple directive lines may precede the same variable. Patterns must not contain `..`, must not be absolute, must not
-match files outside the package directory, and must not match symlinks. Each pattern must match at least one file, or the
+match files outside the package directory and must not match symlinks. Each pattern must match at least one file or the
 build fails.
 
 ## Serving embedded assets over HTTP
 
-`http.FS` adapts an `fs.FS` to `http.FileSystem`, and `http.FileServer` serves it. Combine it with `fs.Sub` and
+`http.FS` adapts an `fs.FS` to `http.FileSystem` and `http.FileServer` serves it. Combine it with `fs.Sub` and
 `http.StripPrefix` when the public URL path differs from the embed path.
 
 ```go
@@ -221,13 +221,13 @@ func main() {
 }
 ```
 
-The same approach works for SQL migration files, configuration defaults read with `encoding/json` or `encoding/xml`, and
+The same approach works for SQL migration files, configuration defaults read with `encoding/json` or `encoding/xml` and
 test fixtures. Tests can call the same embedded files, so test data is always present and cannot drift from the binary
 contents.
 
 <Callout type="warn" title="Files must exist at build time">
-Embedding happens during compilation. A missing file, an invalid pattern, or a pattern with no matches is a build error,
-not a runtime error. Run the build before committing new assets, and keep generated assets in the build pipeline. Also
+Embedding happens during compilation. A missing file, an invalid pattern or a pattern with no matches is a build error,
+not a runtime error. Run the build before committing new assets and keep generated assets in the build pipeline. Also
 remember that embedded content is extractable from the binary; never embed secrets.
 </Callout>
 
@@ -238,7 +238,7 @@ remember that embedded content is extractable from the binary; never embed secre
 - `//go:embed` is not valid on local variables or struct fields.
 - Importing `"embed"` without a directive is allowed only if the package identifier is used; use a blank import otherwise.
 - Directory embedding skips files beginning with `.` or `_` unless the `all:` prefix is used.
-- Symlinks are not followed, and `..` is rejected; embed files must live inside the package directory.
+- Symlinks are not followed and `..` is rejected; embed files must live inside the package directory.
 - `embed.FS` is read-only. Use `fstest.MapFS` in tests when you need a synthetic file system.
 - The zero value of `embed.FS` is an empty file system; it does not panic.
 - Large embedded assets increase binary size and memory start-up cost; keep them out of hot reload paths in development.
@@ -259,7 +259,7 @@ remember that embedded content is extractable from the binary; never embed secre
 
 ## Best practices
 
-- Embed static assets, templates, migrations, and default configs; keep user data and secrets on disk or in a secret
+- Embed static assets, templates, migrations and default configs; keep user data and secrets on disk or in a secret
   store.
 - Keep one small `assets.go` or `embed.go` file per package that declares all directives and exported FS variables.
 - Expose an `fs.FS` (or a named wrapper) rather than the concrete `embed.FS` where possible; it keeps consumers testable.

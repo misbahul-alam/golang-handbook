@@ -1,11 +1,11 @@
 ---
 title: "Buffered Channels"
-description: "How buffered channels decouple producers and consumers, how capacity and length behave, and when buffering helps or hides bugs."
+description: "How buffered channels decouple producers and consumers, how capacity and length behave and when buffering helps or hides bugs."
 ---
 
 A buffered channel has a fixed-capacity queue between sender and receiver. Sends succeed without blocking while the
 queue has room; receives succeed without blocking while it holds a value. Buffering is a tool for decoupling rates,
-absorbing bursts, and bounding concurrency — not a way to make synchronization problems disappear.
+absorbing bursts and bounding concurrency, not a way to make synchronization problems disappear.
 
 ## Overview
 
@@ -73,7 +73,7 @@ This is the core trade-off:
 | Unbuffered (`cap 0`) | A receiver is ready and takes the value | Strongest: handoff at the same moment | Sender waits for consumer |
 | Buffered (`cap N`) | There is room in the queue | Value is safely stored before send returns; receiver sees it later | Producer can run ahead by up to `N` |
 
-Buffering is not a weaker form of safety — passing a value through a buffered channel is still race-free — but it
+Buffering is not a weaker form of safety (passing a value through a buffered channel is still race-free) but it
 delays the receiver, so code must not assume a buffered send means "the other side has processed it".
 
 ## When to use buffering
@@ -145,7 +145,7 @@ func main() {
 ```
 
 The runtime reports `fatal error: all goroutines are asleep - deadlock!`. The same shape appears when a worker sends
-*and* receives on the same channel, or when a producer sends `N+1` items into a buffer of size `N` and the consumer has
+*and* receives on the same channel or when a producer sends `N+1` items into a buffer of size `N` and the consumer has
 already exited due to an error.
 
 Buffering introduces another subtle leak: a goroutine blocked on a full buffer waiting for a receiver that will never
@@ -234,7 +234,7 @@ func acquire(ctx context.Context, sem chan struct{}) error {
 Use the same `select` pattern for enqueueing items when the buffer may stay full for a long time; otherwise a worker
 waiting on a full queue cannot respond to shutdown.
 
-## Buffered channels, races, and cancellation
+## Buffered channels, races and cancellation
 
 Buffers change the *timing* of goroutines, which is exactly why they interact badly with shared-state bugs. If a
 worker mutates a struct and then sends a pointer through a buffered channel, the sender must not touch the struct
@@ -243,7 +243,7 @@ again after the send; otherwise the receiver and sender race on the same memory.
 explicitly.
 
 Cancellation with buffered channels requires care about draining: if a producer stops on `ctx.Done()` while the buffer
-still holds items, consumers may process stale items after cancellation. Decide the contract — drain or discard — and
+still holds items, consumers may process stale items after cancellation. Decide the contract (drain or discard) and
 implement it in one place. The [Worker pool](/docs/concurrency/worker-pool) and [Pipeline](/docs/concurrency/pipeline)
 pages show complete shutdown sequences.
 
@@ -263,7 +263,7 @@ pages show complete shutdown sequences.
 
 - Use unbuffered channels unless a buffer solves a stated problem; the first question in review should be "why this
   capacity?".
-- Size a buffer to the burst or to the number of known senders — never to "a big number" to avoid thinking.
+- Size a buffer to the burst or to the number of known senders: never to "a big number" to avoid thinking.
 - Treat a full buffer as backpressure; do not grow it to hide a slow consumer.
 - Use `struct{}` channels for semaphores and signal channels; use `chan error`/`chan result` sized for senders for
   collection.
@@ -275,7 +275,7 @@ pages show complete shutdown sequences.
 <RelatedTopics
   links={[
     { title: 'Unbuffered channels', href: '/docs/concurrency/unbuffered-channels', description: 'Synchronous handoff and rendezvous semantics.' },
-    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel operations, closing, and ownership.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel operations, closing and ownership.' },
     { title: 'Select', href: '/docs/concurrency/select', description: 'Non-blocking sends and cancellation-aware receives.' },
     { title: 'Worker pool', href: '/docs/concurrency/worker-pool', description: 'Bound concurrency with fixed workers and queues.' },
     { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Buffered versus unbuffered confusion.' },

@@ -1,6 +1,6 @@
 ---
 title: "Unbuffered Channels"
-description: "Unbuffered channels synchronize sender and receiver in a rendezvous, establish happens-before, and deadlock when the pattern is wrong."
+description: "Unbuffered channels synchronize sender and receiver in a rendezvous, establish happens-before and deadlock when the pattern is wrong."
 ---
 
 An unbuffered channel has no queue. A send completes only when another goroutine is ready to receive the same value,
@@ -31,8 +31,8 @@ func main() {
 Neither goroutine can get ahead of the other. This makes unbuffered channels ideal for three things:
 
 - **Handoff of a value** where the sender should not continue until the receiver has it.
-- **Signaling** — completing a rendezvous proves that a specific event has occurred.
-- **Backpressure** — a fast producer is forced to slow down to the consumer's pace.
+- **Signaling**: completing a rendezvous proves that a specific event has occurred.
+- **Backpressure**: a fast producer is forced to slow down to the consumer's pace.
 
 Most Go code should start with unbuffered channels. Reach for a buffer only when you can name the queueing problem it
 solves (see [Buffered channels](/docs/concurrency/buffered-channels)).
@@ -57,11 +57,11 @@ blocks on the send forever.
 ## Synchronization guarantees
 
 The Go Memory Model states that a send on a channel happens before the completion of the corresponding receive from
-that channel. In practice, that gives you a precise contract:
+that channel. That gives you a precise contract:
 
 - Every write made by a goroutine *before* sending is visible to the goroutine *after* it receives the value.
 - No mutex is needed around data that is published this way.
-- The sender must not modify the value after the send unless another synchronization edge allows it — the receiver
+- The sender must not modify the value after the send unless another synchronization edge allows it: the receiver
   may read it immediately.
 
 ```go title="main.go"
@@ -88,7 +88,7 @@ func main() {
 
 This program is race-free even though the receiver reads memory the sender allocated: the channel send/receive pair is
 the synchronization edge. Under `go test -race`, no race is reported. If the sender mutated `r.value` after
-`results <- r`, that access would race with the receiver's read; ownership has moved, and the sender must stop touching
+`results <- r`, that access would race with the receiver's read. Ownership has moved and the sender must stop touching
 the object.
 
 ### One-shot signaling
@@ -122,7 +122,7 @@ unblock, which is why `close` is the idiomatic completion signal and pairs natur
 
 ### Request and reply
 
-A channel can be passed inside a struct, or as a parameter, to carry the reply back to the caller. Because the send is
+A channel can be passed inside a struct or as a parameter, to carry the reply back to the caller. Because the send is
 unbuffered, the worker cannot finish its send until the caller receives.
 
 ```go title="main.go"
@@ -185,14 +185,14 @@ func main() {
 }
 ```
 
-Both goroutines block on their first send, `main` blocks in an empty `select`, and the runtime exits with
-`fatal error: all goroutines are asleep - deadlock!`. Swapping the order — receiving first, or making one side buffered —
-breaks the cycle. In larger programs the cycle may pass through mutexes, HTTP calls, or database pools rather than
+Both goroutines block on their first send, `main` blocks in an empty `select` and the runtime exits with
+`fatal error: all goroutines are asleep - deadlock!`. Swapping the order (receiving first or making one side buffered)
+breaks the cycle. In larger programs the cycle may pass through mutexes, HTTP calls or database pools rather than
 channels directly.
 
 **3. Waiting after everyone left.** A worker sends a result on an unbuffered channel after its caller timed out and
 stopped receiving. The caller may continue, but the worker leaks. The fix is to coordinate cancellation: either the
-caller keeps receiving until all workers finish, or the worker selects on a done channel when sending.
+caller keeps receiving until all workers finish or the worker selects on a done channel when sending.
 
 ```go title="main.go"
 package main
@@ -236,7 +236,7 @@ cancellation, which is the root cause of shutdown hangs.
 - **Shutdown waits for workers that are blocked sending**: add a done channel or buffer results.
 
 When every goroutine is blocked, the runtime detects it and panics with the deadlock message. When only one goroutine
-is stuck while others make progress, the program does not panic — it leaks. That is why tests and pprof matter.
+is stuck while others make progress, the program does not panic: it leaks. That is why tests and pprof matter.
 
 ## Unbuffered channels and cancellation
 
@@ -272,7 +272,7 @@ timeouts and nil-channel disabling.
 - Default to unbuffered channels; they make ordering and handoff explicit.
 - Put the rendezvous to work: receive a reply to join a goroutine instead of adding another synchronization primitive.
 - Use `chan struct{}` plus `close` for broadcast-style signals.
-- Keep the send and receive sides in different goroutines by construction, and give each goroutine an owner.
+- Keep the send and receive sides in different goroutines by construction and give each goroutine an owner.
 - Never leave a bare blocking channel operation in a goroutine that must shut down; every blocking operation a
   goroutine performs should be selectable against cancellation unless you can prove the peer always completes.
 - Run `go test -race` and write tests that exercise error paths so blocked sends are noticed.
@@ -282,7 +282,7 @@ timeouts and nil-channel disabling.
 <RelatedTopics
   links={[
     { title: 'Buffered channels', href: '/docs/concurrency/buffered-channels', description: 'Decouple senders and receivers with a queue.' },
-    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel types, closing, and ownership.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel types, closing and ownership.' },
     { title: 'Select', href: '/docs/concurrency/select', description: 'Make blocking operations cancellable.' },
     { title: 'Deadlocks and mistakes', href: '/docs/concurrency/common-mistakes', description: 'Patterns that hang or race.' },
     { title: 'Context', href: '/docs/concurrency/context', description: 'Propagate cancellation and deadlines.' },

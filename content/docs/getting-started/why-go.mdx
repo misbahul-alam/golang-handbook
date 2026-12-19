@@ -1,24 +1,24 @@
 ---
 title: "Why Go?"
-description: "Understand Go's design goals, strengths, trade-offs, and when it is the right language for your project."
+description: "Understand Go's design goals, strengths, trade-offs and when it is the right language for your project."
 ---
 
 Choosing a language is a design decision. Go optimizes for **engineering productivity at scale**: simple
-syntax, fast builds, built-in concurrency, strong standard library, and a deployment story that fits modern
-cloud-native infrastructure. This page explains what Go is good at — and where other languages may fit better.
+syntax, fast builds, built-in concurrency, strong standard library and a deployment story that fits modern
+cloud-native infrastructure. This page explains what Go is good at and where other languages may fit better.
 
 ## Overview
 
 Go was designed to solve problems Google engineers faced building large distributed systems: slow builds,
-complex dependency management, and hard-to-reason-about concurrency. The result is a language with a small
-feature set, opinionated tooling, and a strict emphasis on readability and maintainability.
+complex dependency management and hard-to-reason-about concurrency. The result is a language with a small
+feature set, opinionated tooling and a strict emphasis on readability and maintainability.
 
 ## Design goals
 
 - **Clarity.** There is usually one idiomatic way to write something. Formatting is standardized with `gofmt`.
 - **Fast iteration.** Compilation is fast enough to feel interactive, even in large repositories.
 - **Concurrency as a first-class feature.** Goroutines and channels make concurrent code approachable.
-- **Batteries included.** Testing, formatting, profiling, HTTP, JSON, and cryptography ship with Go.
+- **Batteries included.** Testing, formatting, profiling, HTTP, JSON and cryptography ship with Go.
 - **Long-term compatibility.** The Go 1 compatibility promise protects existing code.
 
 ## Strengths
@@ -26,7 +26,7 @@ feature set, opinionated tooling, and a strict emphasis on readability and maint
 ### Simplicity and readability
 
 Go's syntax is intentionally small. There are no classes, no inheritance, no ternary operator, no exceptions,
-and no method overloading. Instead you get structs, interfaces, multiple return values, and explicit error
+and no method overloading. Instead you get structs, interfaces, multiple return values and explicit error
 handling. The payoff is code that looks familiar across teams.
 
 ```go
@@ -56,7 +56,7 @@ func main() {
 
 ### Fast builds and fast binaries
 
-Go compiles to native machine code. Build times are measured in seconds even for large services, and the
+Go compiles to native machine code. Build times are measured in seconds even for large services and the
 resulting binary starts instantly compared to JVM or Python runtimes.
 
 ### Concurrency built into the language
@@ -91,7 +91,7 @@ func main() {
 
 ### A serious standard library
 
-An HTTP server with routing, JSON encoding, timeouts, and graceful shutdown requires **zero** third-party
+An HTTP server with routing, JSON encoding, timeouts and graceful shutdown requires **zero** third-party
 packages:
 
 ```go
@@ -142,13 +142,13 @@ func main() {
 ### Tooling and deployment
 
 The `go` command provides building, testing, benchmarking, fuzzing, coverage, profiling, dependency
-management, documentation, and code generation. Deployment is a static binary, which makes container images
+management, documentation and code generation. Deployment is a static binary, which makes container images
 tiny (often based on `scratch` or `distroless`) and eliminates runtime version mismatches.
 
 ### A healthy ecosystem
 
 Go's ecosystem favors small, composable libraries. Projects like Docker, Kubernetes, Prometheus, Terraform,
-etcd, and Caddy are written in Go, and many of their libraries are reusable in your own services.
+etcd and Caddy are written in Go and many of their libraries are reusable in your own services.
 
 ## Trade-offs and limitations
 
@@ -162,7 +162,7 @@ No language is perfect. Be aware of these considerations:
 | Data science / ML | Smaller ecosystem than Python's; libraries are less mature |
 | Metaprogramming | No macros or annotations; relies on code generation (`go generate`) |
 | Memory control | Garbage-collected; manual memory layout tuning is limited compared to Rust or C++ |
-| Runtime panics | Nil map writes, nil pointer dereferences, and slice bounds errors remain possible |
+| Runtime panics | Nil map writes, nil pointer dereferences and slice bounds errors remain possible |
 
 ## When to choose Go
 
@@ -170,7 +170,7 @@ Go is an excellent fit when you need:
 
 - Networked services and APIs with predictable latency and easy deployment.
 - CLI tools distributed as a single binary.
-- Infrastructure, DevOps, and platform engineering tooling.
+- Infrastructure, DevOps and platform engineering tooling.
 - Concurrent data or message processing pipelines.
 - A codebase many engineers will read and maintain over years.
 
@@ -197,16 +197,16 @@ The comparison is about defaults and trade-offs, not superiority: each language 
 
 - **Bringing OOP patterns wholesale.** Avoid deep hierarchies and unnecessary interfaces; write small,
   concrete types and introduce interfaces where behavior varies.
-- **Treating goroutines as free.** Goroutines are cheap, not free — always manage their lifecycle and avoid
+- **Treating goroutines as free.** Goroutines are cheap, not free: always manage their lifecycle and avoid
   leaks. See [Goroutines](/docs/concurrency/goroutines).
 - **Ignoring the standard library.** Adding a framework for something `net/http` already does well increases
   maintenance cost.
-- **Skipping error checks.** Handle, wrap, or return errors — never discard them silently.
+- **Skipping error checks.** Handle, wrap or return errors: never discard them silently.
 
 ## Best practices
 
 - Start with the standard library and add dependencies only when they provide clear value.
-- Use `gofmt`, `go vet`, and `go test -race` in CI from day one.
+- Use `gofmt`, `go vet` and `go test -race` in CI from day one.
 - Keep interfaces small and define them where they are consumed.
 - Design packages around domain responsibilities, not technical layers.
 

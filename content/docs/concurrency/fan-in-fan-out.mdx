@@ -1,6 +1,6 @@
 ---
 title: "Fan-In and Fan-Out"
-description: "Distribute work across multiple goroutines with fan-out, merge results with fan-in, and preserve safety and cancellation."
+description: "Distribute work across multiple goroutines with fan-out, merge results with fan-in and preserve safety and cancellation."
 ---
 
 Fan-out and fan-in are complementary concurrency patterns. **Fan-out** distributes work from one source across
@@ -16,8 +16,8 @@ producer ─▶ jobs├──▶ worker 2 ──┼──▶ merged results ─�
      fan-out                    fan-in
 ```
 
-- **Fan-out** — start N workers reading from the same channel. Each item is handled by exactly one worker.
-- **Fan-in** — start N producers and merge their outputs into one channel, usually with one goroutine per input
+- **Fan-out**: start N workers reading from the same channel. Each item is handled by exactly one worker.
+- **Fan-in**: start N producers and merge their outputs into one channel, usually with one goroutine per input
   and a `sync.WaitGroup` that closes the merged channel when all inputs finish.
 
 Fan-in alone is useful when several independent producers generate data (for example, multiple API clients or
@@ -55,7 +55,7 @@ and then closes the merged output channel.
 ### Ordering
 
 Fan-in with multiple concurrent producers does not preserve global order. If order matters, attach sequence
-numbers and reorder downstream, or avoid concurrency for that stage.
+numbers and reorder downstream or avoid concurrency for that stage.
 
 ## Syntax and API
 
@@ -189,7 +189,7 @@ func main() {
 }
 ```
 
-`merge` accepts receive-only channels, starts one forwarder per input, and closes the output only after every
+`merge` accepts receive-only channels, starts one forwarder per input and closes the output only after every
 input is exhausted and every forwarder has returned.
 
 ### Combined fan-out/fan-in with context cancellation
@@ -290,11 +290,11 @@ exit and avoids goroutine leaks; the final error is then read from the buffered 
 
 ## Real-world use cases
 
-- **Parallel HTTP requests** — fan out requests to N workers, fan in responses for aggregation.
-- **Search aggregation** — query multiple backends concurrently and merge ranked results.
-- **Map-reduce style processing** — distribute chunks to workers, merge partial counts.
-- **Log/metrics collection** — merge events from multiple producers into a single stream processor.
-- **Multi-source data ingestion** — combine files, queues, or feeds into one pipeline.
+- **Parallel HTTP requests**: fan out requests to N workers, fan in responses for aggregation.
+- **Search aggregation**: query multiple backends concurrently and merge ranked results.
+- **Map-reduce style processing**: distribute chunks to workers, merge partial counts.
+- **Log/metrics collection**: merge events from multiple producers into a single stream processor.
+- **Multi-source data ingestion**: combine files, queues or feeds into one pipeline.
 
 ## Common mistakes
 

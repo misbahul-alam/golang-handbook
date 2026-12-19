@@ -1,11 +1,11 @@
 ---
 title: "IO"
-description: "Master Go's Reader and Writer interfaces, stream data without loading it all in memory, and handle EOF and closing correctly."
+description: "Master Go's Reader and Writer interfaces, stream data without loading it all in memory and handle EOF and closing correctly."
 ---
 
-The `io` package defines the fundamental interfaces for byte streams: `Reader`, `Writer`, `Closer`, and `Seeker`. Almost
+The `io` package defines the fundamental interfaces for byte streams: `Reader`, `Writer`, `Closer` and `Seeker`. Almost
 every package that moves data speaks these interfaces, which is why a function that accepts an `io.Reader` works with
-files, network connections, in-memory buffers, compressed streams, and HTTP bodies without changes.
+files, network connections, in-memory buffers, compressed streams and HTTP bodies without changes.
 
 ## Overview
 
@@ -100,7 +100,7 @@ func main() {
 
 ## Copying and composing streams
 
-`io.Copy` moves data from a reader to a writer using a small internal buffer, and it uses fast paths such as
+`io.Copy` moves data from a reader to a writer using a small internal buffer and it uses fast paths such as
 `WriterTo`/`ReaderFrom` when available. `io.CopyN` copies at most N bytes. `io.CopyBuffer` lets you supply the buffer
 when you need control over allocation.
 
@@ -206,7 +206,7 @@ func main() {
 ## Seeking
 
 `Seeker` is implemented by files and by `bytes.Reader` and `strings.Reader`. The `whence` argument uses the constants
-`io.SeekStart`, `io.SeekCurrent`, and `io.SeekEnd`. Seeking is not available on network streams or pipes.
+`io.SeekStart`, `io.SeekCurrent` and `io.SeekEnd`. Seeking is not available on network streams or pipes.
 
 ```go
 package main
@@ -272,12 +272,12 @@ func main() {
 }
 ```
 
-In real handlers the body is an `io.ReadCloser` from `http.Request`, and the limit protects memory and disk. A related
-idiom is `io.Pipe`: one goroutine writes generated data, another reads it, and closing the writer signals EOF.
+In real handlers the body is an `io.ReadCloser` from `http.Request` and the limit protects memory and disk. A related
+idiom is `io.Pipe`: one goroutine writes generated data, another reads it and closing the writer signals EOF.
 
 <Callout type="info" title="Reader is an interface, not a buffer">
 A function that takes `io.Reader` should not assume it can read twice. If you need multiple passes, buffer the data
-yourself, seek back, or accept a factory that returns a fresh reader.
+yourself, seek back or accept a factory that returns a fresh reader.
 </Callout>
 
 ## Common mistakes
@@ -294,13 +294,13 @@ yourself, seek back, or accept a factory that returns a fresh reader.
 
 ## Best practices
 
-- Accept the narrowest interface you need: `io.Reader`, `io.Writer`, or `io.ReadCloser`.
+- Accept the narrowest interface you need: `io.Reader`, `io.Writer` or `io.ReadCloser`.
 - Return concrete types from constructors, accept interfaces in parameters.
 - Always limit reads from external sources; combine `http.MaxBytesReader` with `io.LimitReader`.
 - Propagate `Close` errors for writers and use `defer` for readers.
 - Use `io.Copy` instead of hand-written read/write loops.
 - Prefer `io.Discard` over a custom no-op writer.
-- Document whether a function consumes, closes, or buffers the reader it receives.
+- Document whether a function consumes, closes or buffers the reader it receives.
 
 ## Related topics
 
@@ -308,7 +308,7 @@ yourself, seek back, or accept a factory that returns a fresh reader.
   links={[
     { title: 'OS', href: '/docs/standard-library/os', description: 'Files and standard streams that implement these interfaces.' },
     { title: 'Bufio', href: '/docs/standard-library/bufio', description: 'Buffering and line-oriented reading on top of io.Reader.' },
-    { title: 'Bytes', href: '/docs/standard-library/bytes', description: 'In-memory readers, writers, and buffers.' },
+    { title: 'Bytes', href: '/docs/standard-library/bytes', description: 'In-memory readers, writers and buffers.' },
     { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'Request and response bodies as streams.' },
     { title: 'Strings', href: '/docs/standard-library/strings', description: 'String readers and builders used in examples.' },
   ]}

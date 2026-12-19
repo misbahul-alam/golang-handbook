@@ -1,11 +1,11 @@
 ---
 title: "Regexp"
-description: "Compile RE2 regular expressions once, validate and extract text, replace safely, and know the syntax limits of Go's regexp package."
+description: "Compile RE2 regular expressions once, validate and extract text, replace safely and know the syntax limits of Go's regexp package."
 ---
 
 `regexp` implements regular expressions using the RE2 engine. Matching runs in time linear in the size of the input, so
 there is no catastrophic backtracking. The cost of that guarantee is a few features missing compared with
-backtracking engines such as PCRE or Python's `re`: no lookahead, no lookbehind, and no backreferences.
+backtracking engines such as PCRE or Python's `re`: no lookahead, no lookbehind and no backreferences.
 
 ## Overview
 
@@ -45,14 +45,14 @@ Go's RE2 syntax is mostly Perl-compatible for the common constructs:
 | `(?i)`, `(?m)`, `(?s)`, `(?U)` | Flag settings inside the pattern |
 
 `^` and `$` anchor to the whole text by default, not to each line. Add `(?m)` to enable multiline anchors. `.` does not
-match a newline unless you enable `(?s)`. `\d`, `\w`, and `\b` are ASCII-only; use `\p{Nd}` or other Unicode properties for
+match a newline unless you enable `(?s)`. `\d`, `\w` and `\b` are ASCII-only; use `\p{Nd}` or other Unicode properties for
 Unicode text.
 
 ## Validation and extraction
 
 `MatchString` is unanchored: it reports whether the pattern matches **anywhere** in the string. For full-string validation,
 anchor the pattern with `^` and `$` (or `\A` and `\z`). Use `FindStringSubmatch` to get the full match plus capture
-groups, and `FindAllStringSubmatch` with `-1` to get every match.
+groups and `FindAllStringSubmatch` with `-1` to get every match.
 
 ```go
 package main
@@ -76,7 +76,7 @@ func main() {
 }
 ```
 
-`FindAllString(s, n)` returns at most `n` matches; `n == -1` returns all, and `n == 0` returns nil. `FindStringSubmatch`
+`FindAllString(s, n)` returns at most `n` matches; `n == -1` returns all and `n == 0` returns nil. `FindStringSubmatch`
 returns `nil` when there is no match, so index the result only after checking. Optional or non-participating groups appear
 as empty strings in the result, not as absent slots.
 
@@ -115,8 +115,8 @@ bytes are treated as U+FFFD during matching. Offsets are always byte offsets.
 ## Replacing text
 
 `ReplaceAllString` treats `$` in the replacement as a capture reference. `$1` and `${1}` are the first group, `$name` refers
-to a named group, and `$$` inserts a literal dollar sign. Use `ReplaceAllLiteralString` when the replacement may contain
-dollar signs, or `ReplaceAllStringFunc` when the replacement depends on the matched text.
+to a named group and `$$` inserts a literal dollar sign. Use `ReplaceAllLiteralString` when the replacement may contain
+dollar signs or `ReplaceAllStringFunc` when the replacement depends on the matched text.
 
 ```go
 package main
@@ -201,16 +201,16 @@ RE2 runs a finite-state machine and guarantees linear time in the input length. 
 linear in the pattern size, with repetition counts capped at 1000 per `{n,m}`. That makes `regexp` safe on untrusted input
 in a way backtracking engines are not, but regular expressions are still slower than direct string operations.
 
-- Prefer `strings.Contains`, `HasPrefix`, `HasSuffix`, `Index`, `Cut`, and `Split` when they express the rule.
+- Prefer `strings.Contains`, `HasPrefix`, `HasSuffix`, `Index`, `Cut` and `Split` when they express the rule.
 - Compile patterns once in a package-level variable. Compiling a pattern on every request is expensive.
-- Use `bytes` regexp methods for byte slices, or `FindStringIndex` to avoid allocations.
+- Use `bytes` regexp methods for byte slices or `FindStringIndex` to avoid allocations.
 - Anchor patterns used for validation; unanchored patterns scan the entire input.
-- For parsing structured formats such as JSON, XML, CSV, URLs, or HTML, use the dedicated parser instead of a regex.
-- Bound the size of inputs you match against, and cache compiled patterns per configuration value if patterns are dynamic.
+- For parsing structured formats such as JSON, XML, CSV, URLs or HTML, use the dedicated parser instead of a regex.
+- Bound the size of inputs you match against and cache compiled patterns per configuration value if patterns are dynamic.
 
 <Callout type="warn" title="No lookaround or backreferences">
-Patterns such as `(?!foo)`, `(?<=bar)`, and `(a)\1` fail to compile with `regexp.Compile`. Rewrite them with explicit
-alternation, by finding matches and checking context in Go code, or by using a different parser. This restriction is what
+Patterns such as `(?!foo)`, `(?<=bar)` and `(a)\1` fail to compile with `regexp.Compile`. Rewrite them with explicit
+alternation, by finding matches and checking context in Go code or by using a different parser. This restriction is what
 makes matching linear-time.
 </Callout>
 
@@ -232,10 +232,10 @@ makes matching linear-time.
 - Keep patterns named and documented: `var versionRe = regexp.MustCompile(...)`.
 - Use `MustCompile` only for constant patterns; return an error for configuration-driven patterns.
 - Validate with anchors and report failures with the field name, not just "invalid format".
-- Prefer capture groups with names, and look up indexes once with `SubexpIndex`.
-- Use `ReplaceAllStringFunc` when replacements need lookups, formatting, or escaping.
+- Prefer capture groups with names and look up indexes once with `SubexpIndex`.
+- Use `ReplaceAllStringFunc` when replacements need lookups, formatting or escaping.
 - Keep regular expressions shallow and readable; complex patterns deserve comments and tests.
-- Test patterns with a table of positive, negative, and edge-case inputs.
+- Test patterns with a table of positive, negative and edge-case inputs.
 
 ## Related topics
 

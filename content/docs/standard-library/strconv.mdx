@@ -3,7 +3,7 @@ title: "strconv"
 description: "Convert between strings and numbers in Go with strconv: Itoa, Atoi, ParseInt, ParseFloat, Quote, error handling and base conversions."
 ---
 
-`strconv` converts between strings and the basic Go types: integers, floats, booleans. It is the package behind every configuration parser, query-string decoder, and command-line flag. It is also considerably faster than `fmt` for single-value conversions because it avoids reflection and format parsing.
+`strconv` converts between strings and the basic Go types: integers, floats, booleans. It is the package behind every configuration parser, query-string decoder and command-line flag. It is also considerably faster than `fmt` for single-value conversions because it avoids reflection and format parsing.
 
 ## Overview
 
@@ -18,11 +18,11 @@ The package splits into four groups:
 | Boolean | `FormatBool`, `ParseBool`, `AppendBool` |
 | Quoting | `Quote`, `QuoteToASCII`, `QuoteRune`, `Unquote`, `UnquoteChar`, `AppendQuote` |
 
-`Atoi` and `Itoa` are shortcuts for the common decimal, machine-word-sized case. `FormatInt` and `ParseInt` take an explicit base, which is what you need for hex identifiers, binary flags, or protocol fields.
+`Atoi` and `Itoa` are shortcuts for the common decimal, machine-word-sized case. `FormatInt` and `ParseInt` take an explicit base, which is what you need for hex identifiers, binary flags or protocol fields.
 
 ## Integers
 
-`ParseInt(s, base, bitSize)` returns an `int64` and accepts bases from 2 to 36. A base of `0` means "infer from the prefix": `0x` for hex, `0o` for octal, `0b` for binary, and a leading `0` for octal. `bitSize` (0, 8, 16, 32, 64) bounds the result; 0 means `int`.
+`ParseInt(s, base, bitSize)` returns an `int64` and accepts bases from 2 to 36. A base of `0` means "infer from the prefix": `0x` for hex, `0o` for octal, `0b` for binary and a leading `0` for octal. `bitSize` (0, 8, 16, 32, 64) bounds the result; 0 means `int`.
 
 ```go title="main.go"
 package main
@@ -78,7 +78,7 @@ func main() {
 }
 ```
 
-On range errors the returned value is the closest representable number (`math.MaxInt64`, `math.MaxInt8`, and so on), not zero. Check the error before using the value.
+On range errors the returned value is the closest representable number (`math.MaxInt64`, `math.MaxInt8` and so on), not zero. Check the error before using the value.
 
 ## Floats
 
@@ -122,11 +122,11 @@ func main() {
 }
 ```
 
-`ParseFloat` accepts `"NaN"`, `"Inf"`, and `"+Inf"`. Overflow yields `±Inf` together with `ErrRange`, so a check of `math.IsInf` alone is not enough to detect bad input.
+`ParseFloat` accepts `"NaN"`, `"Inf"` and `"+Inf"`. Overflow yields `±Inf` together with `ErrRange`, so a check of `math.IsInf` alone is not enough to detect bad input.
 
 ## Quoting and unquoting
 
-`strconv.Quote` produces a double-quoted Go string literal with escapes. `Unquote` reverses it, accepting double-quoted, back-quoted, and single-quoted forms. This pair is useful for logs, debugging output, and generating Go source.
+`strconv.Quote` produces a double-quoted Go string literal with escapes. `Unquote` reverses it, accepting double-quoted, back-quoted and single-quoted forms. This pair is useful for logs, debugging output and generating Go source.
 
 ```go title="main.go"
 package main
@@ -157,7 +157,7 @@ func main() {
 
 ## Handling errors
 
-Parse failures return a `*strconv.NumError` that records the function name, the offending input, and the underlying cause: `ErrSyntax` for malformed input, `ErrRange` for values outside the target type. Both are exposed as sentinels, so `errors.Is` works without a type assertion.
+Parse failures return a `*strconv.NumError` that records the function name, the offending input and the underlying cause: `ErrSyntax` for malformed input, `ErrRange` for values outside the target type. Both are exposed as sentinels, so `errors.Is` works without a type assertion.
 
 ```go title="main.go"
 package main
@@ -189,7 +189,7 @@ Do not match on the error string. `errors.Is(err, strconv.ErrRange)` and `errors
 
 ## Performance: append instead of format
 
-Every `strconv.Itoa` and `FormatFloat` call allocates a string. The `Append*` family writes into an existing byte slice, which makes them suitable for building JSON-like payloads, CSV rows, or protocol frames in hot paths.
+Every `strconv.Itoa` and `FormatFloat` call allocates a string. The `Append*` family writes into an existing byte slice, which makes them suitable for building JSON-like payloads, CSV rows or protocol frames in hot paths.
 
 ```go title="main.go"
 package main
@@ -215,7 +215,7 @@ func main() {
 }
 ```
 
-As a rule of thumb, `strconv` is several times faster than `fmt.Sprintf("%d", n)` for a single value and allocates once instead of twice. `fmt` remains the right choice when you need padding, alignment, or several values in one string.
+As a rule of thumb, `strconv` is several times faster than `fmt.Sprintf("%d", n)` for a single value and allocates once instead of twice. `fmt` remains the right choice when you need padding, alignment or several values in one string.
 
 ## Common mistakes
 

@@ -1,13 +1,13 @@
 ---
 title: "sync/atomic"
-description: "Reference for Go's sync/atomic package: typed atomics, Pointer, Value, CompareAndSwap, Add, Load and Store, and memory ordering basics."
+description: "Reference for Go's sync/atomic package: typed atomics, Pointer, Value, CompareAndSwap, Add, Load and Store and memory ordering basics."
 ---
 
-The `sync/atomic` package provides low-level atomic memory operations on integers, booleans, pointers, and values. Since Go 1.19 the package exposes typed wrappers such as `atomic.Int64` and `atomic.Pointer[T]` that remove the unsafe casts and alignment pitfalls of the older function-based API.
+The `sync/atomic` package provides low-level atomic memory operations on integers, booleans, pointers and values. Since Go 1.19 the package exposes typed wrappers such as `atomic.Int64` and `atomic.Pointer[T]` that remove the unsafe casts and alignment pitfalls of the older function-based API.
 
 ## Overview
 
-Atomic operations are indivisible: another goroutine sees either the old value or the new one, never a partial result. They are the building blocks for counters, flags, and lock-free publication of immutable data. They are not a replacement for a mutex when an invariant spans several fields.
+Atomic operations are indivisible: another goroutine sees either the old value or the new one, never a partial result. They are the building blocks for counters, flags and lock-free publication of immutable data. They are not a replacement for a mutex when an invariant spans several fields.
 
 | Type | Since | Methods |
 | --- | --- | --- |
@@ -17,13 +17,13 @@ Atomic operations are indivisible: another goroutine sees either the old value o
 | `atomic.Pointer[T]` | 1.19 | `Load`, `Store`, `Swap`, `CompareAndSwap` |
 | `atomic.Value` | 1.4 | `Load`, `Store`, `Swap`, `CompareAndSwap` (1.17) |
 
-The package also keeps the original function forms: `atomic.AddInt64(&n, 1)`, `atomic.LoadPointer(&p)`, `atomic.CompareAndSwapInt32(&n, old, new)`, and so on. Prefer the typed wrappers in new code: they are type-safe, cannot be misaligned, and avoid converting pointers to `unsafe.Pointer` and `uintptr`.
+The package also keeps the original function forms: `atomic.AddInt64(&n, 1)`, `atomic.LoadPointer(&p)`, `atomic.CompareAndSwapInt32(&n, old, new)` and so on. Prefer the typed wrappers in new code: they are type-safe, cannot be misaligned and avoid converting pointers to `unsafe.Pointer` and `uintptr`.
 
-The zero value of every typed wrapper is ready to use: `atomic.Int64{}` holds 0, `atomic.Bool{}` holds false, and `atomic.Pointer[T]{}` holds nil. Like `sync` types, atomic values must not be copied after first use; `go vet` reports copies.
+The zero value of every typed wrapper is ready to use: `atomic.Int64{}` holds 0, `atomic.Bool{}` holds false and `atomic.Pointer[T]{}` holds nil. Like `sync` types, atomic values must not be copied after first use; `go vet` reports copies.
 
 ## Counters and flags
 
-`Add` returns the new value, `Swap` returns the previous value, and `CompareAndSwap(old, new)` replaces the value only if it currently equals `old`, reporting whether the swap happened.
+`Add` returns the new value, `Swap` returns the previous value and `CompareAndSwap(old, new)` replaces the value only if it currently equals `old`, reporting whether the swap happened.
 
 ```go title="main.go"
 package main
@@ -100,7 +100,7 @@ func main() {
 }
 ```
 
-Exactly one goroutine prints its leader message, and `wins.Load()` is always 1. The same trick works for "claim this job once" logic when you do not need to wait for the winner.
+Exactly one goroutine prints its leader message and `wins.Load()` is always 1. The same trick works for "claim this job once" logic when you do not need to wait for the winner.
 
 ## Atomic pointers
 
@@ -176,11 +176,11 @@ func main() {
 }
 ```
 
-`atomic.Pointer[T]` is generally preferable to `atomic.Value`: it is type-safe, and readers do not need a type assertion.
+`atomic.Pointer[T]` is generally preferable to `atomic.Value`: it is type-safe and readers do not need a type assertion.
 
 ## CompareAndSwap loops
 
-When an update depends on the current value, read it, compute the new value, and retry until `CompareAndSwap` succeeds. For a counter, `Add` is simpler and always correct; the loop is for computed values such as a running maximum.
+When an update depends on the current value, read it, compute the new value and retry until `CompareAndSwap` succeeds. For a counter, `Add` is simpler and always correct; the loop is for computed values such as a running maximum.
 
 ```go title="main.go"
 package main
@@ -251,7 +251,7 @@ In this sketch, `ready` is an `atomic.Bool` and `config` is an ordinary variable
 
 - Use the typed wrappers (`atomic.Int64`, `atomic.Bool`, `atomic.Pointer[T]`) rather than the function forms.
 - Reserve atomics for a single independent word: metrics counters, stop flags, immutable snapshot pointers.
-- Use `Add` for counters, `Swap` for take-and-replace, and `CompareAndSwap` only when the update is conditional.
+- Use `Add` for counters, `Swap` for take-and-replace and `CompareAndSwap` only when the update is conditional.
 - Keep atomics unexported and expose methods so callers cannot copy or misuse them.
 - Do not embed atomic wrappers in structs that are copied; use pointer receivers for methods that modify them.
 - Benchmark before choosing atomics over a mutex; uncontended mutexes are fast and far easier to reason about.

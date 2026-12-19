@@ -3,13 +3,13 @@ title: "strings"
 description: "Search, split, join and build Go strings efficiently with strings.Builder, strings.Reader and the core string functions."
 ---
 
-The `strings` package is the workhorse for text processing in Go. It provides searching, splitting, trimming, case conversion, and two types — `Builder` and `Reader` — that connect strings to the `io` interfaces without copying.
+The `strings` package is the workhorse for text processing in Go. It provides searching, splitting, trimming, case conversion and two types (`Builder` and `Reader`) that connect strings to the `io` interfaces without copying.
 
 ## Overview
 
 A Go `string` is an immutable sequence of bytes, conventionally UTF-8. Because it is immutable, every "modifying" operation returns a new string; the original is never changed. This has two consequences:
 
-- Concatenation with `+=` in a loop allocates a new string each time — quadratic work.
+- Concatenation with `+=` in a loop allocates a new string each time: quadratic work.
 - Functions such as `strings.ToUpper` always allocate, even when the input is already upper case.
 
 The package operates on bytes for searching and splitting (`strings.Index`, `strings.Split`), but case conversion and trimming are Unicode-aware.
@@ -62,7 +62,7 @@ func main() {
 
 ## strings.Builder
 
-`strings.Builder` accumulates text with amortized linear cost. Its zero value is ready to use, and `String()` returns the accumulated bytes without copying.
+`strings.Builder` accumulates text with amortized linear cost. Its zero value is ready to use and `String()` returns the accumulated bytes without copying.
 
 | Method | Purpose |
 | --- | --- |
@@ -75,7 +75,7 @@ func main() {
 | `Reset()` | clear, keeping the buffer for reuse |
 | `String()` | return the accumulated string |
 
-A `Builder` must not be copied after first use. Pass it by pointer, and do not store it in a struct that gets copied.
+A `Builder` must not be copied after first use. Pass it by pointer and do not store it in a struct that gets copied.
 
 ```go title="main.go"
 package main
@@ -121,7 +121,7 @@ The `Grow` call is an optimization, not a requirement: it avoids repeated reallo
 
 ## strings.Reader
 
-`strings.Reader` adapts a string to `io.Reader`, `io.ByteReader`, `io.RuneReader`, `io.Seeker`, and `io.WriterTo`. It is the standard way to feed in-memory text to anything that expects a reader — `bufio.Scanner`, `json.Decoder`, `http.NewRequest`, `io.Copy`.
+`strings.Reader` adapts a string to `io.Reader`, `io.ByteReader`, `io.RuneReader`, `io.Seeker` and `io.WriterTo`. It is the standard way to feed in-memory text to anything that expects a reader: `bufio.Scanner`, `json.Decoder`, `http.NewRequest`, `io.Copy`.
 
 ```go title="main.go"
 package main
@@ -262,9 +262,9 @@ func main() {
 - Preallocate with `Builder.Grow` when the output size is known or easy to bound.
 - Prefer `strings.Builder` for building strings and `bytes.Buffer` when you also need to read or want `io.Reader`.
 - Use `strings.Clone` before keeping a small substring of a very large string alive.
-- Remember that trimming functions return a slice of the original string; the backing array stays alive.
+- Trimming functions return a slice of the original string, so the backing array stays alive.
 - Use `strings.Map` for rune-by-rune transformations and `strings.NewReplacer` for many literal substitutions.
-- Go 1.24 added iterator variants such as `strings.SplitSeq`, `FieldsSeq`, and `Lines`; use them to avoid allocating intermediate slices when ranging over large text.
+- Go 1.24 added iterator variants such as `strings.SplitSeq`, `FieldsSeq` and `Lines`; use them to avoid allocating intermediate slices when ranging over large text.
 
 ## Related topics
 

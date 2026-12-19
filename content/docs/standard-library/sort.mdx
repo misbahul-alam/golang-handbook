@@ -1,11 +1,11 @@
 ---
 title: "Sort"
-description: "Sort slices with slices.SortFunc and cmp, use the classic sort.Interface and search helpers, and keep ordering stable when it matters."
+description: "Sort slices with slices.SortFunc and cmp, use the classic sort.Interface and search helpers and keep ordering stable when it matters."
 ---
 
-`sort` is the original sorting package, built around the `sort.Interface` methods `Len`, `Less`, and `Swap`. Since Go
-1.21, the generic `slices` package offers `slices.Sort`, `slices.SortFunc`, and `slices.SortStableFunc`, which are
-type-safe, faster, and the preferred choice for new code. This page covers both and explains when the older API still
+`sort` is the original sorting package, built around the `sort.Interface` methods `Len`, `Less` and `Swap`. Since Go
+1.21, the generic `slices` package offers `slices.Sort`, `slices.SortFunc` and `slices.SortStableFunc`, which are
+type-safe, faster and the preferred choice for new code. This page covers both and explains when the older API still
 makes sense.
 
 ## Overview
@@ -19,8 +19,8 @@ makes sense.
 | Binary search | `slices.BinarySearch`, `slices.BinarySearchFunc` | `sort.Search`, `sort.SearchInts` |
 | Reversed order | `slices.Reverse`, negate the comparator | `sort.Reverse` |
 
-`slices.Sort` handles `[]int`, `[]string`, `[]float64`, and any slice whose element type is ordered. It is not stable.
-`slices.SortFunc` takes a comparator that returns a negative number, zero, or a positive number, which matches
+`slices.Sort` handles `[]int`, `[]string`, `[]float64` and any slice whose element type is ordered. It is not stable.
+`slices.SortFunc` takes a comparator that returns a negative number, zero or a positive number, which matches
 `cmp.Compare`.
 
 ## Sorting ordered slices
@@ -70,7 +70,7 @@ func main() {
 }
 ```
 
-`cmp.Compare` returns `-1`, `0`, or `+1` for ordered types. For floats, `cmp.Compare` orders NaN before all other values
+`cmp.Compare` returns `-1`, `0` or `+1` for ordered types. For floats, `cmp.Compare` orders NaN before all other values
 and treats NaN as equal to NaN, which keeps the comparator consistent. `cmp.Or` returns its first non-zero argument, which
 makes multi-key comparators concise: sort by last name, then first name, then age.
 
@@ -80,7 +80,7 @@ writing custom branches. For a simple reversal of an ordered slice, `slices.Reve
 ## Stable versus unstable sorting
 
 An unstable sort may reorder elements that compare equal. A stable sort preserves their original relative order. The
-distinction matters when data is already ordered by a secondary key, or when the output is shown to users.
+distinction matters when data is already ordered by a secondary key or when the output is shown to users.
 
 ```go
 package main
@@ -124,7 +124,7 @@ func main() {
 }
 ```
 
-The stable version keeps `write docs` before `review PR`, and `fix bug` before `deploy`, because those pairs compare
+The stable version keeps `write docs` before `review PR` and `fix bug` before `deploy`, because those pairs compare
 equal. `slices.SortFunc` uses pattern-defeating quicksort and is usually faster; `slices.SortStableFunc` uses a
 merge-based algorithm and allocates a temporary buffer for larger inputs.
 
@@ -165,8 +165,8 @@ func main() {
 }
 ```
 
-The `sort.Slice`, `sort.SliceStable`, and `sort.SliceIsSorted` helpers avoid defining a type by accepting a `less(i, j
-int) bool` closure. They use reflection, panic if the argument is not a slice, and are easy to get wrong when the closure
+The `sort.Slice`, `sort.SliceStable` and `sort.SliceIsSorted` helpers avoid defining a type by accepting a `less(i, j
+int) bool` closure. They use reflection, panic if the argument is not a slice and are easy to get wrong when the closure
 captures the wrong variable. Prefer `slices.SortFunc` in new code; reach for `sort.Slice` only when maintaining older
 code or when a quick, local sort is clearer.
 
@@ -224,7 +224,7 @@ existing API. Both packages sort in place and both document that the ordering mu
 comparator that is inconsistent (for example, `Less` returning true for equal elements) produces unspecified results.
 
 <Callout type="info" title="Sorting map keys">
-Maps have no order. To sort a map's keys, collect them into a slice, sort the slice, and index the map in that order. In
+Maps have no order. To sort a map's keys, collect them into a slice, sort the slice and index the map in that order. In
 Go 1.23 and later, `slices.Sorted(maps.Keys(m))` returns a sorted slice of keys in one call.
 </Callout>
 

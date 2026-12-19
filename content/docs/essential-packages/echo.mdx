@@ -1,9 +1,9 @@
 ---
 title: "Echo"
-description: "Use Echo v4 for routing, middleware, request binding, validation, and structured HTTP error handling in Go APIs."
+description: "Use Echo v4 for routing, middleware, request binding, validation and structured HTTP error handling in Go APIs."
 ---
 
-Echo is a focused HTTP framework for Go with an expressive router, a middleware pipeline, and handlers that return errors instead of writing them inline. It keeps the standard library request and response types accessible through `echo.Context`, which makes it easy to integrate with `net/http`-based tooling while still getting binding, validation, and centralized error handling.
+Echo is a focused HTTP framework for Go with an expressive router, a middleware pipeline and handlers that return errors instead of writing them inline. It keeps the standard library request and response types accessible through `echo.Context`, which makes it easy to integrate with `net/http`-based tooling while still getting binding, validation and centralized error handling.
 
 <PackageCard
   name="Echo"
@@ -23,9 +23,9 @@ Echo's design differs from Gin in one important way: handlers have the signature
 func(c echo.Context) error
 ```
 
-Returning an error moves failure handling into one place, the `HTTPErrorHandler`. A handler can `return echo.NewHTTPError(http.StatusNotFound, "user not found")` and Echo will serialize it, or return any other error and let a custom handler decide the status code and body.
+Returning an error moves failure handling into one place, the `HTTPErrorHandler`. A handler can `return echo.NewHTTPError(http.StatusNotFound, "user not found")` and Echo will serialize it or return any other error and let a custom handler decide the status code and body.
 
-The router supports static routes, `:param` path parameters, and `*` wildcards. Route groups share a prefix and a middleware stack. Middleware is a function that wraps an `echo.HandlerFunc`:
+The router supports static routes, `:param` path parameters and `*` wildcards. Route groups share a prefix and a middleware stack. Middleware is a function that wraps an `echo.HandlerFunc`:
 
 ```go
 type MiddlewareFunc func(next HandlerFunc) HandlerFunc
@@ -56,7 +56,7 @@ Echo's minimum Go version is declared in the `go.mod` of the repository and can 
 | `c.Response()` | The `*echo.Response` writer |
 | `c.Param("id")` | Path parameter |
 | `c.QueryParam("q")` | Query parameter |
-| `c.Bind(&dst)` | Bind path, query, and body data |
+| `c.Bind(&dst)` | Bind path, query and body data |
 | `c.Validate(&dst)` | Run the registered validator |
 | `c.JSON(status, v)` | Write a JSON response |
 | `c.NoContent(status)` | Write a status with no body |
@@ -91,7 +91,7 @@ return echo.NewHTTPError(http.StatusUnprocessableEntity, "email is invalid")
 
 ## Practical examples
 
-### Server with middleware, binding, and a custom error handler
+### Server with middleware, binding and a custom error handler
 
 ```go title="main.go"
 package main
@@ -366,9 +366,9 @@ Static routes are matched before wildcard routes in most setups, but keep prefix
 - The default binder does not enforce unknown-field rejection; use a decoder when strictness matters.
 - Echo's major version is part of the import path, so upgrades to v5 would require an import rewrite.
 - Middleware behaviour and defaults change across minor versions; read release notes.
-- The framework does not include an ORM, migrations, or dependency injection; you assemble those yourself.
+- The framework does not include an ORM, migrations or dependency injection; you assemble those yourself.
 
-## Comparison with Gin, chi, and net/http
+## Comparison with Gin, chi and net/http
 
 | Aspect | Echo | Gin | chi | net/http |
 | --- | --- | --- | --- | --- |
@@ -386,7 +386,7 @@ Echo and Gin occupy the same niche. Echo's error-returning handlers tend to prod
   links={[
     { title: 'Gin', href: '/docs/essential-packages/gin', description: 'Comparable framework with a custom context and binding tags.' },
     { title: 'chi', href: '/docs/essential-packages/chi', description: 'Minimal router that keeps http.Handler signatures.' },
-    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients, and the handler contract.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients and the handler contract.' },
     { title: 'Validator', href: '/docs/essential-packages/validator', description: 'Struct validation used by Echo request DTOs.' },
     { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Wrapping and inspecting errors with errors.Is and errors.As.' },
   ]}

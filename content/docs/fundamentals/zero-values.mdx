@@ -1,13 +1,13 @@
 ---
 title: "Zero Values"
-description: "Learn the zero value of every Go type, why zero-value-ready structs matter, and how to avoid nil map, slice, and interface pitfalls."
+description: "Learn the zero value of every Go type, why zero-value-ready structs matter and how to avoid nil map, slice and interface pitfalls."
 ---
 
 Go guarantees that every variable is initialized. When you declare a variable without a value, the compiler fills it with the zero value of its type. This design removes undefined behavior, but it also means `nil` shows up in predictable places. Understanding zero values is essential for writing APIs that are safe to use without extra setup.
 
 ## Overview
 
-The zero value is the value a variable holds when it is declared without an initializer, when a struct field is omitted, when a map lookup misses, or when a channel is closed and drained. It is always well defined and depends only on the type.
+The zero value is the value a variable holds when it is declared without an initializer, when a struct field is omitted, when a map lookup misses or when a channel is closed and drained. It is always well defined and depends only on the type.
 
 ```go
 package main
@@ -29,7 +29,7 @@ func main() {
 }
 ```
 
-The output is `"" 0 false [] map[] <nil>`. Note that printing a nil slice shows `[]` and a nil map shows `map[]`, even though both are `nil`.
+The output is `"" 0 false [] map[] <nil>`. Printing a nil slice shows `[]` and a nil map shows `map[]`, even though both are `nil`.
 
 ## Zero values by type
 
@@ -52,7 +52,7 @@ The output is `"" 0 false [] map[] <nil>`. Note that printing a nil slice shows 
 
 ## nil is not a universal empty value
 
-`nil` is a predeclared identifier that represents the zero value for pointer, slice, map, channel, function, and interface types. It is not a value of its own type, and it cannot be assigned to a numeric or string variable.
+`nil` is a predeclared identifier that represents the zero value for pointer, slice, map, channel, function and interface types. It is not a value of its own type and it cannot be assigned to a numeric or string variable.
 
 ```go
 package main
@@ -71,7 +71,7 @@ func main() {
 }
 ```
 
-A nil slice and an empty slice behave the same for `len`, `cap`, `range`, and `append`. A nil map and an empty map behave the same for reads, `len`, and `range`, but only the empty map accepts writes.
+A nil slice and an empty slice behave the same for `len`, `cap`, `range` and `append`. A nil map and an empty map behave the same for reads, `len` and `range`, but only the empty map accepts writes.
 
 ## Why zero values are useful
 
@@ -215,7 +215,7 @@ The difference matters for JSON: a nil slice marshals as `null`, while an empty 
 
 ### Nil pointers panic on dereference
 
-A nil pointer can be compared and passed around safely. Dereferencing it, or accessing a field through it, panics.
+A nil pointer can be compared and passed around safely. Dereferencing it or accessing a field through it, panics.
 
 ```go
 package main
@@ -279,7 +279,7 @@ Return an untyped `nil` instead of a typed nil pointer when there is no error.
 
 ### Nil channels block forever
 
-Sending to or receiving from a nil channel blocks forever. Closing a nil channel panics. A nil channel in a `select` is simply never ready, which is occasionally useful for disabling a branch.
+Sending to or receiving from a nil channel blocks forever. Closing a nil channel panics. A nil channel in a `select` is never ready, which is occasionally useful for disabling a branch.
 
 ```go
 package main
@@ -389,9 +389,9 @@ func main() {
 - Lazy-initialize maps inside methods rather than requiring a constructor.
 - Use `make([]T, 0)` when an empty JSON array is required.
 - Return untyped `nil` for interfaces when there is no value.
-- Document when the zero value is not valid, and provide a `New` constructor.
+- Document when the zero value is not valid and provide a `New` constructor.
 - Avoid sentinel values such as `-1` or `""`; use zero values plus explicit presence flags.
-- Remember that `nil` channels block; use them deliberately in `select`.
+- `nil` channels block, so use them deliberately in `select`.
 
 ## Related topics
 
@@ -401,6 +401,6 @@ func main() {
     { title: 'Data Types', href: '/docs/fundamentals/data-types', description: 'The types whose defaults are described here.' },
     { title: 'Pointers', href: '/docs/fundamentals/pointers', description: 'Nil pointers and receiver behavior.' },
     { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Why a typed nil is not a nil interface.' },
-    { title: 'Maps', href: '/docs/fundamentals/maps', description: 'Nil map reads, writes, and initialization.' }
+    { title: 'Maps', href: '/docs/fundamentals/maps', description: 'Nil map reads, writes and initialization.' }
   ]}
 />

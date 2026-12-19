@@ -1,9 +1,9 @@
 ---
 title: "Interfaces"
-description: "Implicit interface satisfaction, type assertions and switches, the nil interface trap, embedding, and small-interface design."
+description: "Implicit interface satisfaction, type assertions and switches, the nil interface trap, embedding and small-interface design."
 ---
 
-An interface is a type that specifies behavior: a set of method signatures. Any type that implements those methods satisfies the interface automatically — there is no `implements` keyword and no declaration of intent. Interfaces are how Go achieves polymorphism and decoupling.
+An interface is a type that specifies behavior: a set of method signatures. Any type that implements those methods satisfies the interface automatically: there is no `implements` keyword and no declaration of intent. Interfaces are how Go achieves polymorphism and decoupling.
 
 ## Overview
 
@@ -88,7 +88,7 @@ func main() {
 }
 ```
 
-Prefer concrete types or a small non-empty interface when the set of operations is known. Reserve `any` for serialization boundaries, logging fields, and generic containers where the caller supplies behavior.
+Prefer concrete types or a small non-empty interface when the set of operations is known. Reserve `any` for serialization boundaries, logging fields and generic containers where the caller supplies behavior.
 
 ## Type assertions
 
@@ -116,7 +116,7 @@ Assertions can also target interfaces: `r, ok := v.(io.Reader)` succeeds if the 
 
 ## Type switches
 
-A type switch compares the dynamic type against several cases; the `describe` function above uses one. Inside each case, the variable has the case's type, so no further assertion is needed. Cases are evaluated in order, and an interface case such as `fmt.Stringer` matches any dynamic type implementing it. A `nil` case matches a nil interface, not an interface holding a typed nil pointer.
+A type switch compares the dynamic type against several cases; the `describe` function above uses one. Inside each case, the variable has the case's type, so no further assertion is needed. Cases are evaluated in order and an interface case such as `fmt.Stringer` matches any dynamic type implementing it. A `nil` case matches a nil interface, not an interface holding a typed nil pointer.
 
 ## The nil interface trap
 
@@ -149,11 +149,11 @@ func main() {
 }
 ```
 
-The fix is to return an untyped `nil` explicitly when there is no error, or to use a value type whose zero value is meaningful. This bug is common in functions that declare a concrete error variable and return it directly.
+The fix is to return an untyped `nil` explicitly when there is no error or to use a value type whose zero value is meaningful. This bug is common in functions that declare a concrete error variable and return it directly.
 
 ## Embedding interfaces
 
-Interfaces can embed other interfaces, composing their method sets. The standard library does this extensively with `io.Reader`, `io.Writer`, `io.Closer`, and combinations such as `io.ReadWriter`.
+Interfaces can embed other interfaces, composing their method sets. The standard library does this extensively with `io.Reader`, `io.Writer`, `io.Closer` and combinations such as `io.ReadWriter`.
 
 ```go
 package main
@@ -187,7 +187,7 @@ Embedding an interface in a struct is different: it promotes the interface's met
 
 ## Small interfaces
 
-The most useful interfaces in Go have one or two methods. `io.Reader`, `io.Writer`, `fmt.Stringer`, and `error` are all tiny, which makes them easy to implement and easy to substitute in tests.
+The most useful interfaces in Go have one or two methods. `io.Reader`, `io.Writer`, `fmt.Stringer` and `error` are all tiny, which makes them easy to implement and easy to substitute in tests.
 
 A large interface forces every implementation to provide every method, even when a caller needs only one. Prefer defining interfaces at the consumer, containing only the methods that consumer calls.
 
@@ -212,7 +212,7 @@ func main() {
 }
 ```
 
-The `io.Writer` parameter accepts files, buffers, network connections, and test doubles without any registration step.
+The `io.Writer` parameter accepts files, buffers, network connections and test doubles without any registration step.
 
 ## Practical examples
 
@@ -272,7 +272,7 @@ func main() {
 - Use `var _ I = (*T)(nil)` for compile-time satisfaction checks.
 - Return concrete types from constructors; let callers depend on interfaces.
 - Prefer `any` only at true boundaries: JSON, logging, generic containers.
-- Document whether a method may return a typed nil, and test the nil-interface case.
+- Document whether a method may return a typed nil and test the nil-interface case.
 
 <RelatedTopics
   links={[

@@ -3,7 +3,7 @@ title: "maps"
 description: "Clone, compare, copy, filter and iterate over Go maps with the generic maps package, including Go 1.23 iterators and their ordering rules."
 ---
 
-The `maps` package (Go 1.21) provides generic helpers for the built-in map type: cloning, copying, comparing, deleting by predicate, and iterating in sequence form. It does not change how maps work — they remain unordered hash tables — but it removes a lot of hand-written loops.
+The `maps` package (Go 1.21) provides generic helpers for the built-in map type: cloning, copying, comparing, deleting by predicate and iterating in sequence form. It does not change how maps work (they remain unordered hash tables) but it removes a lot of hand-written loops.
 
 ## Overview
 
@@ -23,11 +23,11 @@ A Go map has no insertion order and no ordering of any kind. Every range loop ma
 
 Go 1.23 changed `Keys` and `Values` from returning slices to returning iterators (`iter.Seq`). When you need a slice, use `slices.Collect(maps.Keys(m))`, which is clear and works with the iterator API.
 
-For the common operation of emptying a map, use the `clear` built-in (Go 1.21): `clear(m)` removes every entry, keeps the allocated buckets, and also works on slices by zeroing their elements.
+For the common operation of emptying a map, use the `clear` built-in (Go 1.21): `clear(m)` removes every entry, keeps the allocated buckets and also works on slices by zeroing their elements.
 
 ## Cloning, copying and comparing
 
-`Clone` is shallow: nested maps, slices, and pointers are still shared. `Copy` overwrites existing keys in the destination and never allocates; copying into a `nil` map panics.
+`Clone` is shallow: nested maps, slices and pointers are still shared. `Copy` overwrites existing keys in the destination and never allocates; copying into a `nil` map panics.
 
 ```go title="main.go"
 package main
@@ -63,7 +63,7 @@ func main() {
 
 ### Layered configuration
 
-Merging defaults, environment overrides, and command-line flags is a natural fit for `maps.Copy`. Sorting the keys makes the result deterministic for printing or tests.
+Merging defaults, environment overrides and command-line flags is a natural fit for `maps.Copy`. Sorting the keys makes the result deterministic for printing or tests.
 
 ```go title="main.go"
 package main
@@ -94,7 +94,7 @@ func main() {
 }
 ```
 
-Later layers win because `maps.Copy` overwrites existing keys. If a layer may be `nil`, `maps.Copy` simply copies nothing, which is convenient for optional overrides.
+Later layers win because `maps.Copy` overwrites existing keys. If a layer may be `nil`, `maps.Copy` copies nothing, which is convenient for optional overrides.
 
 ### Iterating with All, Keys, Values and Collect
 
@@ -184,7 +184,7 @@ func main() {
 
 ## Insertion order
 
-If output order must match input order, keep the keys in a slice alongside the map. Relying on the map alone cannot work, and the order can differ between two loops over the same map in the same process.
+If output order must match input order, keep the keys in a slice alongside the map. Relying on the map alone cannot work and the order can differ between two loops over the same map in the same process.
 
 ```go title="main.go"
 package main

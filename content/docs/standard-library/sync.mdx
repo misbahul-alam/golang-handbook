@@ -3,7 +3,7 @@ title: "sync"
 description: "Reference for Go's sync package: Mutex, RWMutex, WaitGroup, Once, Pool, Map and Cond, with zero-value rules and safe usage patterns."
 ---
 
-The `sync` package provides the low-level synchronization primitives of the Go runtime: mutual exclusion, condition variables, one-time initialization, object pools, and a concurrent map. This page is an API reference for the package; the concurrency section covers the broader patterns built on it.
+The `sync` package provides the low-level synchronization primitives of the Go runtime: mutual exclusion, condition variables, one-time initialization, object pools and a concurrent map. This page is an API reference for the package; the concurrency section covers the broader patterns built on it.
 
 ## Overview
 
@@ -23,9 +23,9 @@ None of these types may be copied after first use. `go vet` reports copies throu
 
 ## Mutex and RWMutex
 
-`sync.Mutex` has three methods: `Lock`, `Unlock`, and `TryLock` (Go 1.18). `Unlock` on an unlocked mutex panics, and a locked mutex is not reentrant: locking it twice in the same goroutine deadlocks. Always keep the critical section short and pair `Lock` with `defer Unlock` unless the section is trivial.
+`sync.Mutex` has three methods: `Lock`, `Unlock` and `TryLock` (Go 1.18). `Unlock` on an unlocked mutex panics and a locked mutex is not reentrant: locking it twice in the same goroutine deadlocks. Always keep the critical section short and pair `Lock` with `defer Unlock` unless the section is trivial.
 
-`sync.RWMutex` adds `RLock`, `RUnlock`, `TryRLock`, and `TryLock`. Any number of readers may hold the read lock simultaneously, but a writer excludes all readers and writers. Do not use `RWMutex` reflexively: its extra bookkeeping is slower than a plain `Mutex` for short critical sections and for write-heavy workloads.
+`sync.RWMutex` adds `RLock`, `RUnlock`, `TryRLock` and `TryLock`. Any number of readers may hold the read lock simultaneously, but a writer excludes all readers and writers. Do not use `RWMutex` reflexively: its extra bookkeeping is slower than a plain `Mutex` for short critical sections and for write-heavy workloads.
 
 ```go title="main.go"
 package main
@@ -122,7 +122,7 @@ The zero value of the inner map is nil, so `NewCache` must allocate it. Readers 
 
 ## WaitGroup
 
-`Add(n)` increases the counter, `Done()` decrements it, and `Wait()` blocks until the counter reaches zero. Call `Add` before starting the goroutine — calling it from inside the goroutine races with `Wait`. Go 1.25 added `WaitGroup.Go(f)`, which performs `Add(1)`, starts the goroutine, and calls `Done()` when `f` returns. A `WaitGroup` must not be reused for a new round of waits while previous waiters are still blocked.
+`Add(n)` increases the counter, `Done()` decrements it and `Wait()` blocks until the counter reaches zero. Call `Add` before starting the goroutine: calling it from inside the goroutine races with `Wait`. Go 1.25 added `WaitGroup.Go(f)`, which performs `Add(1)`, starts the goroutine and calls `Done()` when `f` returns. A `WaitGroup` must not be reused for a new round of waits while previous waiters are still blocked.
 
 ## Once, OnceFunc, OnceValue and OnceValues
 
@@ -167,7 +167,7 @@ If the function passed to `Once` panics, the `Once` is considered done and later
 
 ## Pool
 
-`sync.Pool` is a cache of temporary objects that are expensive to allocate. `Get()` returns an item, or calls `New` if the pool is empty; `Put(x)` returns it. Pooled objects may be removed at any garbage collection, so a `Pool` is a performance optimization, never a guarantee. Always reset an object before putting it back and never use it after `Put`.
+`sync.Pool` is a cache of temporary objects that are expensive to allocate. `Get()` returns an item or calls `New` if the pool is empty; `Put(x)` returns it. Pooled objects may be removed at any garbage collection, so a `Pool` is a performance optimization, never a guarantee. Always reset an object before putting it back and never use it after `Put`.
 
 ```go title="main.go"
 package main
@@ -205,9 +205,9 @@ A `Pool` works best for objects that are already pointer-like, such as byte buff
 
 ## Map
 
-`sync.Map` is a concurrent map optimized for two cases: keys written once and read many times, or disjoint sets of keys accessed by different goroutines. For most code, a plain `map` guarded by a `Mutex` is simpler and type-safe.
+`sync.Map` is a concurrent map optimized for two cases: keys written once and read many times or disjoint sets of keys accessed by different goroutines. For most code, a plain `map` guarded by a `Mutex` is simpler and type-safe.
 
-Its methods are `Load`, `Store`, `LoadOrStore`, `LoadAndDelete`, `Delete`, `Swap`, `CompareAndSwap`, and `Range`. `Clear` was added in Go 1.23. `Range` is not a snapshot and may visit any subset of entries; it is not safe to rely on ordering. The types are `any`, so write a small typed wrapper to keep call sites honest.
+Its methods are `Load`, `Store`, `LoadOrStore`, `LoadAndDelete`, `Delete`, `Swap`, `CompareAndSwap` and `Range`. `Clear` was added in Go 1.23. `Range` is not a snapshot and may visit any subset of entries; it is not safe to rely on ordering. The types are `any`, so write a small typed wrapper to keep call sites honest.
 
 ```go title="main.go"
 package main
@@ -272,7 +272,7 @@ Keys must be comparable. Entries for keys that are no longer needed may be retai
 
 ## Cond and Locker
 
-`sync.Cond` is a condition variable: `NewCond(l Locker)` takes any `sync.Locker` (an interface with `Lock` and `Unlock`), typically a `*sync.Mutex`. `Wait()` atomically unlocks, blocks the goroutine, and re-locks before returning. `Signal()` wakes one waiter; `Broadcast()` wakes all. A `Wait` must always be re-checked in a loop, because a wake-up does not guarantee the condition still holds.
+`sync.Cond` is a condition variable: `NewCond(l Locker)` takes any `sync.Locker` (an interface with `Lock` and `Unlock`), typically a `*sync.Mutex`. `Wait()` atomically unlocks, blocks the goroutine and re-locks before returning. `Signal()` wakes one waiter; `Broadcast()` wakes all. A `Wait` must always be re-checked in a loop, because a wake-up does not guarantee the condition still holds.
 
 ```go title="main.go"
 package main

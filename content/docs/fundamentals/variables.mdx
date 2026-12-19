@@ -1,9 +1,9 @@
 ---
 title: "Variables"
-description: "Declare variables with var and short assignment, and understand zero values, scope, shadowing, and the blank identifier in Go."
+description: "Declare variables with var and short assignment and understand zero values, scope, shadowing and the blank identifier in Go."
 ---
 
-Variables are named storage locations whose type is fixed at compile time. Go requires every variable to have a type and initializes every variable to a well-defined zero value, so a declared variable is always safe to read. This page covers declaration forms, assignment rules, scope, and naming conventions.
+Variables are named storage locations whose type is fixed at compile time. Go requires every variable to have a type and initializes every variable to a well-defined zero value, so a declared variable is always safe to read. This page covers declaration forms, assignment rules, scope and naming conventions.
 
 ## Overview
 
@@ -14,7 +14,7 @@ Go offers two ways to introduce a variable:
 | `var` declaration | Package level and inside functions | `var count int` |
 | Short variable declaration | Inside functions only | `count := 0` |
 
-A `var` declaration can include an explicit type, an initializer, or both. Without a type, the type is inferred from the initializer. Without an initializer, the variable gets the zero value of its type.
+A `var` declaration can include an explicit type, an initializer or both. Without a type, the type is inferred from the initializer. Without an initializer, the variable gets the zero value of its type.
 
 ```go
 package main
@@ -35,7 +35,7 @@ func main() {
 
 ## Declaring variables with var
 
-The long form is useful at package level, when you want an explicit type, or when you declare a variable without initializing it yet. Related variables can be grouped.
+The long form is useful at package level, when you want an explicit type or when you declare a variable without initializing it yet. Related variables can be grouped.
 
 ```go
 var (
@@ -80,7 +80,7 @@ If no variable on the left is new, the compiler reports `no new variables on lef
 
 ## Zero values
 
-Every type has a zero value, and every declared variable starts there. This removes a whole class of uninitialized-read bugs.
+Every type has a zero value and every declared variable starts there. This removes a whole class of uninitialized-read bugs.
 
 | Type | Zero value |
 | --- | --- |
@@ -168,7 +168,7 @@ func main() {
 ```
 
 <Callout type="warn" title="Shadowed variables are not always flagged">
-`go vet` catches some shadowing, but not all. When a function has many branches, check errors in the same scope where they occur, or return early.
+`go vet` catches some shadowing, but not all. When a function has many branches, check errors in the same scope where they occur or return early.
 </Callout>
 
 ## Package-level initialization
@@ -197,11 +197,11 @@ Package-level state is shared by the whole program, which makes tests order-depe
 - Keep names short in small scopes: `i`, `n`, `err`, `ok`, `buf`.
 - Use descriptive names for package-level identifiers and wide scopes.
 - Keep initialisms consistent: `userID`, `httpClient`, `urlPath`.
-- Avoid shadowing predeclared names such as `len`, `cap`, `new`, `string`, or `error`.
+- Avoid shadowing predeclared names such as `len`, `cap`, `new`, `string` or `error`.
 
 ## The blank identifier
 
-The blank identifier `_` discards a value. It cannot be read, and it can appear multiple times in one declaration.
+The blank identifier `_` discards a value. It cannot be read and it can appear multiple times in one declaration.
 
 ```go
 package main
@@ -232,7 +232,7 @@ Use `_` to ignore values you genuinely do not need, such as a loop index. Do not
 
 ### Parsing and validating input
 
-This program combines short declarations, multiple assignment, and tight scoping.
+This program combines short declarations, multiple assignment and tight scoping.
 
 ```go
 package main
@@ -303,7 +303,7 @@ func main() {
 
 - Declare variables close to their first use.
 - Prefer `:=` inside functions for concise, inferred declarations.
-- Use `var` for package-level variables, explicit types, or zero-value starts.
+- Use `var` for package-level variables, explicit types or zero-value starts.
 - Group related package-level variables in one `var (...)` block.
 - Keep scopes small so shadowing is visible and lifetimes are short.
 - Name variables by role, not by type: `timeout`, not `durationInt`.

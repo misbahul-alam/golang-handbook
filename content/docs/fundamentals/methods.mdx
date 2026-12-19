@@ -1,6 +1,6 @@
 ---
 title: "Methods"
-description: "Value and pointer receivers, method sets, interface satisfaction, methods on named types, and method values and expressions."
+description: "Value and pointer receivers, method sets, interface satisfaction, methods on named types and method values and expressions."
 ---
 
 A method is a function with a receiver: an extra parameter declared before the function name that binds the function to a type. Methods let you attach behavior to any named type you define in your package, not just structs.
@@ -21,7 +21,7 @@ func (c *Counter) Inc() { // pointer receiver: can mutate the receiver
 }
 ```
 
-The receiver is written in parentheses between `func` and the method name. Its type must be a defined type in the same package, and cannot itself be a pointer or an interface type. A method's name must be unique for the receiver type: Go has no method overloading and no default arguments.
+The receiver is written in parentheses between `func` and the method name. Its type must be a defined type in the same package and cannot itself be a pointer or an interface type. A method's name must be unique for the receiver type: Go has no method overloading and no default arguments.
 
 ## Value versus pointer receivers
 
@@ -54,7 +54,7 @@ func main() {
 }
 ```
 
-Go automatically rewrites calls for convenience: calling a pointer method on an addressable value takes its address (`w.Add(50)` means `(&w).Add(50)`), and calling a value method on a pointer dereferences it. The rewrite only works when the value is addressable, so a map element or a function return value cannot be used to call a pointer method directly.
+Go automatically rewrites calls for convenience: calling a pointer method on an addressable value takes its address (`w.Add(50)` means `(&w).Add(50)`) and calling a value method on a pointer dereferences it. The rewrite only works when the value is addressable, so a map element or a function return value cannot be used to call a pointer method directly.
 
 ## Method sets
 
@@ -100,14 +100,14 @@ If any method on a type needs a pointer receiver, the common convention is to gi
 
 ## Choosing a receiver
 
-- **Use a pointer receiver** when the method mutates state, when the struct is large enough that copying matters, or when other methods on the type already use pointers.
-- **Use a value receiver** when the method treats the receiver as immutable, when the type is small (a few words), or when the type is a map, slice, or function — those already contain references, so copying is cheap.
+- **Use a pointer receiver** when the method mutates state, when the struct is large enough that copying matters or when other methods on the type already use pointers.
+- **Use a value receiver** when the method treats the receiver as immutable, when the type is small (a few words) or when the type is a map, slice or function: those already contain references, so copying is cheap.
 - **Do not mix** value and pointer receivers on the same type without a reason; it makes interface satisfaction confusing.
 - **Receiver names** should be short and consistent (`c`, `s`, `srv`), not `self` or `this`.
 
 ## Methods on named non-struct types
 
-Any type defined in your package can have methods, including named numeric types, slices, maps, and functions. This is how you add domain behavior to primitives.
+Any type defined in your package can have methods, including named numeric types, slices, maps and functions. This is how you add domain behavior to primitives.
 
 ```go
 package main
@@ -181,7 +181,7 @@ Method values are handy for callbacks and `http.HandlerFunc`-style registration.
 
 ## Implementing standard interfaces
 
-Methods are the only way to satisfy Go interfaces, and standard interfaces such as `fmt.Stringer` are small enough to implement in a few lines:
+Methods are the only way to satisfy Go interfaces and standard interfaces such as `fmt.Stringer` are small enough to implement in a few lines:
 
 ```go
 package main

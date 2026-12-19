@@ -1,15 +1,15 @@
 ---
 title: "Reflection"
-description: "Inspecting and modifying values at runtime with reflect.Type and reflect.Value, struct tags, method calls, and the costs involved."
+description: "Inspecting and modifying values at runtime with reflect.Type and reflect.Value, struct tags, method calls and the costs involved."
 ---
 
-Reflection lets a program examine and manipulate values whose types are not known at compile time. It powers `encoding/json`, ORMs, validators, and dependency injection — and it is also the easiest way to write code that panics in production.
+Reflection lets a program examine and manipulate values whose types are not known at compile time. It powers `encoding/json`, ORMs, validators and dependency injection and it is also the easiest way to write code that panics in production.
 
 ## Overview
 
 The `reflect` package exposes two central types:
 
-- `reflect.Type` describes a type: its name, kind, fields, methods, and element types.
+- `reflect.Type` describes a type: its name, kind, fields, methods and element types.
 - `reflect.Value` holds a value and allows reading or (when addressable) writing it.
 
 ```go
@@ -53,7 +53,7 @@ func main() {
 }
 ```
 
-Use `Kind` for switches over categories (`struct`, `slice`, `ptr`, `map`, `int`, `string`), and `Type` for identity, field lookup, and method lookup.
+Use `Kind` for switches over categories (`struct`, `slice`, `ptr`, `map`, `int`, `string`) and `Type` for identity, field lookup and method lookup.
 
 ## Inspecting structs and tags
 
@@ -82,11 +82,11 @@ func main() {
 }
 ```
 
-`StructField` also provides `Anonymous` (embedded), `Index`, and `Offset`. `Tag.Get` returns an empty string for a missing key; `Tag.Lookup` distinguishes missing from empty.
+`StructField` also provides `Anonymous` (embedded), `Index` and `Offset`. `Tag.Get` returns an empty string for a missing key; `Tag.Lookup` distinguishes missing from empty.
 
 ## Reading and modifying values
 
-A `Value` obtained from a non-pointer is not addressable and cannot be set. To modify a value, take its address, wrap it with `ValueOf`, and call `Elem` to get the pointed-to value. Then check `CanSet` before writing.
+A `Value` obtained from a non-pointer is not addressable and cannot be set. To modify a value, take its address, wrap it with `ValueOf` and call `Elem` to get the pointed-to value. Then check `CanSet` before writing.
 
 ```go
 package main
@@ -116,7 +116,7 @@ func main() {
 }
 ```
 
-Unexported fields are never settable through reflection, even with an address, and calling `Interface()` on them panics. Reflection cannot bypass Go's export rules.
+Unexported fields are never settable through reflection, even with an address and calling `Interface()` on them panics. Reflection cannot bypass Go's export rules.
 
 ```go
 type secret struct {
@@ -199,7 +199,7 @@ func main() {
 
 ## A practical validator
 
-Tag-driven validation is a realistic use of reflection: read a tag, check the field's zero value, and collect errors.
+Tag-driven validation is a realistic use of reflection: read a tag, check the field's zero value and collect errors.
 
 ```go
 package main
@@ -245,20 +245,20 @@ func main() {
 
 ## When reflection is appropriate
 
-- **Serialization and encoding:** JSON, YAML, XML, and protobuf map struct fields to wire formats.
+- **Serialization and encoding:** JSON, YAML, XML and protobuf map struct fields to wire formats.
 - **Database mapping:** ORMs and scanners match columns to struct fields by tag or name.
 - **Validation:** libraries read `validate` tags and apply rules.
 - **Dependency injection and configuration:** containers and config loaders assign values by field name.
-- **Generic tooling:** formatters, diff tools, and test helpers that must handle arbitrary structs.
+- **Generic tooling:** formatters, diff tools and test helpers that must handle arbitrary structs.
 
 These are all boundary concerns where the set of types is open-ended. Inside a single package with known types, an interface or a generic function is almost always clearer and faster.
 
 ## Costs and dangers
 
-- **Panics at runtime.** Wrong kinds, missing fields, nil values, and mismatched call arguments all panic. Every access must be validated.
+- **Panics at runtime.** Wrong kinds, missing fields, nil values and mismatched call arguments all panic. Every access must be validated.
 - **Lost compile-time safety.** Renaming a field breaks string-based lookups silently.
-- **Performance.** Reflection is significantly slower than direct access, and `Call` allocates. Avoid it in hot paths; cache `reflect.Type` and `StructField` lookups.
-- **Unexported fields.** They cannot be set, and `Interface()` on them panics.
+- **Performance.** Reflection is significantly slower than direct access and `Call` allocates. Avoid it in hot paths; cache `reflect.Type` and `StructField` lookups.
+- **Unexported fields.** They cannot be set and `Interface()` on them panics.
 - **No method overloading.** `MethodByName` returns one method; ambiguous names are impossible but signature checks are manual.
 - **Obscured data flow.** Code that writes fields by name is harder to trace than direct assignments.
 
@@ -267,7 +267,7 @@ These are all boundary concerns where the set of types is open-ended. Inside a s
 - **Passing a value instead of a pointer when setting.** `reflect.ValueOf(cfg).FieldByName("Host").CanSet()` is false; use `reflect.ValueOf(&cfg).Elem()`.
 - **Confusing `Kind` and `Type`.** A named type reports `Kind` of its underlying type but a different `Type`.
 - **Forgetting `IsValid`.** `MapIndex` on a missing key returns an invalid `Value`; calling methods on it panics.
-- **Calling `Interface()` on unexported fields.** It panics; use `Int`, `String`, or `Bool` accessors instead.
+- **Calling `Interface()` on unexported fields.** It panics; use `Int`, `String` or `Bool` accessors instead.
 - **Ignoring `CanSet`.** Always check before `Set*` calls.
 - **Using `Elem` on a non-pointer.** `Elem` panics for kinds that have no element type.
 - **Reflecting where an interface would do.** If the behavior is known, define an interface; if the type is known, write direct code.
@@ -275,12 +275,12 @@ These are all boundary concerns where the set of types is open-ended. Inside a s
 
 ## Best practices
 
-- Prefer interfaces, generics, and code generation; reach for reflection only at open-ended boundaries.
-- Validate `Kind`, `IsValid`, and `CanSet` before every operation.
+- Prefer interfaces, generics and code generation; reach for reflection only at open-ended boundaries.
+- Validate `Kind`, `IsValid` and `CanSet` before every operation.
 - Cache `reflect.Type` values instead of recomputing them per call.
 - Keep reflection code in small, well-tested adapters rather than spreading it through the domain.
 - Use `Tag.Lookup` when empty and missing tags have different meanings.
-- Recover at the boundary if input is untrusted, and return errors instead of letting reflection panic.
+- Recover at the boundary if input is untrusted and return errors instead of letting reflection panic.
 
 <RelatedTopics
   links={[

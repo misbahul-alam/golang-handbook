@@ -1,11 +1,11 @@
 ---
 title: "Worker Pool"
-description: "Build bounded worker pools in Go with jobs and results channels, context cancellation, and graceful shutdown."
+description: "Build bounded worker pools in Go with jobs and results channels, context cancellation and graceful shutdown."
 ---
 
 A worker pool limits how many tasks run concurrently by keeping a fixed set of worker goroutines that pull jobs
-from a shared queue. It is the standard way to process many items with controlled resource usage — connections,
-CPU, memory, or rate-limited APIs.
+from a shared queue. It is the standard way to process many items with controlled resource usage: connections,
+CPU, memory or rate-limited APIs.
 
 ## Overview
 
@@ -14,7 +14,7 @@ The worker pool pattern has four parts:
 1. A **jobs channel** (or queue) that carries work items.
 2. A fixed number of **worker goroutines** that read from the jobs channel.
 3. A **results channel** (optional) that collects outcomes.
-4. Synchronization — a `sync.WaitGroup` or a closed results channel — to know when all work is done.
+4. Synchronization (a `sync.WaitGroup` or a closed results channel) to know when all work is done.
 
 ```text
 producer ──▶ [ jobs chan ] ──▶ worker 1 ──▶ [ results chan ] ──▶ collector
@@ -23,7 +23,7 @@ producer ──▶ [ jobs chan ] ──▶ worker 1 ──▶ [ results chan ] �
 ```
 
 Bounded concurrency prevents a program from launching thousands of goroutines at once, exhausting file
-descriptors, or overwhelming a downstream service. Each worker lives for the lifetime of the pool, which also
+descriptors or overwhelming a downstream service. Each worker lives for the lifetime of the pool, which also
 avoids the overhead of creating a goroutine per task.
 
 ## Core concepts
@@ -31,7 +31,7 @@ avoids the overhead of creating a goroutine per task.
 ### Channel ownership
 
 The producer closes the `jobs` channel when no more work will be sent. Workers range over `jobs`, so closing is
-how they learn to exit. Workers never close the jobs channel — sending on a closed channel panics.
+how they learn to exit. Workers never close the jobs channel: sending on a closed channel panics.
 
 ### Closing results
 
@@ -133,7 +133,7 @@ Key details:
 - `wg.Add(workerCount)` happens before launching goroutines, avoiding a race with `Wait`.
 - The producer goroutine owns `jobs` and closes it when done.
 - The closer goroutine waits for workers, then closes `results`; `main` drains results until closed.
-- No goroutine leaks: each worker exits when `jobs` is closed, and the producer and closer finish.
+- No goroutine leaks: each worker exits when `jobs` is closed and the producer and closer finish.
 
 ### Pool with context cancellation and errors
 
@@ -246,7 +246,7 @@ func main() {
 }
 ```
 
-Important: cancelled workers return without sending a result, but `wg.Done` still runs because it is deferred,
+Cancelled workers return without sending a result, but `wg.Done` still runs because it is deferred,
 so `results` is eventually closed and `main` never deadlocks. The producer also exits on `ctx.Done()`; it closes
 `jobs` via `defer`, allowing idle workers to drain and exit.
 
@@ -323,11 +323,11 @@ func main() {
 
 ## Real-world use cases
 
-- **HTTP clients** — fetching many URLs while limiting open connections.
-- **Image or file processing** — CPU-heavy conversion with `GOMAXPROCS` workers.
-- **Database backfills** — batch updates with a bounded number of database connections.
-- **Message consumers** — a fixed number of handlers reading from a queue with controlled prefetch.
-- **Rate-limited API clients** — limiting concurrent requests to stay within quotas.
+- **HTTP clients**: fetching many URLs while limiting open connections.
+- **Image or file processing**: CPU-heavy conversion with `GOMAXPROCS` workers.
+- **Database backfills**: batch updates with a bounded number of database connections.
+- **Message consumers**: a fixed number of handlers reading from a queue with controlled prefetch.
+- **Rate-limited API clients**: limiting concurrent requests to stay within quotas.
 
 ## Common mistakes
 
@@ -353,16 +353,16 @@ go func() {
 // Waiting for workers before reading results deadlocks.
 ```
 
-Always consume results concurrently with production, or use a sufficiently buffer when you cannot.
+Always consume results concurrently with production or use a sufficiently buffer when you cannot.
 
 ## Best practices
 
 - Size CPU-bound pools around `runtime.GOMAXPROCS(0)`; size I/O-bound pools by what the downstream can handle.
 - Give jobs and results ownership rules; document who closes each channel.
-- Use `context.Context` for cancellation and deadlines, and propagate it to every blocking operation.
-- Collect errors deliberately — first error cancels remaining work, or `errors.Join` accumulates all of them.
+- Use `context.Context` for cancellation and deadlines and propagate it to every blocking operation.
+- Collect errors deliberately: first error cancels remaining work or `errors.Join` accumulates all of them.
 - Keep the pool small and explicit; for complex orchestration, consider `errgroup` from `golang.org/x/sync`.
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'How goroutines start, run, and exit.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel semantics and ownership rules.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Distribute work and merge results across goroutines.' }, { title: 'Pipeline', href: '/docs/concurrency/pipeline', description: 'Chain processing stages with channels.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Avoid the most frequent concurrency bugs.' }]} />
+<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'How goroutines start, run and exit.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel semantics and ownership rules.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Distribute work and merge results across goroutines.' }, { title: 'Pipeline', href: '/docs/concurrency/pipeline', description: 'Chain processing stages with channels.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Avoid the most frequent concurrency bugs.' }]} />

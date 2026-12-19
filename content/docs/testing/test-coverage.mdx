@@ -1,6 +1,6 @@
 ---
 title: "Test Coverage"
-description: "Measure which statements your Go tests execute, generate HTML reports, merge coverage across packages, and use coverage honestly."
+description: "Measure which statements your Go tests execute, generate HTML reports, merge coverage across packages and use coverage honestly."
 ---
 
 Coverage reports which statements your tests executed. It is a useful map of untested code and a poor measure of test quality: a line can be executed by a test that asserts nothing. Go's tooling makes coverage easy to collect, so the important skill is interpreting it correctly.
@@ -159,7 +159,7 @@ go tool covdata textfmt -i=coverage-data -o e2e.out
 go tool cover -html=e2e.out
 ```
 
-This measures coverage of an actual run, including code paths reached only through configuration, background jobs, or manual testing. It is slower and requires writing profile data at exit, but it exposes dead code that unit tests never touch.
+This measures coverage of an actual run, including code paths reached only through configuration, background jobs or manual testing. It is slower and requires writing profile data at exit, but it exposes dead code that unit tests never touch.
 
 ## Coverage in CI
 
@@ -188,7 +188,7 @@ jobs:
           path: coverage.out
 ```
 
-A threshold is a ratchet, not a goal. Set it slightly below the current level so it prevents regressions, and raise it deliberately. Do not fail builds on a one-line drop caused by deleting a test fixture.
+A threshold is a ratchet, not a goal. Set it slightly below the current level so it prevents regressions and raise it deliberately. Do not fail builds on a one-line drop caused by deleting a test fixture.
 
 ## Interpreting coverage
 
@@ -208,7 +208,7 @@ The Go toolchain has no `//coverage:ignore` directive. Options, in order of pref
 
 1. **Move generated code into its own package.** Exclude it from the `-coverpkg` list instead of excluding files.
 2. **Use build tags for platform-specific files.** Files excluded by build constraints are not instrumented in that build.
-3. **Filter the profile.** Post-process `coverage.out` to drop paths matching `*.pb.go`, `mock_*.go`, or `zz_generated*`.
+3. **Filter the profile.** Post-process `coverage.out` to drop paths matching `*.pb.go`, `mock_*.go` or `zz_generated*`.
 4. **Accept it.** Generated code usually has high coverage from its own tests; do not spend effort on it.
 
 ```bash

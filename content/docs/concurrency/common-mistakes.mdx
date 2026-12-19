@@ -1,16 +1,16 @@
 ---
 title: "Concurrency Common Mistakes"
-description: "The most frequent Go concurrency bugs — loop capture, leaks, deadlocks, races, and misuse of channels, mutexes, WaitGroups, and context."
+description: "The most frequent Go concurrency bugs: loop capture, leaks, deadlocks, races and misuse of channels, mutexes, WaitGroups and context."
 ---
 
 Most Go concurrency bugs fall into a small set of patterns. Learning to recognize them prevents data races,
-goroutine leaks, deadlocks, and panics. This page lists each mistake with a wrong example and the idiomatic fix.
+goroutine leaks, deadlocks and panics. This page lists each mistake with a wrong example and the idiomatic fix.
 
 ## Overview
 
 Go makes concurrency approachable, but it is not automatic. Goroutines are cheap and easy to start, which also
 makes it easy to leak them. Channels and mutexes are safe primitives, but misuse produces races and deadlocks.
-Use `go test -race`, `go vet`, and careful ownership rules to catch issues early.
+Use `go test -race`, `go vet` and careful ownership rules to catch issues early.
 
 ## 1. Loop variable capture
 
@@ -27,7 +27,7 @@ for i := 0; i < 3; i++ {
 }
 ```
 
-For code that must support older Go versions, or when capturing any variable that changes outside the loop,
+For code that must support older Go versions or when capturing any variable that changes outside the loop,
 pass a copy explicitly:
 
 ```go
@@ -38,7 +38,7 @@ for i := 0; i < 3; i++ {
 }
 ```
 
-The same applies to `for range` over slices, maps, and channels.
+The same applies to `for range` over slices, maps and channels.
 
 ## 2. Goroutine leaks
 
@@ -86,7 +86,7 @@ func compute() int { return 42 }
 
 ## 3. Deadlock with unbuffered channels
 
-An unbuffered channel send blocks until another goroutine receives, and vice versa. If the same goroutine tries
+An unbuffered channel send blocks until another goroutine receives and vice versa. If the same goroutine tries
 to both send and receive sequentially, the program deadlocks.
 
 ```go
@@ -98,7 +98,7 @@ func main() {
 }
 ```
 
-Start the receiver first, use a goroutine, or use a buffered channel with capacity 1:
+Start the receiver first, use a goroutine or use a buffered channel with capacity 1:
 
 ```go
 func main() {
@@ -110,7 +110,7 @@ func main() {
 
 ## 4. Closing channels from the wrong side
 
-Only the sender should close a channel. Closing from the receiver, or closing twice, panics; sending on a
+Only the sender should close a channel. Closing from the receiver or closing twice, panics; sending on a
 closed channel also panics.
 
 ```go
@@ -141,7 +141,7 @@ func produce(ctx context.Context, ch chan<- int) {
 ```
 
 Do not close a channel to signal "no more results" from a receiver; use a `done` channel or context
-cancellation instead. Also remember that `close` is only for signaling completion, not "poison pill" values.
+cancellation instead. `close` is only for signaling completion, not "poison pill" values.
 
 ## 5. Nil channel operations block forever
 
@@ -164,7 +164,7 @@ ch := make(chan int)
 
 ## 6. Copying and double-locking a Mutex
 
-A `sync.Mutex` must not be copied after first use. Passing it by value, storing it in a slice, or returning it by
+A `sync.Mutex` must not be copied after first use. Passing it by value, storing it in a slice or returning it by
 value breaks mutual exclusion.
 
 ```go
@@ -218,7 +218,7 @@ func main() {
 }
 ```
 
-Protect shared state with a mutex, use `sync.Map` for specific cache-like workloads, or communicate through
+Protect shared state with a mutex, use `sync.Map` for specific cache-like workloads or communicate through
 channels:
 
 ```go
@@ -293,7 +293,7 @@ for {
 }
 ```
 
-Note: `time.After` in a hot loop creates lots of timers; prefer `time.NewTimer` and reset it, or `time.Tick`
+`time.After` in a hot loop creates lots of timers. Prefer `time.NewTimer` and reset it or use `time.Tick`
 when the loop is long-lived and the ticker is stopped at exit.
 
 ## 10. time.After in long-running loops
@@ -371,7 +371,7 @@ func handler(ctx context.Context, client *http.Client) error {
 
 ## 12. Unbounded goroutine creation
 
-Launching a goroutine for every item works for small inputs and collapses under load: memory, open sockets, and
+Launching a goroutine for every item works for small inputs and collapses under load: memory, open sockets and
 scheduler pressure grow without bound.
 
 ```go
@@ -400,7 +400,7 @@ func (s *Store) Save(v Value) error {
 ```
 
 Use `defer s.mu.Unlock()` immediately after a successful `Lock`. Avoid holding a lock while performing I/O or
-calling untrusted code (callbacks) — that serializes the whole system and risks re-entrant deadlocks.
+calling untrusted code (callbacks). That serializes the whole system and risks re-entrant deadlocks.
 
 ## Quick reference
 
@@ -409,7 +409,7 @@ calling untrusted code (callbacks) — that serializes the whole system and risk
 | Loop variable capture | All goroutines print same value | Go 1.22+ or pass as argument |
 | Goroutine leak | Memory grows, runtime.NumGoroutine rises | Context cancellation, drain channels |
 | Sending on closed channel | Panic | Only sender closes; once |
-| Concurrent map writes | Fatal error / race | Mutex, channels, or sync.Map |
+| Concurrent map writes | Fatal error / race | Mutex, channels or sync.Map |
 | Copying mutex | Race detector warns | Pointer receivers, `go vet` |
 | Wrong WaitGroup order | Premature exit or panic | `Add` before `go` |
 | Ignored context | Slow shutdown, request pile-up | Context-aware APIs |
@@ -425,4 +425,4 @@ calling untrusted code (callbacks) — that serializes the whole system and risk
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Lifecycle, leaks, and scheduling basics.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Closing semantics and ownership rules.' }, { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Protecting shared state correctly.' }, { title: 'WaitGroups', href: '/docs/concurrency/waitgroups', description: 'Correct Add/Done/Wait usage.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Bound concurrency with a fixed worker set.' }]} />
+<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Lifecycle, leaks and scheduling basics.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Closing semantics and ownership rules.' }, { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Protecting shared state correctly.' }, { title: 'WaitGroups', href: '/docs/concurrency/waitgroups', description: 'Correct Add/Done/Wait usage.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Bound concurrency with a fixed worker set.' }]} />

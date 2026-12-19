@@ -1,6 +1,6 @@
 ---
 title: "Unit Testing"
-description: "How to write Go unit tests with the testing package: test functions, helpers, cleanup, temp dirs, parallelism, and examples."
+description: "How to write Go unit tests with the testing package: test functions, helpers, cleanup, temp dirs, parallelism and examples."
 ---
 
 Go ships with a testing framework in the standard library, so you can start testing without adding a dependency. The `go test` command compiles your package together with files ending in `_test.go` and runs the functions that match the test naming convention. This page covers the mechanics of writing good unit tests; see [Table-Driven Testing](/docs/testing/table-driven-testing) for structuring many cases and [Mocking](/docs/testing/mocking) for isolating dependencies.
@@ -94,7 +94,7 @@ go test -cover
 
 ## Failing a test
 
-Two methods report a failure, and the difference matters:
+Two methods report a failure and the difference matters:
 
 | Method | Effect |
 |---|---|
@@ -126,7 +126,7 @@ func TestAddAll(t *testing.T) {
 ```
 
 <Callout type="warn" title="Never call t.FailNow from another goroutine">
-`t.Fatalf`, `t.FailNow`, and `t.SkipNow` must be called from the goroutine running the test. If a helper goroutine needs to report a fatal problem, send the error back to the test goroutine and fail there.
+`t.Fatalf`, `t.FailNow` and `t.SkipNow` must be called from the goroutine running the test. If a helper goroutine needs to report a fatal problem, send the error back to the test goroutine and fail there.
 </Callout>
 
 ## Test helpers
@@ -152,7 +152,7 @@ func TestHelpers(t *testing.T) {
 
 Helpers receive `*testing.T` as the first parameter by convention. They should not return errors that the caller forgets to check; failing the test directly is clearer.
 
-## Cleanup, temporary directories, and environment variables
+## Cleanup, temporary directories and environment variables
 
 Tests that touch the filesystem or environment need isolated state. The `testing` package provides helpers that clean up automatically, even when the test fails.
 
@@ -209,7 +209,7 @@ func TestLoadConfig(t *testing.T) {
 }
 ```
 
-`t.Cleanup` registers a function to run when the test (or subtest) finishes. It is the right tool for closing servers, connections, and files opened by helpers:
+`t.Cleanup` registers a function to run when the test (or subtest) finishes. It is the right tool for closing servers, connections and files opened by helpers:
 
 ```go title="server_test.go"
 package calc
@@ -247,7 +247,7 @@ Cleanup functions run in last-in-first-out order, which mirrors `defer` inside a
 
 ## Parallel tests
 
-Mark independent tests with `t.Parallel()`. The test pauses, the parent test returns, and parallel siblings run concurrently up to `GOMAXPROCS`. This shortens wall-clock time for I/O-heavy suites.
+Mark independent tests with `t.Parallel()`. The test pauses, the parent test returns and parallel siblings run concurrently up to `GOMAXPROCS`. This shortens wall-clock time for I/O-heavy suites.
 
 ```go title="slug.go"
 package calc
@@ -286,7 +286,7 @@ func TestSlugify(t *testing.T) {
 Before Go 1.22, a closure created inside a `for` loop captured the shared loop variable, so parallel subtests needed `name := name`. Go 1.22 changed the semantics so each iteration gets its own variable; the workaround is no longer required for modules that declare `go 1.22` or later.
 </Callout>
 
-Tests that mutate global state, shared files, or the environment must not call `t.Parallel`. Note that `t.Setenv` and `t.Chdir` make a test ineligible for parallel execution.
+Tests that mutate global state, shared files or the environment must not call `t.Parallel`. `t.Setenv` and `t.Chdir` make a test ineligible for parallel execution.
 
 ## Internal vs external test packages
 
@@ -353,10 +353,10 @@ An `Example` with no output comment is compiled but not executed. Use that form 
 
 1. **Test behavior through the public API.** Refactoring internals should not break tests.
 2. **One logical assertion per test.** Multiple checks are fine when they describe one behavior; independent behaviors belong in separate tests.
-3. **Make failures diagnosable.** Include the input, the actual value, and the expected value in every message.
+3. **Make failures diagnosable.** Include the input, the actual value and the expected value in every message.
 4. **Call `t.Helper()` in every helper.** Stack traces should point at the test that failed.
-5. **Prefer `t.Cleanup` over manual teardown.** It runs even on `t.Fatal`, and it composes across helpers.
-6. **Avoid sleeps.** Synchronize with channels, `sync.WaitGroup`, or polling with a deadline instead.
+5. **Prefer `t.Cleanup` over manual teardown.** It runs even on `t.Fatal` and it composes across helpers.
+6. **Avoid sleeps.** Synchronize with channels, `sync.WaitGroup` or polling with a deadline instead.
 7. **Run with `-race` in CI.** Race conditions are common in Go code and invisible without the detector.
 8. **Keep the suite fast.** Developers run unit tests constantly; a slow suite stops being run.
 

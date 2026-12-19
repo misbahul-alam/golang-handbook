@@ -3,7 +3,7 @@ title: "Command-Line Apps with Cobra"
 description: "Structure Go CLIs with Cobra: commands, subcommands, flags, argument validation, versioning, help output and shell completion."
 ---
 
-`github.com/spf13/cobra` is the command framework behind `kubectl`, `gh`, `hugo` and many other Go CLIs. It provides a tree of `cobra.Command` values, POSIX-style flags backed by `spf13/pflag`, generated help, argument validators and shell completion — while leaving `main` small.
+`github.com/spf13/cobra` is the command framework behind `kubectl`, `gh`, `hugo` and many other Go CLIs. It provides a tree of `cobra.Command` values, POSIX-style flags backed by `spf13/pflag`, generated help, argument validators and shell completion, while leaving `main` small.
 
 <PackageCard
   name="Cobra"
@@ -176,7 +176,7 @@ func runServer(ctx context.Context) error {
 }
 ```
 
-`ExecuteContext` stores the context, and `cmd.Context()` retrieves it inside `RunE`. This gives every command a cancellation signal from `Ctrl+C` or `SIGTERM` without global variables.
+`ExecuteContext` stores the context and `cmd.Context()` retrieves it inside `RunE`. This gives every command a cancellation signal from `Ctrl+C` or `SIGTERM` without global variables.
 
 ### Required flags and validation
 
@@ -222,7 +222,7 @@ func newDeployCmd() *cobra.Command {
 }
 ```
 
-`MarkFlagRequired` makes Cobra fail when the flag is absent, but it does not reject `--env ""`. Combine it with explicit validation, and remember that required flags are a poor fit for anything that should also be configurable from a file or environment variable.
+`MarkFlagRequired` makes Cobra fail when the flag is absent, but it does not reject `--env ""`. Combine it with explicit validation and remember that required flags are a poor fit for anything that should also be configurable from a file or environment variable.
 
 ### Shell completion
 
@@ -258,7 +258,7 @@ func main() {
 }
 ```
 
-In practice you rarely need that command: Cobra registers a `completion` subcommand automatically, so users run `todo completion bash`, `todo completion zsh`, `todo completion fish` or `todo completion powershell` and source the output in their shell profile. `GenBashCompletionV2(w, includeDesc)` is still useful when a build step writes the script to disk. For custom dynamic completions, set `ValidArgsFunction` on a command.
+you rarely need that command: Cobra registers a `completion` subcommand automatically, so users run `todo completion bash`, `todo completion zsh`, `todo completion fish` or `todo completion powershell` and source the output in their shell profile. `GenBashCompletionV2(w, includeDesc)` is still useful when a build step writes the script to disk. For custom dynamic completions, set `ValidArgsFunction` on a command.
 
 ## Project layout
 
@@ -281,7 +281,7 @@ In practice you rarely need that command: Cobra registers a `completion` subcomm
   <File name="go.mod" />
 </Files>
 
-Keep `main.go` to argument wiring only: construct the root command, call `Execute`, map the error to an exit code. Put command definitions in `internal/cli` so they can be tested without building the binary, and keep business logic out of `RunE`.
+Keep `main.go` to argument wiring only: construct the root command, call `Execute`, map the error to an exit code. Put command definitions in `internal/cli` so they can be tested without building the binary and keep business logic out of `RunE`.
 
 ## Production use cases
 
@@ -305,8 +305,8 @@ Keep `main.go` to argument wiring only: construct the root command, call `Execut
 
 - Generated help and completion are excellent, but the framework adds a dependency and some indirection for very small tools.
 - Flag parsing is delegated to pflag; combining Cobra with the standard `flag` package in the same binary is confusing.
-- `MarkFlagRequired` does not validate empty values, and required flags conflict with config-file-driven workflows.
-- There is no built-in config file, environment or secret handling — that is Viper's job.
+- `MarkFlagRequired` does not validate empty values and required flags conflict with config-file-driven workflows.
+- There is no built-in config file, environment or secret handling. That is Viper's job.
 - Command trees with many persistent flags can become hard to reason about; inherited flags are easy to shadow accidentally.
 - Testing requires constructing commands and capturing output manually; there is no first-class test harness.
 
@@ -321,7 +321,7 @@ Keep `main.go` to argument wiring only: construct the root command, call `Execut
 | Dependencies | pflag | None | Small |
 | Best fit | Large CLIs with many commands | Small tools, single command | Medium CLIs preferring a declarative API |
 
-Start with `flag` for a single-command tool. Reach for Cobra when you need subcommands, completion and consistent help text — or when you are already using Viper for configuration.
+Start with `flag` for a single-command tool. Reach for Cobra when you need subcommands, completion and consistent help text or when you are already using Viper for configuration.
 
 ## Related topics
 

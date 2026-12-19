@@ -1,9 +1,9 @@
 ---
 title: "Slices"
-description: "How Go slices work under the hood, how to grow and copy them, and how to avoid aliasing and memory-retention bugs."
+description: "How Go slices work under the hood, how to grow and copy them and how to avoid aliasing and memory-retention bugs."
 ---
 
-A slice is a lightweight view into a contiguous array. It is Go's primary sequence type: flexible like a list, but with a small fixed-size header that makes passing it cheap. Understanding the header — pointer, length, capacity — explains almost every slice bug.
+A slice is a lightweight view into a contiguous array. It is Go's primary sequence type: flexible like a list, but with a small fixed-size header that makes passing it cheap. Understanding the header (pointer, length, capacity) explains almost every slice bug.
 
 ## Overview
 
@@ -15,7 +15,7 @@ v := make([]int, 0)    // non-nil, len=0 cap=0
 w := t[1:]             // shares t's backing array
 ```
 
-A slice value contains three words: a pointer to the first element, the length (number of visible elements), and the capacity (number of elements from that pointer to the end of the backing array). Copying a slice copies those three words; the data is shared.
+A slice value contains three words: a pointer to the first element, the length (number of visible elements) and the capacity (number of elements from that pointer to the end of the backing array). Copying a slice copies those three words; the data is shared.
 
 ## The slice header
 
@@ -54,9 +54,9 @@ Because the header is small, functions should take `[]T` rather than pointers to
 
 `make` is the right choice when you know the final size: it allocates once and avoids repeated growth. A literal is convenient for fixed contents. A nil slice is immediately usable with `append` and `len`.
 
-## Length, capacity, and growth
+## Length, capacity and growth
 
-`append` adds elements at the end. If `len < cap`, it writes into the existing backing array and returns a slice with a larger length. If `len == cap`, it allocates a new, larger array, copies the old elements, and returns a slice pointing at the new array.
+`append` adds elements at the end. If `len < cap`, it writes into the existing backing array and returns a slice with a larger length. If `len == cap`, it allocates a new, larger array, copies the old elements and returns a slice pointing at the new array.
 
 The growth policy is an implementation detail. In current Go, small slices roughly double and large slices grow more conservatively, but you should not depend on exact capacities. What matters is that `append` may or may not reallocate, which determines whether other slices sharing the old array observe the change.
 
@@ -79,11 +79,11 @@ func main() {
 }
 ```
 
-`copy` copies elements, never headers, and works correctly with overlapping slices. It returns the number of elements copied, which is the smaller of the two lengths — a common source of silent truncation when the destination is too short.
+`copy` copies elements, never headers and works correctly with overlapping slices. It returns the number of elements copied, which is the smaller of the two lengths: a common source of silent truncation when the destination is too short.
 
 ## Sub-slicing and aliasing
 
-Sub-slices share storage with their parent. Writing through one is visible through the other, and `append` to a sub-slice can overwrite elements of the parent that are beyond the sub-slice's length.
+Sub-slices share storage with their parent. Writing through one is visible through the other and `append` to a sub-slice can overwrite elements of the parent that are beyond the sub-slice's length.
 
 ```go
 package main
@@ -106,7 +106,7 @@ func main() {
 }
 ```
 
-This is efficient — no copies — but dangerous when the parent is still in use. Two idioms prevent surprise writes:
+This is efficient (no copies) but dangerous when the parent is still in use. Two idioms prevent surprise writes:
 
 - Use the full slice expression to cap capacity: `data[0:2:2]`.
 - Clone the sub-slice when it must be independent: `slices.Clone(data[:2])`.
@@ -154,7 +154,7 @@ When a long-lived value is derived from a short prefix of a large buffer, clone 
 
 ## Nil versus empty
 
-Nil and empty slices behave the same for `len`, `range`, `append`, and `copy`, but differ in comparison and encoding.
+Nil and empty slices behave the same for `len`, `range`, `append` and `copy`, but differ in comparison and encoding.
 
 ```go
 package main
@@ -279,7 +279,7 @@ func main() {
 - Treat slices as borrowed views; clone at ownership boundaries.
 - Use full slice expressions when returning views into larger buffers.
 - Prefer `slices` helpers over manual loops for clarity and correctness.
-- Return nil for "nothing", and document whether results alias inputs.
+- Return nil for "nothing" and document whether results alias inputs.
 
 <RelatedTopics
   links={[

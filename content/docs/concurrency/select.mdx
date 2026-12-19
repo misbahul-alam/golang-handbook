@@ -1,11 +1,11 @@
 ---
 title: "Select"
-description: "Multiplex channel operations with select: non-blocking cases, timeouts, done channels, nil-case disabling, and avoiding deadlocks."
+description: "Multiplex channel operations with select: non-blocking cases, timeouts, done channels, nil-case disabling and avoiding deadlocks."
 ---
 
 `select` lets a goroutine wait on several channel operations at once. It blocks until one of its cases can proceed,
 then runs that case alone. It is how Go code waits for "data or cancellation or timeout", drops work when a queue is
-full, and multiplexes streams without spawning a goroutine per channel.
+full and multiplexes streams without spawning a goroutine per channel.
 
 ## Overview
 
@@ -29,7 +29,7 @@ The rules of evaluation and choice are precise:
 - On entering the `select`, the channel expression and the send expression (if any) of every case are evaluated once,
   in source order.
 - If any case can proceed immediately, the select proceeds. If several can, **one is chosen pseudo-randomly** with a
-  uniform distribution — there is no source-order priority, and this randomness keeps ready channels from starving one
+  uniform distribution: there is no source-order priority and this randomness keeps ready channels from starving one
   another.
 - If no case is ready and there is a `default`, the `default` case runs immediately.
 - If no case is ready and there is no `default`, the goroutine blocks until at least one case becomes ready.
@@ -83,7 +83,7 @@ Adding `default` turns a blocking channel operation into a try:
 - **Try-send**: succeeds if the channel has room (buffered) or a receiver is ready, otherwise drops to `default`.
 - **Try-receive**: gets a value if one is available or the channel is closed, otherwise drops to `default`.
 
-This is useful for load shedding, coalescing signals, and checking whether a cancellation has already happened without
+This is useful for load shedding, coalescing signals and checking whether a cancellation has already happened without
 blocking.
 
 ```go title="main.go"
@@ -127,7 +127,7 @@ default:
 }
 ```
 
-If `ch` is closed, this receive is ready and returns the zero value — use `v, ok := <-ch` to distinguish that from a
+If `ch` is closed, this receive is ready and returns the zero value: use `v, ok := <-ch` to distinguish that from a
 real value.
 
 ## Timeouts and deadlines
@@ -165,7 +165,7 @@ func main() {
 
 The worker sends into a buffer of capacity 1, so when the timeout wins it can still finish and exit without leaking.
 A timeout branch that abandons a worker blocked on an unbuffered send is a common leak: either buffer the result
-channel for every possible sender, or pass `ctx` into the worker so it can select on cancellation too.
+channel for every possible sender or pass `ctx` into the worker so it can select on cancellation too.
 
 `time.After(d)` allocates a new timer each call. In a loop that runs for the life of a server, repeated `time.After`
 calls create a timer per iteration; use `time.NewTimer` (and `Stop` it when done) or a context deadline instead. Recent
@@ -175,7 +175,7 @@ need.
 ## Done channels and cancellation loops
 
 The canonical long-lived consumer is a loop around `select` with a data case and a cancellation case. The goroutine's
-lifecycle is then fully controlled: it exits when the input closes, when cancellation fires, or when a write error
+lifecycle is then fully controlled: it exits when the input closes, when cancellation fires or when a write error
 occurs.
 
 ```go title="main.go"
@@ -264,7 +264,7 @@ select. Cancellation is a request, not a hard kill; handlers should stop soon, n
 
 ## Disabling cases with nil channels
 
-A nil channel blocks forever, so in a `select` its case is simply never ready. Assigning `nil` to a channel variable
+A nil channel blocks forever, so in a `select` its case is never ready. Assigning `nil` to a channel variable
 disables that case; this is how you wait for a set of sources to finish without a separate "closed" channel per
 source.
 
@@ -307,28 +307,28 @@ func main() {
 ```
 
 If `a` were not set to `nil`, a closed channel would be ready on every iteration and the loop would spin, receiving zero
-values forever. Setting it to `nil` is the clean way to remove a finished source from the multiplex. Note that the
+values forever. Setting it to `nil` is the clean way to remove a finished source from the multiplex. The
 loop condition itself is evaluated on the local variables: when both are nil the `for` exits.
 
 ## Empty select
 
 `select {}` has no cases and blocks forever. It is occasionally used in a `main` that should only run background
-goroutines, or to park a goroutine deliberately:
+goroutines or to park a goroutine deliberately:
 
 ```go
 select {} // blocks permanently; other goroutines must keep the program alive
 ```
 
 If no other goroutine can make progress, the runtime detects the situation and exits with
-`fatal error: all goroutines are asleep - deadlock!`. In tests and library code, never park a goroutine this way — it
+`fatal error: all goroutines are asleep - deadlock!`. In tests and library code, never park a goroutine this way: it
 cannot be cancelled and will leak. Use `<-done` or `<-ctx.Done()` when a goroutine should wait until told to stop.
 
 ## Common select mistakes
 
 | Mistake | Effect | Fix |
 |---|---|---|
-| Expecting source-order priority | Random ready case may be chosen | Nest a non-blocking priority check, or accept fairness |
-| `select` without `default` inside a polling loop | Blocks or spins depending on cases | Use a ticker, timeout, or blocking select correctly |
+| Expecting source-order priority | Random ready case may be chosen | Nest a non-blocking priority check or accept fairness |
+| `select` without `default` inside a polling loop | Blocks or spins depending on cases | Use a ticker, timeout or blocking select correctly |
 | `select` with a `default` in a tight loop | 100% CPU, scheduler starvation | Block on something; add a ticker/timeout |
 | Abandoning a worker on timeout while it blocks on send | Goroutine leak | Buffer results or pass `ctx` into the worker |
 | `close` on a channel in a send case | Panic if closed by another owner | Only the owner closes; never close from a select case |
@@ -346,13 +346,13 @@ cannot be cancelled and will leak. Use `<-done` or `<-ctx.Done()` when a gorouti
 - Put `select` loops in a function with a clear return path so goroutine lifecycle is obvious at a glance.
 - If several channels may be closed, handle `ok == false` explicitly per channel; do not rely on the zero value.
 - Size result channels to the number of potential sends when a timeout can make the receiver walk away.
-- Race-test with `go test -race`, and add tests that close the done channel early to exercise every select branch.
+- Race-test with `go test -race` and add tests that close the done channel early to exercise every select branch.
 
 ## Related topics
 
 <RelatedTopics
   links={[
-    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Send, receive, close, and nil channel semantics.' },
+    { title: 'Channels', href: '/docs/concurrency/channels', description: 'Send, receive, close and nil channel semantics.' },
     { title: 'Context', href: '/docs/concurrency/context', description: 'Structured cancellation and deadlines.' },
     { title: 'Unbuffered channels', href: '/docs/concurrency/unbuffered-channels', description: 'Rendezvous semantics that select builds on.' },
     { title: 'Worker pool', href: '/docs/concurrency/worker-pool', description: 'Select-driven workers with graceful shutdown.' },

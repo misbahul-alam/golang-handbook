@@ -1,9 +1,9 @@
 ---
 title: "Embedding"
-description: "Struct and interface embedding in Go: promoted fields, method overriding, ambiguity, and why it is composition rather than inheritance."
+description: "Struct and interface embedding in Go: promoted fields, method overriding, ambiguity and why it is composition rather than inheritance."
 ---
 
-Embedding declares a field without a name, so the field's type name becomes the field name and its fields and methods are promoted to the outer type. It is Go's mechanism for composition and code reuse, and it deliberately avoids the semantics of class inheritance.
+Embedding declares a field without a name, so the field's type name becomes the field name and its fields and methods are promoted to the outer type. It is Go's mechanism for composition and code reuse and it deliberately avoids the semantics of class inheritance.
 
 ## Overview
 
@@ -23,11 +23,11 @@ type Admin struct {
 }
 ```
 
-`Admin` now has the fields `ID` and `Name`, the method `Describe`, and its own `Level`. Access is direct: `a.Name`, `a.Describe()`. The embedded value is still a normal field, reachable as `a.User`.
+`Admin` now has the fields `ID` and `Name`, the method `Describe` and its own `Level`. Access is direct: `a.Name`, `a.Describe()`. The embedded value is still a normal field, reachable as `a.User`.
 
 ## Promoted fields and methods
 
-Promotion is shallow and purely syntactic: the compiler forwards selectors to the embedded value. It does not create a subtype relationship, and there is no dynamic dispatch through the outer type.
+Promotion is shallow and purely syntactic: the compiler forwards selectors to the embedded value. It does not create a subtype relationship and there is no dynamic dispatch through the outer type.
 
 ```go
 package main
@@ -98,7 +98,7 @@ This looks like overriding but is not: calls to `c.Greet()` are resolved statica
 
 ## Embedded pointers
 
-The embedded field may be a pointer, `*T`. Promoted selectors then dereference automatically, which is convenient for sharing a single value among several outer structs — but a nil embedded pointer panics on access.
+The embedded field may be a pointer, `*T`. Promoted selectors then dereference automatically, which is convenient for sharing a single value among several outer structs, but a nil embedded pointer panics on access.
 
 ```go
 package main
@@ -166,7 +166,7 @@ func main() {
 
 The embedded `io.Reader` provides `Read`; the outer type overrides it to add logging while still delegating. If the embedded interface is nil and an unimplemented method is called, the program panics.
 
-This pattern also appears in test fakes: embed the full interface, implement only the methods the test exercises, and let the rest panic if unexpectedly called.
+This pattern also appears in test fakes: embed the full interface, implement only the methods the test exercises and let the rest panic if unexpectedly called.
 
 ## Method sets with embedding
 
@@ -244,7 +244,7 @@ Embed the mutex only when you intentionally want the type to satisfy `sync.Locke
 
 ## Composition over inheritance
 
-Embedding gives reuse without fragile base classes: an outer type can use several embedded components, and each component remains independently testable. Prefer small components with clear responsibilities over deep embedding hierarchies.
+Embedding gives reuse without fragile base classes: an outer type can use several embedded components and each component remains independently testable. Prefer small components with clear responsibilities over deep embedding hierarchies.
 
 ```go
 package main
@@ -275,7 +275,7 @@ func main() {
 }
 ```
 
-This "base model" style is common in ORMs and API types: shared metadata lives in `Base`, while domain fields stay on the outer struct. It is still composition — `Product` is not a `Base` for the purposes of interfaces unless `Base`'s methods are all it needs.
+This "base model" style is common in ORMs and API types: shared metadata lives in `Base`, while domain fields stay on the outer struct. It is still composition: `Product` is not a `Base` for the purposes of interfaces unless `Base`'s methods are all it needs.
 
 ## Common mistakes
 
@@ -298,7 +298,7 @@ This "base model" style is common in ORMs and API types: shared metadata lives i
 
 <RelatedTopics
   links={[
-    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Fields, literals, and value semantics.' },
+    { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Fields, literals and value semantics.' },
     { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Promoted methods and receiver method sets.' },
     { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Embedding interfaces and satisfaction checks.' },
     { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Why mutexes should usually be named fields.' },

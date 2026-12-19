@@ -1,15 +1,15 @@
 ---
 title: "Hello, World"
-description: "Write, run, build, and understand your first Go program, step by step."
+description: "Write, run, build and understand your first Go program, step by step."
 ---
 
-This page builds a complete Go program from scratch, runs it, compiles it, and explains every part. By the
+This page builds a complete Go program from scratch, runs it, compiles it and explains every part. By the
 end you will understand how Go programs are structured and how to turn a file into a distributable binary.
 
 ## Overview
 
 A minimal Go program has three required pieces: a package declaration, an `import` block for any packages
-used, and a `main` function as the entry point. Go programs are compiled ahead of time, so every import must
+used and a `main` function as the entry point. Go programs are compiled ahead of time, so every import must
 actually be used.
 
 ## Step 1: Create a project directory
@@ -33,15 +33,15 @@ func main() {
 }
 ```
 
-Let's break it down:
+Here is what each line does:
 
-- `package main` — the compiler treats a package named `main` as an executable program.
-- `import "fmt"` — imports the standard library `fmt` package for formatted I/O.
-- `func main()` — the function that runs when the program starts. It takes no arguments and returns nothing.
-- `fmt.Println` — writes its arguments followed by a newline to standard output.
+- `package main`: the compiler treats a package named `main` as an executable program.
+- `import "fmt"`: imports the standard library `fmt` package for formatted I/O.
+- `func main()`: the function that runs when the program starts. It takes no arguments and returns nothing.
+- `fmt.Println`: writes its arguments followed by a newline to standard output.
 
 <InfoCard title="Every import is checked" tone="tip">
-Go refuses to compile if you import a package and do not use it, or if you declare a variable and never use it.
+Go refuses to compile if you import a package and do not use it or if you declare a variable and never use it.
 This keeps code clean and avoids stale imports. Use `_` to import a package for its side effects only, such as
 database drivers.
 </InfoCard>
@@ -134,7 +134,7 @@ go run . Gopher
 Hello, Gopher!
 ```
 
-Note the `if len(os.Args) > 1` check: `os.Args[0]` is the program name, and any extra arguments follow.
+Note the `if len(os.Args) > 1` check: `os.Args[0]` is the program name and any extra arguments follow.
 Always validate user input before using it.
 
 ## Step 7: Test it
@@ -174,10 +174,10 @@ it directly instead of testing `main`.
 
 Because Go is compiled, common mistakes surface immediately:
 
-- **Unused import** — `imported and not used: "strings"`. Remove it or use it.
-- **Unused variable** — `declared and not used: name`. Use it or replace it with `_`.
-- **Missing return** — `missing return at end of function`.
-- **Undefined identifier** — check the package import and spelling.
+- **Unused import**: `imported and not used: "strings"`. Remove it or use it.
+- **Unused variable**: `declared and not used: name`. Use it or replace it with `_`.
+- **Missing return**: `missing return at end of function`.
+- **Undefined identifier**: check the package import and spelling.
 
 ```go
 package main
@@ -194,9 +194,9 @@ Compiling this fails with `x declared and not used`, which catches dead code ear
 
 ## Real-world use cases
 
-- **CLI tools** — `main.go` parses flags and calls into internal packages.
-- **HTTP services** — `package main` wires dependencies and starts a server.
-- **Batch jobs** — a small entry point runs a pipeline and exits with a status code.
+- **CLI tools**: `main.go` parses flags and calls into internal packages.
+- **HTTP services**: `package main` wires dependencies and starts a server.
+- **Batch jobs**: a small entry point runs a pipeline and exits with a status code.
 
 ## Common mistakes
 
@@ -210,7 +210,7 @@ Compiling this fails with `x declared and not used`, which catches dead code ear
 
 ## Best practices
 
-- Keep `func main()` small: parse configuration, construct dependencies, and delegate to a `run()` function
+- Keep `func main()` small: parse configuration, construct dependencies and delegate to a `run()` function
   that returns an error.
 - Use `go run .` during development and `go build` for release artifacts.
 - Put the entry point in `cmd/<app>/main.go` once a repository contains multiple tools.
@@ -243,4 +243,4 @@ This pattern keeps error handling testable: `run` returns an error instead of ca
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain first.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'Build, run, test, and vet with the go command.' }, { title: 'Modules', href: '/docs/getting-started/modules', description: 'Manage dependencies with go.mod.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Organize a growing Go codebase.' }]} />
+<RelatedTopics links={[{ title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain first.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'Build, run, test and vet with the go command.' }, { title: 'Modules', href: '/docs/getting-started/modules', description: 'Manage dependencies with go.mod.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Organize a growing Go codebase.' }]} />

@@ -1,9 +1,9 @@
 ---
 title: "Error Handling Best Practices"
-description: "Design Go error strategies with wrapping, sentinel and typed errors, single-point logging, HTTP mapping, and clear messages."
+description: "Design Go error strategies with wrapping, sentinel and typed errors, single-point logging, HTTP mapping and clear messages."
 ---
 
-This page is about error design, not syntax. Good Go error handling answers three questions: who is responsible for handling each failure, how much context travels with the error, and how callers can tell failure modes apart without parsing strings. The goal is an error that is handled once, logged once, and is actionable when it reaches an operator.
+This page is about error design, not syntax. Good Go error handling answers three questions: who is responsible for handling each failure, how much context travels with the error and how callers can tell failure modes apart without parsing strings. The goal is an error that is handled once, logged once and is actionable when it reaches an operator.
 
 ## Overview
 
@@ -68,7 +68,7 @@ func LoadUser(id string) (User, error) {
 }
 ```
 
-The caller at the top of the call stack decides whether to log, translate to a response, retry, or ignore. Adding context with `%w` keeps the original error reachable while building a readable chain:
+The caller at the top of the call stack decides whether to log, translate to a response, retry or ignore. Adding context with `%w` keeps the original error reachable while building a readable chain:
 
 ```text title="resulting error string"
 load user 42: read file: open users/42.json: no such file or directory
@@ -78,7 +78,7 @@ Wrap once per layer with the operation that failed. The message should make sens
 
 ## Log at boundaries only
 
-A boundary is where an error stops propagating: an HTTP handler, a gRPC interceptor, a queue consumer, a background job, or `main`. Log there with structured context and return a safe message to the caller.
+A boundary is where an error stops propagating: an HTTP handler, a gRPC interceptor, a queue consumer, a background job or `main`. Log there with structured context and return a safe message to the caller.
 
 ```go title="handler.go"
 package userapi
@@ -113,7 +113,7 @@ func handleGetUser(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Do not leak internal error strings to clients: they can expose filesystem paths, SQL, and library versions. Log the full wrapped error; send a stable, generic message.
+Do not leak internal error strings to clients: they can expose filesystem paths, SQL and library versions. Log the full wrapped error; send a stable, generic message.
 
 ## Sentinel errors
 
@@ -182,7 +182,7 @@ func profileName(id string) (string, error) {
 ```
 
 <Callout type="info" title="Sentinel vs typed error">
-Use a sentinel when callers need only the condition. Use a typed error when they need structured details such as the invalid field, the retry delay, or the conflicting resource.
+Use a sentinel when callers need only the condition. Use a typed error when they need structured details such as the invalid field, the retry delay or the conflicting resource.
 </Callout>
 
 ## Typed errors
@@ -258,7 +258,7 @@ Error strings are read by humans and, in logs, by operators. Keep them consisten
 - **No trailing punctuation.** Errors are often concatenated with `: ` separators; periods clutter the chain.
 - **Describe the action and the object.** `parse port 8080: invalid syntax` tells the reader what was attempted.
 - **Do not prefix with "error" or "failed to".** The caller already knows it is an error; `read config` is enough.
-- **Include identifying values, not secrets.** IDs, paths, and keys are useful; passwords and tokens are not.
+- **Include identifying values, not secrets.** IDs, paths and keys are useful; passwords and tokens are not.
 
 | Avoid | Prefer |
 |---|---|
@@ -269,7 +269,7 @@ Error strings are read by humans and, in logs, by operators. Keep them consisten
 
 ## Do not panic in libraries
 
-A library must return errors, not panic, for conditions caused by input, I/O, or environment. Recovery is expensive and callers cannot reasonably guard every call.
+A library must return errors, not panic, for conditions caused by input, I/O or environment. Recovery is expensive and callers cannot reasonably guard every call.
 
 ```go title="avoid_parse.go"
 package port
@@ -387,7 +387,7 @@ func writeError(w http.ResponseWriter, err error) {
 }
 ```
 
-Order specific cases before general ones. A `context.Canceled` error usually means the client disconnected; logging it as a server failure creates noise, and writing a response may be pointless.
+Order specific cases before general ones. A `context.Canceled` error usually means the client disconnected; logging it as a server failure creates noise and writing a response may be pointless.
 
 | Condition | Status |
 |---|---|
@@ -411,7 +411,7 @@ Order specific cases before general ones. A `context.Canceled` error usually mea
 | `panic` for bad input | Crashes the caller | Return an error |
 | Returning a bare error from deep code | No context on failure | Wrap with the operation |
 | Exposing internal errors to users | Information leak | Log details, return a generic message |
-| Ignoring errors with `_` | Silent data loss | Handle, return, or document why it is safe |
+| Ignoring errors with `_` | Silent data loss | Handle, return or document why it is safe |
 
 ## Best practices
 
@@ -421,14 +421,14 @@ Order specific cases before general ones. A `context.Canceled` error usually mea
 4. **Test error paths with `errors.Is` and `errors.As`.** Never assert on exact strings.
 5. **Return early on errors.** Keep the happy path at the lowest indentation level.
 6. **Never discard errors silently.** At minimum, log at debug level with the reason it is safe to ignore.
-7. **Make errors actionable.** An operator reading the log should know what failed, with which input, and what to check next.
+7. **Make errors actionable.** An operator reading the log should know what failed, with which input and what to check next.
 
 ## Related topics
 
 <RelatedTopics
   links={[
-    { title: 'Error Handling (fundamentals)', href: '/docs/fundamentals/error-handling', description: 'Error types, wrapping syntax, and semantics.' },
-    { title: 'errors (standard library)', href: '/docs/standard-library/errors', description: 'errors.New, Is, As, Join, and Unwrap.' },
+    { title: 'Error Handling (fundamentals)', href: '/docs/fundamentals/error-handling', description: 'Error types, wrapping syntax and semantics.' },
+    { title: 'errors (standard library)', href: '/docs/standard-library/errors', description: 'errors.New, Is, As, Join and Unwrap.' },
     { title: 'log/slog', href: '/docs/standard-library/log-slog', description: 'Structured logging at service boundaries.' },
     { title: 'Code Review', href: '/docs/best-practices/code-review', description: 'Error-handling items for reviewers.' },
     { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Errors are values and early returns.' },

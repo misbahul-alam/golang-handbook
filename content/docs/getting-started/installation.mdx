@@ -1,15 +1,15 @@
 ---
 title: "Installation"
-description: "Install the Go toolchain on macOS, Linux, or Windows and verify your development environment."
+description: "Install the Go toolchain on macOS, Linux or Windows and verify your development environment."
 ---
 
-This page walks through installing Go, verifying it works, and setting up the editor tooling you need for a
+This page walks through installing Go, verifying it works and setting up the editor tooling you need for a
 comfortable workflow. The official installers are the most reliable way to get started; package managers are
 convenient alternatives.
 
 ## Overview
 
-The Go distribution includes the compiler, linker, standard library, and the `go` command. Installing Go
+The Go distribution includes the compiler, linker, standard library and the `go` command. Installing Go
 means placing it on your `PATH` so you can run `go version` from any terminal.
 
 Before installing, check whether Go is already present:
@@ -61,7 +61,7 @@ source ~/.profile
 go version
 ```
 
-Replace the archive filename with the exact file you downloaded, and choose the architecture that matches
+Replace the archive filename with the exact file you downloaded and choose the architecture that matches
 your machine (`amd64` or `arm64`).
 
 ### Windows
@@ -109,16 +109,16 @@ export PATH=$PATH:$(go env GOPATH)/bin
 
 ## Set up editor tooling
 
-Most editors use **gopls**, the official Go language server, for autocompletion, formatting, navigation, and
+Most editors use **gopls**, the official Go language server, for autocompletion, formatting, navigation and
 diagnostics. Install it with:
 
 ```bash
 go install golang.org/x/tools/gopls@latest
 ```
 
-- **VS Code** — install the official Go extension (`golang.go`); it detects `gopls` automatically.
-- **GoLand** — bundled support, no extra setup required.
-- **Neovim / Emacs / others** — configure your LSP client to run `gopls`.
+- **VS Code**: install the official Go extension (`golang.go`); it detects `gopls` automatically.
+- **GoLand**: bundled support, no extra setup required.
+- **Neovim / Emacs / others**: configure your LSP client to run `gopls`.
 
 Useful companion tools installed the same way:
 
@@ -130,7 +130,7 @@ go install golang.org/x/vuln/cmd/govulncheck@latest
 
 ## Verify your first program
 
-Create a temporary directory, write a small program, and run it:
+Create a temporary directory, write a small program and run it:
 
 ```go title="main.go"
 package main
@@ -160,20 +160,20 @@ This process-substitution trick works in bash and zsh only; creating a file is m
 
 ## Updating Go
 
-- **Official installer** — download and run the newer installer; it replaces the previous version.
-- **macOS (Homebrew)** — `brew upgrade go`.
-- **Go toolchain management** — Go can download a newer toolchain specified by a module's `go` directive
+- **Official installer**: download and run the newer installer; it replaces the previous version.
+- **macOS (Homebrew)**: `brew upgrade go`.
+- **Go toolchain management**: Go can download a newer toolchain specified by a module's `go` directive
   automatically. Learn more in [Go Toolchain](/docs/getting-started/go-toolchain).
 
-To check for available updates from the command line, use `go version` and compare with go.dev/dl, or rely
+To check for available updates from the command line, use `go version` and compare with go.dev/dl or rely
 on the `toolchain` directive in your modules.
 
 ## Uninstalling
 
-- **macOS** — remove `/usr/local/go`, `/etc/paths.d/go`, and the `~/go` directory if you no longer need
+- **macOS**: remove `/usr/local/go`, `/etc/paths.d/go` and the `~/go` directory if you no longer need
   module caches and installed binaries.
-- **Linux** — run `sudo rm -rf /usr/local/go` and remove the `PATH` line you added.
-- **Windows** — uninstall "Go Programming Language" from Apps & Features and delete `%USERPROFILE%\go`.
+- **Linux**: run `sudo rm -rf /usr/local/go` and remove the `PATH` line you added.
+- **Windows**: uninstall "Go Programming Language" from Apps & Features and delete `%USERPROFILE%\go`.
 
 ## Troubleshooting
 
@@ -196,7 +196,7 @@ on the `toolchain` directive in your modules.
 ## Best practices
 
 - Use the latest stable Go release made available in [go.dev/dl](https://go.dev/dl/).
-- Keep `gopls`, `goimports`, and `staticcheck` installed for a smooth editing experience.
+- Keep `gopls`, `goimports` and `staticcheck` installed for a smooth editing experience.
 - On teams, pin the minimum Go version in each module's `go.mod` and test in CI.
 - Avoid relying on `GOPATH` mode; all new code should use modules.
 

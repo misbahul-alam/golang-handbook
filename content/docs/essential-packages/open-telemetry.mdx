@@ -3,7 +3,7 @@ title: "Observability with OpenTelemetry"
 description: "Instrument Go services with OpenTelemetry: tracer and meter providers, OTLP exporters, manual spans, context propagation and HTTP middleware."
 ---
 
-OpenTelemetry is the vendor-neutral standard for traces, metrics and logs. In Go it is a set of modules rather than one package: an API you call from application code (`go.opentelemetry.io/otel`), SDK implementations (`go.opentelemetry.io/otel/sdk/...`), OTLP exporters, and contrib instrumentation such as `otelhttp`. Your code emits telemetry against the API; configuration decides where it goes.
+OpenTelemetry is the vendor-neutral standard for traces, metrics and logs. In Go it is a set of modules rather than one package: an API you call from application code (`go.opentelemetry.io/otel`), SDK implementations (`go.opentelemetry.io/otel/sdk/...`), OTLP exporters and contrib instrumentation such as `otelhttp`. Your code emits telemetry against the API; configuration decides where it goes.
 
 <PackageCard
   name="OpenTelemetry Go"
@@ -50,7 +50,7 @@ OpenTelemetry Go modules have their own `go.mod` files and their minimum Go vers
 
 ### API stability
 
-Traces and metrics are the longest-standing signals in the Go SDK. Logs arrived later and have moved through their own stability stages, and individual modules (exporters, bridges, instrumentation, semantic conventions) are versioned separately. Before adopting a signal or a contrib package in production, check its current status in the repository's release notes rather than assuming it matches the tracing API.
+Traces and metrics are the longest-standing signals in the Go SDK. Logs arrived later and have moved through their own stability stages and individual modules (exporters, bridges, instrumentation, semantic conventions) are versioned separately. Before adopting a signal or a contrib package in production, check its current status in the repository's release notes rather than assuming it matches the tracing API.
 
 ## Setting up tracing
 
@@ -204,10 +204,10 @@ func main() {
 
 Notes on the example:
 
-- `otelhttp.NewHandler` starts a server span for every request, extracts incoming W3C trace context through the global propagator, and records method, route and status code.
+- `otelhttp.NewHandler` starts a server span for every request, extracts incoming W3C trace context through the global propagator and records method, route and status code.
 - `span.End()` must run for every started span; `defer` is the reliable way. A span that never ends is never exported.
 - `span.RecordError` attaches an exception event; `span.SetStatus(codes.Error, ...)` marks the span as failed. Do both at the boundary where the error is handled.
-- The semantic convention import is versioned (`semconv/v1.26.0`). Newer releases add new `semconv/vX.Y.Z` packages, and helper forms such as `semconv.ServiceName("...")` versus `semconv.ServiceNameKey.String("...")` vary across versions — pick the version that matches your SDK release.
+- The semantic convention import is versioned (`semconv/v1.26.0`). Newer releases add new `semconv/vX.Y.Z` packages and helper forms such as `semconv.ServiceName("...")` versus `semconv.ServiceNameKey.String("...")` vary across versions: pick the version that matches your SDK release.
 
 ### Metrics with an instrument
 
@@ -331,7 +331,7 @@ A trace is stitched together by the context, not by goroutine-local state. `trac
 ## Limitations
 
 - Module sprawl: API, SDK, exporters, instrumentation and bridges are separate modules with independent versions and Go requirements.
-- API and instrumentation churn: semantic conventions and contrib packages evolve faster than the core API, and generated semconv packages are versioned with breaking naming changes across releases.
+- API and instrumentation churn: semantic conventions and contrib packages evolve faster than the core API and generated semconv packages are versioned with breaking naming changes across releases.
 - Logs support in the Go SDK is less mature than traces and metrics; check current status before depending on it for critical pipelines.
 - Head-based sampling can drop interesting traces; tail sampling requires a collector.
 - The global provider pattern is convenient but global; tests that install providers should restore or use explicit providers.
@@ -347,7 +347,7 @@ A trace is stitched together by the context, not by goroutine-local state. `trac
 | Prometheus client_golang only | Simple metrics and mature ecosystem; no distributed tracing |
 | OpenTracing / OpenCensus | Predecessors merged into OpenTelemetry; do not start new projects on them |
 
-Typical backends accepting OTLP include open-source stacks such as Jaeger, Tempo, Prometheus and Loki, and commercial observability platforms. The application code in this page stays the same when the backend changes.
+Typical backends accepting OTLP include open-source stacks such as Jaeger, Tempo, Prometheus and Loki and commercial observability platforms. The application code in this page stays the same when the backend changes.
 
 ## Related topics
 

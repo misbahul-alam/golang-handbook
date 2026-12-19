@@ -1,11 +1,11 @@
 ---
 title: "Context"
-description: "Propagate cancellation, deadlines, and request-scoped values with context.Context across goroutines and API boundaries."
+description: "Propagate cancellation, deadlines and request-scoped values with context.Context across goroutines and API boundaries."
 ---
 
-`context.Context` carries a cancellation signal, an optional deadline, and request-scoped values across function and
-goroutine boundaries. It is the standard mechanism for telling work "stop" when a request ends, a timeout expires, or
-a parent task fails — and the glue that lets a server shut down goroutines cleanly instead of leaking them.
+`context.Context` carries a cancellation signal, an optional deadline and request-scoped values across function and
+goroutine boundaries. It is the standard mechanism for telling work "stop" when a request ends, a timeout expires or
+a parent task fails. It is also the glue that lets a server shut down goroutines cleanly instead of leaking them.
 
 ## Overview
 
@@ -24,22 +24,22 @@ type Context interface {
 |---|---|
 | `Deadline()` | Reports when work should be cancelled, if a deadline is set |
 | `Done()` | Returns a channel that is **closed** when cancellation or deadline occurs |
-| `Err()` | Returns `context.Canceled`, `context.DeadlineExceeded`, or `nil` if not done |
-| `Value(key)` | Returns the value associated with `key` via `WithValue`, or `nil` |
+| `Err()` | Returns `context.Canceled`, `context.DeadlineExceeded` or `nil` if not done |
+| `Value(key)` | Returns the value associated with `key` via `WithValue` or `nil` |
 
 A `Context` is immutable in its own state and safe for concurrent use by multiple goroutines. Cancellation is
 **cooperative**: closing `Done` is a broadcast signal; it does not forcibly stop any goroutine. Each goroutine must
-observe `Done` — usually in a `select` — and return. This is why context fits naturally with the goroutine lifecycle:
-the owner of a goroutine creates a cancellable context, passes it in, and joins the goroutine before returning.
+observe `Done` (usually in a `select`) and return. This is why context fits naturally with the goroutine lifecycle:
+the owner of a goroutine creates a cancellable context, passes it in and joins the goroutine before returning.
 
 Start from one of two root contexts:
 
-- `context.Background()` — the root of the tree for `main`, initialization, and tests. Never cancelled, no deadline,
+- `context.Background()`: the root of the tree for `main`, initialization and tests. Never cancelled, no deadline,
   no values.
-- `context.TODO()` — a placeholder when the surrounding code has not yet decided which context to use or the function
+- `context.TODO()`: a placeholder when the surrounding code has not yet decided which context to use or the function
   should eventually take a context parameter. It behaves like `Background`.
 
-Never pass a `nil` context: functions expect a valid context, and `WithCancel(nil)` panics. Use `context.TODO()` when
+Never pass a `nil` context: functions expect a valid context and `WithCancel(nil)` panics. Use `context.TODO()` when
 you genuinely have no context yet.
 
 ## Creating derived contexts
@@ -60,7 +60,7 @@ descendants are cancelled too; cancelling a child does not affect its parent or 
 
 `WithTimeout(parent, d)` is equivalent to `WithDeadline(parent, time.Now().Add(d))`. Both return a `cancel` function
 and you **must** call it when the work is finished. `cancel` releases the resources associated with the context (a
-timer, and the reference from the parent), is safe to call more than once, and is safe to call concurrently. Failing
+timer and the reference from the parent), is safe to call more than once and is safe to call concurrently. Failing
 to call it leaks the timer or the child registration until the parent is cancelled; always `defer cancel()` right
 after creating the context, even when you expect the deadline to fire.
 
@@ -110,7 +110,7 @@ goroutine outlives `main`.
 
 ## Cancellation in practice
 
-The pattern for any goroutine that should be stoppable is: pass `ctx` in, wait on `ctx.Done()` alongside real work, and
+The pattern for any goroutine that should be stoppable is: pass `ctx` in, wait on `ctx.Done()` alongside real work and
 return promptly when it closes. A `select` makes blocking operations cancellable; a `for` loop checks between
 iterations.
 
@@ -156,10 +156,10 @@ func main() {
 }
 ```
 
-The worker stops at the next `select`, runs its deferred cleanup, and returns. `wg.Wait` is the join point: `main`
+The worker stops at the next `select`, runs its deferred cleanup and returns. `wg.Wait` is the join point: `main`
 does not proceed until the goroutine has exited. The number of ticks printed depends on scheduling, but the program
 always terminates and never leaks the worker. Notice the worker does not "receive a kill"; it observes `Done` and
-chooses to return — cancellation is a request handled at a safe point.
+chooses to return: cancellation is a request handled at a safe point.
 
 For CPU-bound loops without blocking calls, check the context periodically:
 
@@ -176,7 +176,7 @@ for i := range items {
 }
 ```
 
-This snippet assumes `ctx`, `items`, and `process` exist. Checking before each item adds little overhead and turns an
+This snippet assumes `ctx`, `items` and `process` exist. Checking before each item adds little overhead and turns an
 uncancellable loop into a responsive one. Long operations should also pass `ctx` down to the calls they make rather
 than only checking at the top.
 
@@ -217,7 +217,7 @@ func main() {
 }
 ```
 
-`WithTimeout` sets both the deadline and the communication channel, and every downstream operation that receives
+`WithTimeout` sets both the deadline and the communication channel and every downstream operation that receives
 `ctx` observes the same deadline. Deadlines compose down the tree: if a parent already has an earlier deadline, the
 child inherits the earlier one. Set per-request timeouts at the edge (HTTP handler, job runner) and derive shorter
 timeouts for individual dependencies; do not create new `Background()` contexts inside a request, because that
@@ -225,13 +225,13 @@ detaches the work from its parent's cancellation and can outlive the request.
 
 A timeout that fires does not wait for the goroutine to stop. The handler must still join its goroutines (for example
 with a `sync.WaitGroup` or `errgroup`); otherwise a worker that ignores cancellation keeps running after the response
-is sent. Conversely, a worker that does respect `ctx` will finish quickly, and joining it bounds shutdown time.
+is sent. Conversely, a worker that does respect `ctx` will finish quickly and joining it bounds shutdown time.
 
 ## Values and their limits
 
 `WithValue` attaches request-scoped data to a context: request IDs, authentication principals, tracing spans, client
-metadata. It is not a replacement for function parameters, configuration, or optional arguments. Values flow *down*
-the call tree; there is no way to enumerate them, and they are invisible in a function signature except through the
+metadata. It is not a replacement for function parameters, configuration or optional arguments. Values flow *down*
+the call tree; there is no way to enumerate them and they are invisible in a function signature except through the
 accessor helpers a package exports.
 
 The key must be comparable and should be a package-private type to avoid collisions between packages:
@@ -287,12 +287,12 @@ Why not use context values for business data?
 - **Wrong key collisions** cause subtle cross-package bugs.
 
 Reserve `WithValue` for data that must cross API boundaries where adding a parameter is impossible or would pollute
-every layer — the "request metadata" case. Everything else belongs in structs and arguments.
+every layer: the "request metadata" case. Everything else belongs in structs and arguments.
 
 ## Propagation into standard library calls
 
 Context is designed to be passed into blocking calls that support it. `net/http` requests accept a context via
-`http.NewRequestWithContext` or `req.WithContext`; `database/sql` has `QueryContext`, `ExecContext`, and
+`http.NewRequestWithContext` or `req.WithContext`; `database/sql` has `QueryContext`, `ExecContext` and
 `QueryRowContext`. The call returns early with `context.Canceled` or `context.DeadlineExceeded` (wrapped in the
 driver's error) when the context ends.
 
@@ -334,9 +334,9 @@ func loadUser(ctx context.Context, db *sql.DB, id int) (string, error) {
 
 Both functions propagate the caller's context unchanged and wrap errors with `%w` so `errors.Is(err,
 context.DeadlineExceeded)` works at the boundary. Use `http.NewRequestWithContext` rather than setting a timeout only
-on the client; the request context cancels in-flight dialing, header waits, and body reads.
+on the client; the request context cancels in-flight dialing, header waits and body reads.
 
-## Races, deadlocks, and lifecycle pitfalls
+## Races, deadlocks and lifecycle pitfalls
 
 - **Forgetting `cancel`** leaks the context's timer and parent registration until the parent ends. Always
   `defer cancel()`.
@@ -346,7 +346,7 @@ on the client; the request context cancels in-flight dialing, header waits, and 
 - **Waiting on a never-cancelled context**: a goroutine that selects only on `ctx.Done()` where `ctx` came from
   `Background()` and has no deadline waits forever if the other case never fires. Combine with real work or an
   explicit cancel path.
-- **Storing a context in a struct**: the context's lifetime and the struct's lifetime diverge, and the struct cannot
+- **Storing a context in a struct**: the context's lifetime and the struct's lifetime diverge and the struct cannot
   be used with multiple requests. Pass `ctx` as the first parameter (`func Foo(ctx context.Context, ...)`) instead.
 - **Calling `cancel` too late** (after returning results) is fine, but calling it *before* the work that needs the
   context obviously aborts it; call it when the operation is done, not before.
@@ -377,13 +377,13 @@ then asserting the workers finish (for example with a `WaitGroup` and a test tim
 - Accept `ctx context.Context` as the first parameter of functions that do I/O or may block; name it `ctx`.
 - Pass contexts down the call tree, never store them in structs; request-scoped values are the only exception for
   data crossing API boundaries.
-- Create cancellation with `WithCancel`, `WithTimeout`, or `WithDeadline` and always `defer cancel()`.
+- Create cancellation with `WithCancel`, `WithTimeout` or `WithDeadline` and always `defer cancel()`.
 - Use `WithCancelCause` and `context.Cause` when callers need to distinguish cancellation reasons.
 - Use `context.AfterFunc` to trigger cleanup or logging when a context ends without starting a dedicated goroutine.
 - Make every blocking operation selectable: `select` on `ctx.Done()` around channel operations and long loops.
 - Join goroutines before returning from the function that created them; cancellation plus a `WaitGroup` or `errgroup`
   gives clean shutdown.
-- Check cancellation at loop boundaries in CPU-bound code, and propagate it into every downstream call.
+- Check cancellation at loop boundaries in CPU-bound code and propagate it into every downstream call.
 - Do not treat `ctx.Err()` as an ordinary failure: handle `context.Canceled` and `context.DeadlineExceeded`
   explicitly, often translating them into a 499/504 response or a retry decision.
 

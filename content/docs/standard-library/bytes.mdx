@@ -3,17 +3,17 @@ title: "bytes"
 description: "Work with byte slices in Go using the bytes package: Buffer, searching, splitting, comparing and parsing binary data with io."
 ---
 
-The `bytes` package is the byte-slice counterpart of `strings`. It offers the same searching and splitting helpers for `[]byte`, plus `bytes.Buffer`, a read-write buffer that implements the `io` interfaces. It is the package you use for binary protocols, HTTP bodies, and any text that must be mutated in place.
+The `bytes` package is the byte-slice counterpart of `strings`. It offers the same searching and splitting helpers for `[]byte`, plus `bytes.Buffer`, a read-write buffer that implements the `io` interfaces. It is the package you use for binary protocols, HTTP bodies and any text that must be mutated in place.
 
 ## Overview
 
-A `[]byte` is mutable, so unlike strings it can be appended to, overwritten, and reused without allocating. The trade-off is aliasing: two slices can share a backing array, and `bytes.Buffer.Bytes()` hands out a view that becomes invalid as soon as the buffer is modified.
+A `[]byte` is mutable, so unlike strings it can be appended to, overwritten and reused without allocating. The trade-off is aliasing: two slices can share a backing array and `bytes.Buffer.Bytes()` hands out a view that becomes invalid as soon as the buffer is modified.
 
 The package has three parts:
 
-- **Functions** that mirror `strings`: `Contains`, `Split`, `Join`, `TrimSpace`, `Equal`, `Compare`, `Replace`, and so on.
-- **`bytes.Buffer`** — a growable read/write buffer.
-- **`bytes.Reader`** — a read-only `io.Reader` over a byte slice, with seeking.
+- **Functions** that mirror `strings`: `Contains`, `Split`, `Join`, `TrimSpace`, `Equal`, `Compare`, `Replace` and so on.
+- **`bytes.Buffer`**: a growable read/write buffer.
+- **`bytes.Reader`**: a read-only `io.Reader` over a byte slice, with seeking.
 
 ## bytes.Buffer
 
@@ -33,7 +33,7 @@ The zero value is an empty buffer ready for use. A `Buffer` must not be copied a
 | `Reset()` | empty the buffer, keeping capacity |
 | `ReadFrom`, `WriteTo` | fast paths for `io.Copy` |
 
-`Buffer` implements `io.Reader`, `io.Writer`, `io.ByteReader`, `io.ByteScanner`, `io.RuneReader`, `io.WriterTo`, and `io.ReaderFrom`. That makes it a universal adapter between APIs that read and APIs that write.
+`Buffer` implements `io.Reader`, `io.Writer`, `io.ByteReader`, `io.ByteScanner`, `io.RuneReader`, `io.WriterTo` and `io.ReaderFrom`. That makes it a universal adapter between APIs that read and APIs that write.
 
 ```go title="main.go"
 package main
@@ -78,7 +78,7 @@ Reading drains the buffer from the front; `Bytes()` and `String()` return only t
 | Copy after use | forbidden | forbidden |
 | Best for | building payloads you also parse, `io.Copy` targets | pure string assembly |
 
-If you only append text and return a string, `strings.Builder` is simpler and slightly faster. If the data will also be read — by `json.Decoder`, `binary.Read`, `io.Copy` — use `bytes.Buffer`.
+If you only append text and return a string, `strings.Builder` is simpler and slightly faster. If the data will also be read (by `json.Decoder`, `binary.Read`, `io.Copy`) use `bytes.Buffer`.
 
 ## Functions
 
@@ -117,11 +117,11 @@ func main() {
 }
 ```
 
-`bytes.Compare` returns -1, 0, or 1 and is intended for sorting; `bytes.Equal` is the right choice for a boolean comparison and also accepts nil slices.
+`bytes.Compare` returns -1, 0 or 1 and is intended for sorting; `bytes.Equal` is the right choice for a boolean comparison and also accepts nil slices.
 
 ## bytes.Reader
 
-`bytes.Reader` wraps a byte slice for reading. It implements `io.Reader`, `io.ReaderAt`, `io.Seeker`, `io.ByteReader`, `io.RuneReader`, and `io.WriterTo`, which makes it suitable for parsers that expect a seekable stream.
+`bytes.Reader` wraps a byte slice for reading. It implements `io.Reader`, `io.ReaderAt`, `io.Seeker`, `io.ByteReader`, `io.RuneReader` and `io.WriterTo`, which makes it suitable for parsers that expect a seekable stream.
 
 ```go title="main.go"
 package main
@@ -158,7 +158,7 @@ func main() {
 
 ## Working with binary data
 
-`encoding/binary` reads and writes fixed-size values in a chosen byte order. Combined with `bytes.Buffer` and `bytes.Reader`, it covers simple framed protocols, file headers, and test fixtures.
+`encoding/binary` reads and writes fixed-size values in a chosen byte order. Combined with `bytes.Buffer` and `bytes.Reader`, it covers simple framed protocols, file headers and test fixtures.
 
 ```go title="main.go"
 package main
@@ -212,7 +212,7 @@ func main() {
 
 ## Reusing buffers
 
-Allocating a fresh buffer per request is the most common performance problem in servers. Reuse one buffer with `Reset`, and use `Grow` to avoid repeated growth.
+Allocating a fresh buffer per request is the most common performance problem in servers. Reuse one buffer with `Reset` and use `Grow` to avoid repeated growth.
 
 ```go title="main.go"
 package main
@@ -243,7 +243,7 @@ func main() {
 }
 ```
 
-`Reset` keeps the underlying array, so the next iteration does not allocate. Only retain the result if you copy it — `Bytes()` points into the buffer and changes on the next write.
+`Reset` keeps the underlying array, so the next iteration does not allocate. Only retain the result if you copy it: `Bytes()` points into the buffer and changes on the next write.
 
 ## Common mistakes
 
@@ -260,7 +260,7 @@ func main() {
 ## Best practices
 
 - Prefer `bytes.Equal` and `bytes.Compare`; slices are not comparable with `==`.
-- Use `Grow` when the final size is known, and `Reset` for reuse.
+- Use `Grow` when the final size is known and `Reset` for reuse.
 - Copy with `bytes.Clone` before storing a view past the buffer's lifetime.
 - Use `bytes.NewReader` to give parsers a seekable view without copying.
 - Choose `binary.BigEndian` for network protocols; document the choice next to the struct.

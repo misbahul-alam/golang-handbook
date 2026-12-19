@@ -1,9 +1,9 @@
 ---
 title: "Idiomatic Go"
-description: "Core Go idioms: small interfaces, useful zero values, io composition, explicit errors, defer cleanup, context first, and simple code."
+description: "Core Go idioms: small interfaces, useful zero values, io composition, explicit errors, defer cleanup, context first and simple code."
 ---
 
-Idiomatic Go is less about memorizing rules and more about a few consistent preferences: simple code over clever code, explicit behavior over hidden magic, small interfaces, and values that work without elaborate setup. This page collects the idioms that experienced Go reviewers expect to see and shows the reasoning behind each one.
+Idiomatic Go is less about memorizing rules and more about a few consistent preferences: simple code over clever code, explicit behavior over hidden magic, small interfaces and values that work without elaborate setup. This page collects the idioms that experienced Go reviewers expect to see and shows the reasoning behind each one.
 
 ## Overview
 
@@ -11,8 +11,8 @@ Idiomatic Go is less about memorizing rules and more about a few consistent pref
 |---|---|
 | Accept interfaces, return structs | Keep function inputs flexible and outputs concrete |
 | Make the zero value useful | Types should work without a constructor where possible |
-| Compose with `io.Reader` / `io.Writer` | Small interfaces compose into powerful pipelines |
-| Errors are values | Return, check, wrap, and handle them explicitly |
+| Compose with `io.Reader` / `io.Writer` | Small interfaces compose into flexible pipelines |
+| Errors are values | Return, check, wrap and handle them explicitly |
 | Small interfaces | One or two methods, defined by the consumer |
 | Composition over inheritance | Embed types to reuse behavior without hierarchies |
 | `defer` cleanup | Release resources on every return path |
@@ -49,11 +49,11 @@ func (g *Greeter) Greet(name string) error {
 }
 ```
 
-**Caveat:** define an interface only when you actually need polymorphism — a second implementation, or a test double. Creating `UserService` interfaces for a type that will always have one implementation adds indirection and hides the real API. Let the consumer declare the interface it needs, and accept it in that consumer's own package.
+**Caveat:** define an interface only when you actually need polymorphism: a second implementation or a test double. Creating `UserService` interfaces for a type that will always have one implementation adds indirection and hides the real API. Let the consumer declare the interface it needs and accept it in that consumer's own package.
 
 ## Make the zero value useful
 
-A type whose zero value is ready to use needs no constructor and cannot be left partially initialized. `bytes.Buffer`, `sync.Mutex`, `strings.Builder`, and `sync.Map` all follow this principle.
+A type whose zero value is ready to use needs no constructor and cannot be left partially initialized. `bytes.Buffer`, `sync.Mutex`, `strings.Builder` and `sync.Map` all follow this principle.
 
 ```go title="counter.go"
 package counter
@@ -93,7 +93,7 @@ If a type needs initialization, provide a constructor (`New`) and document that 
 
 ## Compose with io.Reader and io.Writer
 
-`io.Reader` and `io.Writer` are the most reused abstractions in Go. Programming to them lets files, network connections, buffers, compressors, and hashers compose without adapter code.
+`io.Reader` and `io.Writer` are the most reused abstractions in Go. Programming to them lets files, network connections, buffers, compressors and hashers compose without adapter code.
 
 ```go title="streams.go"
 package streams
@@ -140,7 +140,7 @@ Composition replaces inheritance: `gzip.Writer` wraps any `io.Writer`; `io.Multi
 
 ## Errors are values
 
-Treat errors as ordinary values that flow through your program: return them, inspect them with `errors.Is` and `errors.As`, wrap them with context, and handle them once.
+Treat errors as ordinary values that flow through your program: return them, inspect them with `errors.Is` and `errors.As`, wrap them with context and handle them once.
 
 ```go title="parse.go"
 package parse
@@ -191,7 +191,7 @@ func Validate(n int) error {
 }
 ```
 
-Avoid using errors only as control flow hidden in strings, and do not panic where returning an error communicates failure better. See [Error Handling Best Practices](/docs/best-practices/error-handling).
+Avoid using errors only as control flow hidden in strings and do not panic where returning an error communicates failure better. See [Error Handling Best Practices](/docs/best-practices/error-handling).
 
 ## Small interfaces and composition
 
@@ -264,9 +264,9 @@ func NewUsers(logger *slog.Logger) *Users {
 func (u *Users) Handler() http.Handler { return u.mux }
 ```
 
-Embedding is reuse by composition, not subclassing: `Users` does not override `Base`, and code can still depend on `Base` explicitly. If an embedded method must not be promoted, define the field without embedding instead.
+Embedding is reuse by composition, not subclassing: `Users` does not override `Base` and code can still depend on `Base` explicitly. If an embedded method must not be promoted, define the field without embedding instead.
 
-## defer, context, and resource cleanup
+## defer, context and resource cleanup
 
 `defer` guarantees cleanup runs on every return path, including panics. Register it immediately after acquiring the resource:
 
@@ -310,7 +310,7 @@ func Get(ctx context.Context, client *http.Client, url string) (*http.Response, 
 }
 ```
 
-Do not store a context in a struct, do not pass `nil` contexts, and do not create `context.Background()` inside library functions that should honor a caller's deadline.
+Do not store a context in a struct, do not pass `nil` contexts and do not create `context.Background()` inside library functions that should honor a caller's deadline.
 
 ## Do not overuse getters and setters
 
@@ -344,7 +344,7 @@ func (a *Account) Deposit(amount int64) error {
 func (a *Account) Balance() int64 { return a.balance }
 ```
 
-When a getter exists, omit `Get`: `Balance()` is idiomatic, `GetBalance()` is not. Use a getter when computing a value, enforcing immutability, or returning a copy of internal data.
+When a getter exists, omit `Get`: `Balance()` is idiomatic, `GetBalance()` is not. Use a getter when computing a value, enforcing immutability or returning a copy of internal data.
 
 ## Channels vs mutexes
 
@@ -396,7 +396,7 @@ func Generator(ctx context.Context, values ...int) <-chan int {
 }
 ```
 
-A useful rule from Go's documentation: use channels for passing data between goroutines, and mutexes for guarding caches, counters, and maps. Both are correct; pick the one that makes the ownership obvious.
+A useful rule from Go's documentation: use channels for passing data between goroutines and mutexes for guarding caches, counters and maps. Both are correct; pick the one that makes the ownership obvious.
 
 ## Simplicity and explicit code
 
@@ -442,12 +442,12 @@ func Classify(n int) string {
 
 1. **Write the simplest code that works, then refactor when a second case appears.**
 2. **Accept interfaces at the boundary, return concrete types from constructors.**
-3. **Design zero values to be usable**, or make invalid states impossible through constructors.
+3. **Design zero values to be usable** or make invalid states impossible through constructors.
 4. **Handle errors explicitly and once.** Values, wrapping, `errors.Is`/`As`.
 5. **Prefer composition and embedding over type hierarchies.**
 6. **Use `defer` immediately after acquiring a resource.**
 7. **Use `context` for cancellation and deadlines**, passed as the first parameter.
-8. **Format with `gofmt`, vet with `go vet`, and keep functions short enough to read on one screen.**
+8. **Format with `gofmt`, vet with `go vet` and keep functions short enough to read on one screen.**
 
 ## Related topics
 

@@ -1,10 +1,10 @@
 ---
 title: "Pipeline"
-description: "Chain concurrency stages with channels, handle cancellation and errors, and close channels correctly."
+description: "Chain concurrency stages with channels, handle cancellation and errors and close channels correctly."
 ---
 
 A pipeline is a series of stages that pass data through channels. Each stage receives values, transforms or
-filters them, and sends results to the next stage. Pipelines make data-flow concurrency explicit and composable.
+filters them and sends results to the next stage. Pipelines make data-flow concurrency explicit and composable.
 
 ## Overview
 
@@ -20,7 +20,7 @@ generator ──▶ square ──▶ filter even ──▶ consumer
    (chan)       (chan)        (chan)
 ```
 
-Because each stage is a function over channels, stages can be reused, tested in isolation, and run with bounded
+Because each stage is a function over channels, stages can be reused, tested in isolation and run with bounded
 concurrency by connecting multiple instances.
 
 ## Core concepts
@@ -140,7 +140,7 @@ func main() {
 }
 ```
 
-Output: `4`, `16`, `36`, `64`, `100` — the squares of the even numbers, in order.
+Output: `4`, `16`, `36`, `64`, `100`: the squares of the even numbers, in order.
 
 ### Early stop without leaking goroutines
 
@@ -189,7 +189,7 @@ call it even if the pipeline completes normally (`defer cancel()`), so no gorout
 
 ### Pipeline with error results
 
-When a stage can fail, send a struct containing both value and error, and cancel on the first error.
+When a stage can fail, send a struct containing both value and error and cancel on the first error.
 
 ```go title="main.go"
 package main
@@ -253,10 +253,10 @@ error and cancelling with a cause.
 
 ## Real-world use cases
 
-- **ETL and log processing** — parse, enrich, filter, and batch records in stages.
-- **Image/media processing** — decode, resize, encode with stages on separate CPU budgets.
-- **Scraping and crawling** — fetch, parse, deduplicate, persist.
-- **Event streaming** — consume Kafka/RabbitMQ messages, transform, produce elsewhere.
+- **ETL and log processing**: parse, enrich, filter and batch records in stages.
+- **Image/media processing**: decode, resize, encode with stages on separate CPU budgets.
+- **Scraping and crawling**: fetch, parse, deduplicate, persist.
+- **Event streaming**: consume Kafka/RabbitMQ messages, transform, produce elsewhere.
 
 ## Common mistakes
 
@@ -278,4 +278,4 @@ error and cancelling with a cause.
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Channels', href: '/docs/concurrency/channels', description: 'Sending, receiving, and closing semantics.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Scale pipeline stages across multiple goroutines.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Reuse a fixed set of workers for queued jobs.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation, deadlines, and causes.' }, { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Leaks, deadlocks, and races to avoid.' }]} />
+<RelatedTopics links={[{ title: 'Channels', href: '/docs/concurrency/channels', description: 'Sending, receiving and closing semantics.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Scale pipeline stages across multiple goroutines.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Reuse a fixed set of workers for queued jobs.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation, deadlines and causes.' }, { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Leaks, deadlocks and races to avoid.' }]} />

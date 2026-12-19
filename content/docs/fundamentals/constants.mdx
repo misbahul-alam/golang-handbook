@@ -1,13 +1,13 @@
 ---
 title: "Constants"
-description: "Use const declarations, untyped and typed constants, iota, constant expressions, and compile-time evaluation in Go."
+description: "Use const declarations, untyped and typed constants, iota, constant expressions and compile-time evaluation in Go."
 ---
 
-Constants are immutable values known at compile time. Go's constant system is unusually expressive: untyped constants carry high precision until they are used in a typed context, and `iota` makes it easy to define related enumerations. This page explains the rules and the idioms.
+Constants are immutable values known at compile time. Go's constant system is unusually expressive: untyped constants carry high precision until they are used in a typed context and `iota` makes it easy to define related enumerations. This page explains the rules and the idioms.
 
 ## Overview
 
-A constant is declared with `const` instead of `var`. Its value must be a constant expression the compiler can evaluate, and it can never be reassigned.
+A constant is declared with `const` instead of `var`. Its value must be a constant expression the compiler can evaluate and it can never be reassigned.
 
 ```go
 package main
@@ -29,8 +29,8 @@ func main() {
 Key properties:
 
 - Constants can be declared at package level or inside functions.
-- The right-hand side must be computable at compile time: literals, other constants, and operators applied to them.
-- Function calls are not allowed, with exceptions for built-ins such as `len` on constant strings, `cap`, `real`, `imag`, `complex`, `min`, `max`, and conversions.
+- The right-hand side must be computable at compile time: literals, other constants and operators applied to them.
+- Function calls are not allowed, with exceptions for built-ins such as `len` on constant strings, `cap`, `real`, `imag`, `complex`, `min`, `max` and conversions.
 - Constants have no address; you cannot take `&AppName`.
 
 ## Constant declarations
@@ -175,7 +175,7 @@ func main() {
 
 ## Constant expressions and compile-time evaluation
 
-Arithmetic, comparison, logical, and bitwise operations between constants are evaluated at compile time. This enables array lengths, case labels, and other places that require a constant.
+Arithmetic, comparison, logical and bitwise operations between constants are evaluated at compile time. This enables array lengths, case labels and other places that require a constant.
 
 ```go
 package main
@@ -196,7 +196,7 @@ func main() {
 }
 ```
 
-Constant expressions also work with `min`, `max`, and `len` on string constants:
+Constant expressions also work with `min`, `max` and `len` on string constants:
 
 ```go
 const (

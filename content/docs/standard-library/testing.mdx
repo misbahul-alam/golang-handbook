@@ -1,10 +1,10 @@
 ---
 title: "Testing"
-description: "Write unit tests, subtests, benchmarks, examples, fuzz targets, and TestMain setup with the standard testing package."
+description: "Write unit tests, subtests, benchmarks, examples, fuzz targets and TestMain setup with the standard testing package."
 ---
 
 The `testing` package drives `go test`. Tests are ordinary Go functions in files ending in `_test.go`, compiled into the
-package under test but excluded from normal builds. The package provides the `T`, `B`, and `F` types for tests, benchmarks,
+package under test but excluded from normal builds. The package provides the `T`, `B` and `F` types for tests, benchmarks,
 and fuzz targets, plus `testing.M` for suite-level setup and teardown.
 
 ## Overview
@@ -19,7 +19,7 @@ and fuzz targets, plus `testing.M` for suite-level setup and teardown.
 Rules for test files:
 
 - File names end in `_test.go`.
-- Test functions are named `TestXxx`, benchmarks `BenchmarkXxx`, fuzz targets `FuzzXxx`, and examples `ExampleXxx`.
+- Test functions are named `TestXxx`, benchmarks `BenchmarkXxx`, fuzz targets `FuzzXxx` and examples `ExampleXxx`.
 - `Xxx` must not start with a lowercase letter.
 - Tests in `package foo` can access unexported identifiers; tests in `package foo_test` test only the public API.
 - `go test ./...` runs the tests for every package in the module.
@@ -37,12 +37,12 @@ go test -fuzz FuzzParse -fuzztime 30s ./internal/parser
 
 ## Writing tests
 
-A test fails with `t.Error`, `t.Errorf`, `t.Fatal`, or `t.Fatalf`. `Error` marks the test failed and continues; `Fatal`
+A test fails with `t.Error`, `t.Errorf`, `t.Fatal` or `t.Fatalf`. `Error` marks the test failed and continues; `Fatal`
 calls `runtime.Goexit` and stops the current test goroutine immediately. Use `Fatal` when continuing would be pointless,
-such as a failed setup step, and `Error` when reporting all mismatches in a table is more useful.
+such as a failed setup step and `Error` when reporting all mismatches in a table is more useful.
 
 Table-driven tests with subtests are the standard structure. Subtests keep failures labeled, allow `-run` filtering down
-to a case, and can run in parallel.
+to a case and can run in parallel.
 
 ```go
 package calc
@@ -141,9 +141,9 @@ Helpers accept `t *testing.T` or the `testing.TB` interface when the same functi
 
 ## Benchmarks
 
-Benchmark functions run the body repeatedly, measure elapsed time per operation, and report allocations with `-benchmem`.
+Benchmark functions run the body repeatedly, measure elapsed time per operation and report allocations with `-benchmem`.
 Go 1.24 introduced `b.Loop()`, which resets the timer on entry and stops it when the loop returns. Setup before the loop
-is excluded, and the compiler cannot optimize away the loop body.
+is excluded and the compiler cannot optimize away the loop body.
 
 ```go
 package calc
@@ -198,7 +198,7 @@ func ExampleAdd() {
 ```
 
 An example without an `Output:` comment is compiled but not executed as a check. Use `// Unordered output:` when the order
-of lines is not guaranteed. Examples named `Example`, `ExampleType`, or `ExampleType_Method` associate with the
+of lines is not guaranteed. Examples named `Example`, `ExampleType` or `ExampleType_Method` associate with the
 corresponding identifier and appear in `go doc`.
 
 ## Fuzzing
@@ -224,7 +224,7 @@ func FuzzAddCommutative(f *testing.F) {
 ```
 
 Running `go test` without `-fuzz` executes only the seed corpus. `go test -fuzz=FuzzAddCommutative -fuzztime=30s` explores
-mutations until the time limit or a failure. Fuzzing works best on pure functions: parsers, decoders, validators, and
+mutations until the time limit or a failure. Fuzzing works best on pure functions: parsers, decoders, validators and
 normalizers. Keep targets fast and avoid filesystem or network access inside `f.Fuzz`.
 
 ## TestMain and shared setup
@@ -255,7 +255,7 @@ A few details: `TestMain` runs once per package test binary, not per test; flags
 for per-test resources.
 
 <Callout type="warn" title="Fatal calls must run on the test goroutine">
-`t.Fatal`, `t.Fatalf`, and `t.FailNow` call `runtime.Goexit`. Calling them from a helper goroutine stops only that
+`t.Fatal`, `t.Fatalf` and `t.FailNow` call `runtime.Goexit`. Calling them from a helper goroutine stops only that
 goroutine and does not mark the test as failed correctly. Use `t.Error` from other goroutines, then return an error to
 the test goroutine.
 </Callout>
@@ -275,20 +275,20 @@ the test goroutine.
 
 ## Best practices
 
-- Use table-driven tests with `t.Run` and descriptive names, and add `t.Parallel` where tests are independent.
+- Use table-driven tests with `t.Run` and descriptive names and add `t.Parallel` where tests are independent.
 - Call `t.Helper` at the start of assertion and setup helpers.
 - Prefer real dependencies with small fixtures over excessive mocking; the standard library is fast.
 - Test package public APIs from `package foo_test` and keep internal tests for unexported logic.
 - Run `go test -race ./...` in CI and `go test -shuffle=on ./...` to catch order dependencies.
 - Use `t.TempDir` instead of hard-coded temporary paths and clean up with `t.Cleanup`.
-- Use fuzzing for parsers and decoders, and seed it with realistic edge cases.
+- Use fuzzing for parsers and decoders and seed it with realistic edge cases.
 - Keep benchmarks focused on one operation and record before/after numbers in performance changes.
 
 ## Related topics
 
 <RelatedTopics
   links={[
-    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Structuring cases, subtests, and helpers.' },
+    { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Structuring cases, subtests and helpers.' },
     { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Measuring performance and allocations accurately.' },
     { title: 'Fuzz Testing', href: '/docs/testing/fuzz-testing', description: 'Corpus management and fuzzing workflows.' },
     { title: 'Test Coverage', href: '/docs/testing/test-coverage', description: 'Reading coverage profiles and setting targets.' },

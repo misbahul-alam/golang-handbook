@@ -1,13 +1,13 @@
 ---
 title: "Conditionals"
-description: "Write Go if and else chains, use init statements and scoping, handle errors idiomatically, and replace ternary expressions clearly."
+description: "Write Go if and else chains, use init statements and scoping, handle errors idiomatically and replace ternary expressions clearly."
 ---
 
-Go has one conditional statement: `if`. It requires braces, allows an initialization clause, and does not include a ternary operator. The simplicity is deliberate; combined with early returns and `switch`, it keeps control flow explicit and readable.
+Go has one conditional statement: `if`. It requires braces, allows an initialization clause and does not include a ternary operator. The simplicity is deliberate; combined with early returns and `switch`, it keeps control flow explicit and readable.
 
 ## Overview
 
-The `if` statement evaluates a boolean expression and runs a block when it is true. Conditions must be of type `bool`; there is no truthiness for numbers, strings, or pointers.
+The `if` statement evaluates a boolean expression and runs a block when it is true. Conditions must be of type `bool`; there is no truthiness for numbers, strings or pointers.
 
 ```go
 package main
@@ -22,11 +22,11 @@ func main() {
 }
 ```
 
-Braces are mandatory even for a single statement, and the opening brace must be on the same line as the condition. Go inserts semicolons at line ends, so a brace on the next line is a syntax error.
+Braces are mandatory even for a single statement and the opening brace must be on the same line as the condition. Go inserts semicolons at line ends, so a brace on the next line is a syntax error.
 
-## if, else, and else if
+## if, else and else if
 
-`else` and `else if` extend the chain. Exactly one branch runs, and the `else` branch is optional.
+`else` and `else if` extend the chain. Exactly one branch runs and the `else` branch is optional.
 
 ```go
 package main
@@ -87,7 +87,7 @@ func main() {
 }
 ```
 
-The initialization statement can be an assignment, a short declaration, an increment, or a function call. Only one statement is allowed.
+The initialization statement can be an assignment, a short declaration, an increment or a function call. Only one statement is allowed.
 
 ```go
 package main
@@ -139,7 +139,7 @@ Shadowing is often intentional in the init clause, but it can hide bugs when an 
 
 ## No ternary operator
 
-Go has no `?:` operator. The language designers considered it too easy to abuse in nested expressions. Use an `if` statement, a small helper function, or the built-in `min` and `max` functions.
+Go has no `?:` operator. The language designers considered it too easy to abuse in nested expressions. Use an `if` statement, a small helper function or the built-in `min` and `max` functions.
 
 ```go
 package main
@@ -202,7 +202,7 @@ Order matters: putting `u.Name != ""` first would panic on a nil `u`. The same r
 
 ## Error handling with if
 
-Go's error handling is built on `if err != nil`. The error is usually checked immediately after the call, and the success path continues without nesting.
+Go's error handling is built on `if err != nil`. The error is usually checked immediately after the call and the success path continues without nesting.
 
 ```go
 package main
@@ -274,7 +274,7 @@ func main() {
 }
 ```
 
-See [Switch](/docs/fundamentals/switch) for expression switches, type switches, and `fallthrough`.
+See [Switch](/docs/fundamentals/switch) for expression switches, type switches and `fallthrough`.
 
 ## Practical examples
 

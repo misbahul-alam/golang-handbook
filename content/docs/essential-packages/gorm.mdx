@@ -1,9 +1,9 @@
 ---
 title: "GORM"
-description: "Model tables and run CRUD, associations, transactions, hooks, and safe migrations with GORM and the PostgreSQL driver in Go."
+description: "Model tables and run CRUD, associations, transactions, hooks and safe migrations with GORM and the PostgreSQL driver in Go."
 ---
 
-GORM is a full-featured ORM for Go. You define Go structs, and GORM maps them to tables, generates SQL, handles associations and soft deletes, and runs callbacks around create, update, and delete operations. It trades some transparency and performance for a significant reduction in boilerplate on CRUD-heavy applications.
+GORM is a full-featured ORM for Go. You define Go structs and GORM maps them to tables, generates SQL, handles associations and soft deletes and runs callbacks around create, update and delete operations. It trades some transparency and performance for a significant reduction in boilerplate on CRUD-heavy applications.
 
 <PackageCard
   name="GORM"
@@ -26,7 +26,7 @@ import (
 )
 ```
 
-The central type is `*gorm.DB`. It is a chainable handle: methods such as `Where`, `Model`, `Preload`, and `WithContext` return a new `*gorm.DB` carrying accumulated state. Execution happens when you call a finisher like `First`, `Find`, `Create`, `Update`, or `Delete`, and the result is reported through the `.Error` field.
+The central type is `*gorm.DB`. It is a chainable handle: methods such as `Where`, `Model`, `Preload` and `WithContext` return a new `*gorm.DB` carrying accumulated state. Execution happens when you call a finisher like `First`, `Find`, `Create`, `Update` or `Delete` and the result is reported through the `.Error` field.
 
 `*gorm.DB` is safe for concurrent use because it wraps a `*sql.DB` pool.
 
@@ -92,7 +92,7 @@ func main() {
 
 `TranslateError: true` converts driver errors into GORM sentinels such as `gorm.ErrDuplicatedKey` and `gorm.ErrForeignKeyViolated`, which lets your code use `errors.Is` without importing the driver.
 
-The PostgreSQL driver also accepts a URL DSN such as `postgres://app:secret@localhost:5432/shop?sslmode=disable`, and it can be constructed with `postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})` when you need options.
+The PostgreSQL driver also accepts a URL DSN such as `postgres://app:secret@localhost:5432/shop?sslmode=disable` and it can be constructed with `postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})` when you need options.
 
 ## Models and conventions
 
@@ -156,11 +156,11 @@ Rename a table with `func (User) TableName() string { return "app_users" }` or c
 | `default:value` | Database default for zero values |
 | `column:name` | Override the column name |
 | `type:varchar(20)` | Override the SQL type |
-| `-` | Ignore the field, or `-:migration` to skip only migrations |
+| `-` | Ignore the field or `-:migration` to skip only migrations |
 
 ### AutoMigrate caveat
 
-`db.AutoMigrate(&User{}, &Order{})` creates missing tables, columns, and indexes. It does **not** drop removed columns, reliably rename things, or run data migrations, and its schema diffing is not a substitute for versioned migrations. Use it for development and tests, and use a migration tool (for example Atlas, golang-migrate, or goose) with reviewed SQL files in production.
+`db.AutoMigrate(&User{}, &Order{})` creates missing tables, columns and indexes. It does **not** drop removed columns, reliably rename things or run data migrations and its schema diffing is not a substitute for versioned migrations. Use it for development and tests and use a migration tool (for example Atlas, golang-migrate or goose) with reviewed SQL files in production.
 
 ## CRUD
 
@@ -244,10 +244,10 @@ func deleteUser(ctx context.Context, db *gorm.DB, id uint) error {
 Notes on the CRUD methods:
 
 - `First(&u, id)` orders by primary key; `Take` does not add ordering; `Last` orders descending.
-- `Find(&slice)` returns no error when nothing matches. Only `First`, `Take`, and `Last` return `gorm.ErrRecordNotFound`.
+- `Find(&slice)` returns no error when nothing matches. Only `First`, `Take` and `Last` return `gorm.ErrRecordNotFound`.
 - `Save(&u)` updates every field and inserts when the primary key is zero.
 - `Model(&User{}).Update("name", name)` works, but always add a `Where` clause; without one GORM rejects global updates unless `AllowGlobalUpdate` is set.
-- `Delete(&User{}, id)` performs a soft delete when the model embeds `gorm.DeletedAt`. Use `Unscoped().Delete(...)` to remove rows permanently, and `Unscoped().Find(...)` to include deleted rows.
+- `Delete(&User{}, id)` performs a soft delete when the model embeds `gorm.DeletedAt`. Use `Unscoped().Delete(...)` to remove rows permanently and `Unscoped().Find(...)` to include deleted rows.
 
 ## Transactions
 
@@ -288,7 +288,7 @@ func placeOrder(ctx context.Context, db *gorm.DB, userID uint, amount int64) (*O
 }
 ```
 
-`Transaction` commits when the callback returns `nil` and rolls back on any error, including panics. Use manual `db.Begin()`, `tx.Commit()`, and `tx.Rollback()` when the transaction boundary must span multiple functions. Always pass `tx` (not the original `db`) inside the callback.
+`Transaction` commits when the callback returns `nil` and rolls back on any error, including panics. Use manual `db.Begin()`, `tx.Commit()` and `tx.Rollback()` when the transaction boundary must span multiple functions. Always pass `tx` (not the original `db`) inside the callback.
 
 `gorm.Expr` embeds raw SQL into the update. The placeholder is still bound safely.
 
@@ -320,7 +320,7 @@ func usersWithRecentOrders(ctx context.Context, db *gorm.DB) ([]User, error) {
 }
 ```
 
-`Preload("Orders")` issues a second query with `WHERE user_id IN (...)` and assembles the slices in Go. That avoids a cartesian join but is still two round trips. Two caveats: putting `Limit` inside the preload callback limits the total number of child rows across all parents, not per parent, and preloading many parents multiplies IDs in the `IN` clause. `Joins("Company")` performs a SQL JOIN for belongs-to relations and lets you filter on the joined table. Match the association strategy to the access pattern instead of defaulting to `Preload` everywhere.
+`Preload("Orders")` issues a second query with `WHERE user_id IN (...)` and assembles the slices in Go. That avoids a cartesian join but is still two round trips. Two caveats: putting `Limit` inside the preload callback limits the total number of child rows across all parents, not per parent and preloading many parents multiplies IDs in the `IN` clause. `Joins("Company")` performs a SQL JOIN for belongs-to relations and lets you filter on the joined table. Match the association strategy to the access pattern instead of defaulting to `Preload` everywhere.
 
 ## Raw SQL
 
@@ -395,16 +395,16 @@ func explain(err error) string {
 }
 ```
 
-Set `Logger` in `gorm.Config` to control verbosity and slow-query thresholds. In production, log at `logger.Warn` or `logger.Error` and add your own structured logging around repository calls. Note that `logger.Info` prints every SQL statement and parameter, which can leak sensitive data and hurt throughput.
+Set `Logger` in `gorm.Config` to control verbosity and slow-query thresholds. In production, log at `logger.Warn` or `logger.Error` and add your own structured logging around repository calls. `logger.Info` prints every SQL statement and parameter, which can leak sensitive data and hurt throughput.
 
 ## Production practices
 
 - Disable implicit transactions for read-only workloads with `SkipDefaultTransaction: true` if you measure the overhead.
-- Configure the underlying `*sql.DB` pool with `SetMaxOpenConns`, `SetMaxIdleConns`, and `SetConnMaxLifetime`.
+- Configure the underlying `*sql.DB` pool with `SetMaxOpenConns`, `SetMaxIdleConns` and `SetConnMaxLifetime`.
 - Use `PrepareStmt: true` only when the workload repeats the same queries and you have measured the benefit.
 - Use versioned SQL migrations in production; reserve `AutoMigrate` for tests and local development.
 - Add `WithContext(ctx)` to every chain and propagate `context.Context` from HTTP handlers.
-- Prefer `Updates(map[string]any{...})` when zero values must be written, and struct updates when partial updates are intended.
+- Prefer `Updates(map[string]any{...})` when zero values must be written and struct updates when partial updates are intended.
 - Inspect `RowsAffected` for update and delete operations to distinguish "not found" from success.
 - Use `clause.OnConflict` for upserts rather than raw SQL strings.
 - Avoid putting business logic in hooks; use explicit transactions in service code.
@@ -413,7 +413,7 @@ Set `Logger` in `gorm.Config` to control verbosity and slow-query thresholds. In
 
 - Reflection-based mapping and callback dispatch add overhead compared with hand-written `pgx` or generated `sqlc` code.
 - Generated SQL can be hard to predict for complex associations and leads to N+1 or unexpectedly large joins.
-- `AutoMigrate` cannot express full schema management, renames, or data backfills.
+- `AutoMigrate` cannot express full schema management, renames or data backfills.
 - Soft delete affects every query and unique index (a soft-deleted row still occupies a unique email), requiring partial indexes for correctness.
 - Error translation depends on configuration and is not uniform across drivers.
 - The generics API and legacy chain API coexist, so codebases can mix styles; choose one per project.

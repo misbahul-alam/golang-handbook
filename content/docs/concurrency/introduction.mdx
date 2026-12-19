@@ -1,18 +1,18 @@
 ---
 title: "Concurrency in Go"
-description: "Concurrency versus parallelism, the CSP model, goroutines, channels, the G-M-P scheduler, and the tooling you need to get started."
+description: "Concurrency versus parallelism, the CSP model, goroutines, channels, the G-M-P scheduler and the tooling you need to get started."
 ---
 
 Concurrency is Go's defining feature. The language gives you lightweight goroutines and typed channels as first-class
-constructs, and the runtime schedules them across CPU cores without you managing threads. This page explains the mental
-model behind those tools, shows the smallest useful examples, and maps out the rest of this section.
+constructs and the runtime schedules them across CPU cores without you managing threads. This page explains the mental
+model behind those tools, shows the smallest useful examples and maps out the rest of this section.
 
 ## Overview
 
 Concurrency is about **structure**: breaking a program into independent tasks that can make progress in overlapping time
 periods. Parallelism is about **execution**: running multiple tasks at the same instant on different CPU cores.
 
-A concurrent program can run on a single core — the scheduler interleaves the tasks. A parallel program needs more than
+A concurrent program can run on a single core: the scheduler interleaves the tasks. A parallel program needs more than
 one core. Go gives you concurrency primitives; whether they run in parallel depends on the hardware and on
 `GOMAXPROCS`.
 
@@ -101,7 +101,7 @@ func main() {
 ```
 
 The producer owns the channel and closes it when finished. The consumer ranges until the channel is closed. No lock is
-needed: the value of `sum` is only touched by `main`, and the channel operations establish the ordering.
+needed: the value of `sum` is only touched by `main` and the channel operations establish the ordering.
 
 ## Goroutines and channels at a glance
 
@@ -143,18 +143,18 @@ goroutine runs at all.
 ## The Go runtime scheduler
 
 The scheduler decides which goroutine runs on which OS thread. It is implemented around three structures, usually
-called **G**, **M**, and **P**:
+called **G**, **M** and **P**:
 
-- **G (goroutine)**: the unit of work — a function, its stack, and its state.
+- **G (goroutine)**: the unit of work: a function, its stack and its state.
 - **M (machine)**: an OS thread that executes Go code.
 - **P (processor)**: a logical processor holding a run queue of goroutines and the resources needed to execute them.
 
-At any moment, a P must be attached to an M for Go code to run. `GOMAXPROCS` sets the number of Ps, and therefore the
+At any moment, a P must be attached to an M for Go code to run. `GOMAXPROCS` sets the number of Ps and therefore the
 maximum number of goroutines executing Go code simultaneously. Each P has a local run queue (bounded, currently 256
 entries); there is also a global queue. When a P runs out of work it **steals** half the run queue of another P, which
 keeps cores busy without a central lock.
 
-When a goroutine performs a blocking system call, the M running it blocks, and the P is handed to another M so other
+When a goroutine performs a blocking system call, the M running it blocks and the P is handed to another M so other
 goroutines keep running. Network I/O is handled by the runtime's netpoller: the goroutine is parked and does not occupy
 a thread while it waits. Since Go 1.14 the runtime can also preempt long-running goroutines asynchronously, so a tight
 loop without function calls no longer starves the scheduler.
@@ -174,8 +174,8 @@ func main() {
 }
 ```
 
-You rarely tune `GOMAXPROCS` by hand. It defaults to the number of usable CPUs, and recent toolchains take container CPU
-limits into account — check the release notes for your Go version. Setting it lower is occasionally useful to reduce
+You rarely tune `GOMAXPROCS` by hand. It defaults to the number of usable CPUs and recent toolchains take container CPU
+limits into account: check the release notes for your Go version. Setting it lower is occasionally useful to reduce
 scheduling overhead or to reproduce production constraints locally.
 
 ## When to use concurrency
@@ -184,7 +184,7 @@ Use concurrency when tasks are **independent** and **waiting** is a large part o
 
 - Network calls to several services that do not depend on each other.
 - A server handling many connections: one goroutine per request is the standard `net/http` model.
-- Background work such as flushing metrics, watching a configuration file, or consuming a queue.
+- Background work such as flushing metrics, watching a configuration file or consuming a queue.
 - CPU-bound work that can be split into independent chunks across cores.
 
 Avoid it when:
@@ -193,8 +193,8 @@ Avoid it when:
 - A sequential loop is clearer and fast enough. Correctness beats cleverness.
 - The data flow is a straight line. Concurrency adds lifecycle and cancellation obligations you must then maintain.
 
-Every goroutine you start needs an owner, a way to stop, and a way for someone to know it stopped. If you cannot answer
-"who waits for this, and how does it exit?", do not start it yet.
+Every goroutine you start needs an owner, a way to stop and a way for someone to know it stopped. If you cannot answer
+"who waits for this and how does it exit?", do not start it yet.
 
 ## Races and deadlocks
 
@@ -261,7 +261,7 @@ func main() {
 ```
 
 Running this prints `fatal error: all goroutines are asleep - deadlock!`. Real programs rarely deadlock this obviously;
-typical causes are lock ordering, a missing `close`, or a channel that nobody drains after a worker exits.
+typical causes are lock ordering, a missing `close` or a channel that nobody drains after a worker exits.
 
 ## Tooling
 
@@ -304,7 +304,7 @@ Keep `-race` in CI for packages that use goroutines.
 | [Mutex](/docs/concurrency/mutex) | Mutual exclusion and critical sections |
 | [RWMutex](/docs/concurrency/rwmutex) | Reader/writer locks and their trade-offs |
 | [WaitGroups](/docs/concurrency/waitgroups) | Waiting for groups of goroutines |
-| [Atomic operations](/docs/concurrency/atomic) | Lock-free counters, flags, and pointers |
+| [Atomic operations](/docs/concurrency/atomic) | Lock-free counters, flags and pointers |
 | [Context](/docs/concurrency/context) | Cancellation, deadlines, propagation |
 | [Worker pool](/docs/concurrency/worker-pool) | Bounded concurrency for job processing |
 | [Pipeline](/docs/concurrency/pipeline) | Staged data processing with channels |

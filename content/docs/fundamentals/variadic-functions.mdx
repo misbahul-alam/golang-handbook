@@ -1,9 +1,9 @@
 ---
 title: "Variadic Functions"
-description: "Learn how Go variadic functions accept zero or more arguments, how slice expansion works, and how to avoid aliasing bugs."
+description: "Learn how Go variadic functions accept zero or more arguments, how slice expansion works and how to avoid aliasing bugs."
 ---
 
-A variadic function accepts a variable number of arguments of the same type. Inside the function the parameter behaves like an ordinary slice, which makes variadic functions a natural fit for logging helpers, option patterns, and formatting APIs such as `fmt.Println`.
+A variadic function accepts a variable number of arguments of the same type. Inside the function the parameter behaves like an ordinary slice, which makes variadic functions a natural fit for logging helpers, option patterns and formatting APIs such as `fmt.Println`.
 
 ## Overview
 
@@ -15,7 +15,7 @@ func logf(format string, args ...any)
 func NewServer(addr string, opts ...Option) *Server
 ```
 
-Callers can pass individual values, nothing at all, or an existing slice expanded with `...`:
+Callers can pass individual values, nothing at all or an existing slice expanded with `...`:
 
 ```go
 sum(1, 2, 3)
@@ -24,11 +24,11 @@ nums := []int{1, 2, 3}
 sum(nums...)
 ```
 
-Only the final parameter may be variadic, and a call cannot mix individual values after an expanded slice (`sum(nums..., 4)` is invalid).
+Only the final parameter may be variadic and a call cannot mix individual values after an expanded slice (`sum(nums..., 4)` is invalid).
 
 ## How variadic arguments work
 
-When you call a variadic function with individual values, the compiler allocates a new slice holding those values. When you call it with `s...`, no copy is made — the function receives the same slice header, pointing at the same backing array. That distinction is the source of most variadic bugs.
+When you call a variadic function with individual values, the compiler allocates a new slice holding those values. When you call it with `s...`, no copy is made: the function receives the same slice header, pointing at the same backing array. That distinction is the source of most variadic bugs.
 
 | Call form | Slice received inside the function |
 |---|---|
@@ -38,7 +38,7 @@ When you call a variadic function with individual values, the compiler allocates
 
 Because `f(s...)` aliases the caller's data, a variadic function that mutates its parameter can silently modify the caller's slice. If the function only reads, aliasing is harmless and avoids a copy.
 
-A nil variadic slice is valid: ranging over it, calling `len`, and appending all work as expected. The only observable difference is that `args == nil` is true when no arguments were passed, while an expanded empty slice is non-nil.
+A nil variadic slice is valid: ranging over it, calling `len` and appending all work as expected. The only observable difference is that `args == nil` is true when no arguments were passed, while an expanded empty slice is non-nil.
 
 ```go
 package main
@@ -153,7 +153,7 @@ func main() {
 }
 ```
 
-This pattern scales well because adding an option does not break existing callers, and defaults live in one place. Guard against a nil option only if callers may pass one; in controlled internal code the loop above is enough.
+This pattern scales well because adding an option does not break existing callers and defaults live in one place. Guard against a nil option only if callers may pass one; in controlled internal code the loop above is enough.
 
 ### Aliasing pitfalls
 
@@ -187,7 +187,7 @@ func main() {
 }
 ```
 
-If the function must not touch the input, clone it first with `slices.Clone` (or `append([]T(nil), nums...)` before Go 1.21), or document clearly that the slice is borrowed.
+If the function must not touch the input, clone it first with `slices.Clone` (or `append([]T(nil), nums...)` before Go 1.21) or document clearly that the slice is borrowed.
 
 ## Common mistakes
 
@@ -203,13 +203,13 @@ If the function must not touch the input, clone it first with `slices.Clone` (or
 - Keep the variadic parameter last and give it a concrete element type where possible.
 - Document whether the function borrows or copies the slice.
 - Prefer `len(args) == 0` over nil checks.
-- Use functional options for constructors with many optional settings, and validate the final struct once after applying options.
+- Use functional options for constructors with many optional settings and validate the final struct once after applying options.
 - Avoid variadic `...any` in exported APIs unless you are intentionally building a formatting or logging abstraction.
-- Remember that a variadic call with many individual arguments allocates a slice; hot paths should pass a preallocated slice with `...`.
+- A variadic call with many individual arguments allocates a slice. Hot paths should pass a preallocated slice with `...`.
 
 <RelatedTopics
   links={[
-    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Signatures, multiple return values, and defer.' },
+    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Signatures, multiple return values and defer.' },
     { title: 'Closures', href: '/docs/fundamentals/closures', description: 'Function values used by the options pattern.' },
     { title: 'Slices', href: '/docs/fundamentals/slices', description: 'How slice headers and aliasing work.' },
     { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Why formatting APIs accept any.' },

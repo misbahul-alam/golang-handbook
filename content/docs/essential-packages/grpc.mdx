@@ -1,9 +1,9 @@
 ---
 title: "gRPC"
-description: "Define protobuf services and build typed gRPC servers and clients in Go with streaming, interceptors, deadlines, and health checks."
+description: "Define protobuf services and build typed gRPC servers and clients in Go with streaming, interceptors, deadlines and health checks."
 ---
 
-gRPC is a remote procedure call framework that runs over HTTP/2 and uses Protocol Buffers as its interface definition and wire format. In Go, `google.golang.org/grpc` provides the runtime, while `protoc` plugins generate strongly typed client and server stubs from a `.proto` file. This page covers the server and client lifecycle, status handling, metadata, interceptors, streaming, and the operational pieces a production service needs.
+gRPC is a remote procedure call framework that runs over HTTP/2 and uses Protocol Buffers as its interface definition and wire format. In Go, `google.golang.org/grpc` provides the runtime, while `protoc` plugins generate strongly typed client and server stubs from a `.proto` file. This page covers the server and client lifecycle, status handling, metadata, interceptors, streaming and the operational pieces a production service needs.
 
 <PackageCard
   name="gRPC-Go"
@@ -51,9 +51,9 @@ message User {
 Key properties:
 
 - **Contract first.** The `.proto` file is the source of truth; generated code is checked in or produced during the build.
-- **HTTP/2 transport.** Multiplexed streams, header compression, and flow control come from the protocol.
+- **HTTP/2 transport.** Multiplexed streams, header compression and flow control come from the protocol.
 - **Binary payloads.** Messages are length-prefixed protobuf, which is compact and fast to parse.
-- **Four call types.** Unary, server streaming, client streaming, and bidirectional streaming.
+- **Four call types.** Unary, server streaming, client streaming and bidirectional streaming.
 - **Deadlines and cancellation.** Deadlines propagate from client to server through the HTTP/2 request.
 
 ## Installation and code generation
@@ -64,7 +64,7 @@ go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
 ```
 
-You also need the `protoc` compiler installed on your machine, or an alternative generator such as `buf`. Generate code with:
+You also need the `protoc` compiler installed on your machine or an alternative generator such as `buf`. Generate code with:
 
 ```bash title="terminal"
 protoc \
@@ -81,7 +81,7 @@ The minimum Go version is declared in the `go.mod` of `grpc-go`. Check that file
 
 ## Server
 
-A server needs a listener, a `*grpc.Server`, and one registration per generated service:
+A server needs a listener, a `*grpc.Server` and one registration per generated service:
 
 ```go title="cmd/server/main.go"
 package main
@@ -273,7 +273,7 @@ func requestIDFromIncoming(ctx context.Context) string {
 }
 ```
 
-Use metadata for cross-cutting values such as request IDs, tracing headers, and tenant identifiers. Do not use it for business payloads; put those in messages where they are typed and validated.
+Use metadata for cross-cutting values such as request IDs, tracing headers and tenant identifiers. Do not use it for business payloads; put those in messages where they are typed and validated.
 
 ## Interceptors
 
@@ -310,7 +310,7 @@ func newServer() *grpc.Server {
 
 Register several interceptors with `grpc.ChainUnaryInterceptor(a, b, c)`. Streaming RPCs use `grpc.StreamServerInterceptor`, which receives a `grpc.ServerStream`. Clients have the mirror APIs: `grpc.WithChainUnaryInterceptor` and `grpc.WithChainStreamInterceptor`.
 
-Typical interceptors cover logging, authentication, recovery from panics, metrics, and trace propagation.
+Typical interceptors cover logging, authentication, recovery from panics, metrics and trace propagation.
 
 ## Streaming
 
@@ -365,7 +365,7 @@ func listUsers(ctx context.Context, client greetv1.GreeterClient) error {
 }
 ```
 
-Client streaming and bidirectional streaming follow the same pattern with `stream.Send` and `stream.Recv` on both sides. Always check `Send` errors, and always cancel the context when a caller abandons a stream.
+Client streaming and bidirectional streaming follow the same pattern with `stream.Send` and `stream.Recv` on both sides. Always check `Send` errors and always cancel the context when a caller abandons a stream.
 
 ## Deadlines and context
 
@@ -394,7 +394,7 @@ func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*gr
 
 - Enforce TLS with `credentials.NewTLS` or mTLS; never ship `insecure` credentials.
 - Set server keepalive and max message size options explicitly rather than relying on defaults.
-- Add unary and stream interceptors for recovery, logging, metrics, and authentication.
+- Add unary and stream interceptors for recovery, logging, metrics and authentication.
 - Return `codes.Unavailable` for retryable dependency failures and let clients retry with backoff.
 - Use `grpc.WithDefaultServiceConfig` for retry policy and load-balancing configuration on the client.
 - Keep `.proto` packages versioned (`greet.v1`) and treat field numbers as permanent.
@@ -421,13 +421,13 @@ func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*gr
 | Tooling | Strong typing, codegen | Universal, human-readable |
 | Caching | Not HTTP-cache friendly | Standard HTTP caching |
 
-Use gRPC for service-to-service communication where latency, typing, and streaming matter. Use REST or GraphQL at the edge where browsers and third parties need simple access.
+Use gRPC for service-to-service communication where latency, typing and streaming matter. Use REST or GraphQL at the edge where browsers and third parties need simple access.
 
 ## Related topics
 
 <RelatedTopics
   links={[
-    { title: 'Protocol Buffers', href: '/docs/essential-packages/protobuf', description: 'Message schema, generated code, and wire format.' },
+    { title: 'Protocol Buffers', href: '/docs/essential-packages/protobuf', description: 'Message schema, generated code and wire format.' },
     { title: 'OpenTelemetry', href: '/docs/essential-packages/open-telemetry', description: 'Instrumenting RPCs with traces and metrics.' },
     { title: 'Context', href: '/docs/concurrency/context', description: 'Deadlines and cancellation propagated by RPCs.' },
     { title: 'net/http', href: '/docs/standard-library/net-http', description: 'The HTTP stack gRPC is built on.' },

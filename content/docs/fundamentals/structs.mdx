@@ -1,9 +1,9 @@
 ---
 title: "Structs"
-description: "Defining Go structs, choosing literal forms, understanding value semantics, comparison, tags, and constructor idioms."
+description: "Defining Go structs, choosing literal forms, understanding value semantics, comparison, tags and constructor idioms."
 ---
 
-A struct groups named fields of possibly different types into a single value. Structs are Go's main tool for modeling data: they are values, they can be compared when their fields are comparable, and they carry no hidden behavior beyond their methods.
+A struct groups named fields of possibly different types into a single value. Structs are Go's main tool for modeling data: they are values, they can be compared when their fields are comparable and they carry no hidden behavior beyond their methods.
 
 ## Overview
 
@@ -16,7 +16,7 @@ type User struct {
 }
 ```
 
-Field names starting with an uppercase letter are exported and can be set from other packages. Lowercase fields are package-private. The zero value of a struct has every field set to its own zero value, and it is usable immediately — there is no constructor requirement as in class-based languages.
+Field names starting with an uppercase letter are exported and can be set from other packages. Lowercase fields are package-private. The zero value of a struct has every field set to its own zero value and it is usable immediately: there is no constructor requirement as in class-based languages.
 
 ## Struct literals
 
@@ -43,7 +43,7 @@ func main() {
 }
 ```
 
-Prefer named fields. Positional literals break when a field is added, reordered, or removed, and they cannot be used at all for a struct from another package that has unexported fields. Named literals are also easier to read when several fields share a type.
+Prefer named fields. Positional literals break when a field is added, reordered or removed and they cannot be used at all for a struct from another package that has unexported fields. Named literals are also easier to read when several fields share a type.
 
 A literal with no field names at all is still positional even when it is empty: `User{}` is fine, but `User{"Ada"}` sets only `Name`.
 
@@ -81,11 +81,11 @@ func main() {
 }
 ```
 
-Copying is shallow: slices, maps, and pointers inside the struct are copied as references, so both copies still share the underlying data.
+Copying is shallow: slices, maps and pointers inside the struct are copied as references, so both copies still share the underlying data.
 
 ## Comparison
 
-Structs are comparable with `==` when every field is comparable. Comparison is field by field, and structs can be used as map keys under the same condition.
+Structs are comparable with `==` when every field is comparable. Comparison is field by field and structs can be used as map keys under the same condition.
 
 ```go
 package main
@@ -113,7 +113,7 @@ For structs containing slices or maps, compare the comparable fields and use `sl
 
 ## Anonymous structs
 
-A struct type can be declared inline without a name. Anonymous structs are useful for one-off shapes: table-driven test cases, JSON payloads, and intermediate results that do not deserve a named type.
+A struct type can be declared inline without a name. Anonymous structs are useful for one-off shapes: table-driven test cases, JSON payloads and intermediate results that do not deserve a named type.
 
 ```go
 package main
@@ -159,11 +159,11 @@ Tags are metadata, not enforcement. A typo in a tag compiles and silently change
 
 ## Embedding at a glance
 
-A struct can embed another type by declaring it without a field name. The embedded type's fields and methods are promoted to the outer struct. This is composition, not inheritance, and is covered in depth on the [Embedding](/docs/fundamentals/embedding) page.
+A struct can embed another type by declaring it without a field name. The embedded type's fields and methods are promoted to the outer struct. This is composition, not inheritance and is covered in depth on the [Embedding](/docs/fundamentals/embedding) page.
 
 ## Constructors
 
-Go has no constructors, but the `NewX` convention provides validation, default values, and a stable initialization point. Return a pointer when the struct is large or must be shared; return a value when it is small and immutable.
+Go has no constructors, but the `NewX` convention provides validation, default values and a stable initialization point. Return a pointer when the struct is large or must be shared; return a value when it is small and immutable.
 
 ```go
 package main
@@ -270,7 +270,7 @@ func main() {
 
 - **Using positional literals in exported APIs.** Adding a field breaks every caller. Use named fields.
 - **Expecting a function to mutate a struct argument.** Pass a pointer.
-- **Assuming a struct copy is deep.** Slices, maps, and pointers inside are shared.
+- **Assuming a struct copy is deep.** Slices, maps and pointers inside are shared.
 - **Comparing structs with uncomparable fields.** The compiler rejects `==`; compare fields individually.
 - **Taking a pointer to a range variable.** Before Go 1.22 this was a classic bug; since Go 1.22 the loop variable is per-iteration, but storing `&v` still gives a pointer to a copy, not the slice element.
 
@@ -278,7 +278,7 @@ func main() {
 
 - Use named-field literals everywhere except tiny local structs.
 - Return values for small immutable data, pointers for large or shared mutable data.
-- Provide `NewX` constructors when zero values are not valid, and validate there.
+- Provide `NewX` constructors when zero values are not valid and validate there.
 - Document whether a struct is safe to copy (for example, one containing a `sync.Mutex` is not).
 
 <RelatedTopics

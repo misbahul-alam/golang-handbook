@@ -1,12 +1,12 @@
 ---
 title: "Runtime"
-description: "Inspect and tune the Go runtime with GOMAXPROCS, memory statistics, GC controls, build info, and stack introspection."
+description: "Inspect and tune the Go runtime with GOMAXPROCS, memory statistics, GC controls, build info and stack introspection."
 ---
 
-The `runtime` package exposes the scheduler, garbage collector, goroutine state, and call-stack information of a running
+The `runtime` package exposes the scheduler, garbage collector, goroutine state and call-stack information of a running
 Go program. Its sibling `runtime/debug` holds tuning knobs for the collector and build metadata, while `runtime/metrics`
-offers low-overhead numbers for production monitoring, and `runtime/pprof` produces profiles. Most programs never need to
-call these APIs directly; knowing them helps when diagnosing latency, memory growth, and version questions.
+offers low-overhead numbers for production monitoring and `runtime/pprof` produces profiles. Most programs never need to
+call these APIs directly; knowing them helps when diagnosing latency, memory growth and version questions.
 
 ## Overview
 
@@ -56,17 +56,17 @@ Container notes:
 
 - Linux cgroup CPU quotas limit how much CPU a container receives. Older Go releases set the default `GOMAXPROCS` from the
   visible CPU count, which can be much larger than the quota. Newer Go releases automatically consider the process's CPU
-  limit and CPU affinity, and may update the value; check the release notes for your toolchain.
+  limit and CPU affinity and may update the value; check the release notes for your toolchain.
 - Setting `GOMAXPROCS` explicitly opts out of automatic adjustments. The environment variable `GOMAXPROCS` has the same
   effect. Go 1.25 added `runtime.SetDefaultGOMAXPROCS` to restore the runtime default after an explicit override.
-- Tune `GOMAXPROCS` only with measurements. Lower values can reduce scheduling overhead for CPU-bound services, and
+- Tune `GOMAXPROCS` only with measurements. Lower values can reduce scheduling overhead for CPU-bound services and
   higher values help when goroutines block in system calls or cgo.
 
 ## Memory and garbage collection
 
 `runtime.ReadMemStats` fills a `runtime.MemStats` snapshot. `Alloc` (same as `HeapAlloc`) is live heap bytes, `TotalAlloc`
 is cumulative bytes allocated, `Sys` is memory obtained from the OS, `HeapInuse` is heap spans in use, `Mallocs`/`Frees`
-count objects, and `NumGC` counts completed collections.
+count objects and `NumGC` counts completed collections.
 
 ```go
 package main
@@ -95,7 +95,7 @@ func main() {
 ```
 
 `ReadMemStats` is relatively expensive and can perturb latency. Do not call it per request; use `runtime/metrics`, which
-exposes named samples such as heap bytes, GC cycles, and goroutine counts, or rely on `runtime/pprof` for profiles. The
+exposes named samples such as heap bytes, GC cycles and goroutine counts or rely on `runtime/pprof` for profiles. The
 allocation profile in `pprof` answers "who allocated?" far better than global counters.
 
 `runtime.GC` runs a garbage collection synchronously. The `runtime/debug` package provides the tuning controls that
@@ -142,14 +142,14 @@ func main() {
 ```
 
 The memory limit is soft: Go will not refuse allocations when it is reached. Instead the collector runs more often and
-uses more CPU to return memory, and a live heap above the limit causes continuous GC. Set `GOMEMLIMIT` below the container
-memory limit with headroom for non-Go memory, stacks, and OS buffers. `GOGC=off` disables automatic collections; combine
+uses more CPU to return memory and a live heap above the limit causes continuous GC. Set `GOMEMLIMIT` below the container
+memory limit with headroom for non-Go memory, stacks and OS buffers. `GOGC=off` disables automatic collections; combine
 it only with a memory limit when you understand the trade-off.
 
 ## Version and build information
 
 `runtime.Version` returns the toolchain version that built the binary, such as `go1.24.2` or a `devel` string.
-`runtime.GOOS` and `runtime.GOARCH` are compile-time constants for the target platform. For module, VCS, and build-flag
+`runtime.GOOS` and `runtime.GOARCH` are compile-time constants for the target platform. For module, VCS and build-flag
 details, use `runtime/debug.ReadBuildInfo`.
 
 ```go
@@ -182,14 +182,14 @@ func main() {
 ```
 
 `ReadBuildInfo` returns `ok == false` in binaries built without module metadata. Log the version and VCS revision at
-startup, or expose them behind an internal diagnostics endpoint, so operators can tell exactly what is deployed. Do not
+startup or expose them behind an internal diagnostics endpoint, so operators can tell exactly what is deployed. Do not
 branch program logic on `runtime.Version` strings; use build tags or the `go` directive in `go.mod` instead.
 
 ## Call stacks for diagnostics
 
-`runtime.Caller(skip)` returns the program counter, file, line, and an `ok` flag for one frame. `skip == 0` is the
-caller of `Caller` itself, `skip == 1` is its caller, and so on. `runtime.Callers` captures many program counters into a
-slice, and `runtime.CallersFrames` expands them into frames. It handles inlined functions correctly, unlike manually
+`runtime.Caller(skip)` returns the program counter, file, line and an `ok` flag for one frame. `skip == 0` is the
+caller of `Caller` itself, `skip == 1` is its caller and so on. `runtime.Callers` captures many program counters into a
+slice and `runtime.CallersFrames` expands them into frames. It handles inlined functions correctly, unlike manually
 resolving each PC.
 
 ```go
@@ -234,7 +234,7 @@ func main() {
 ```
 
 Stack inspection is a diagnostic tool, not a control-flow mechanism. Walk frames for logging helpers that record the
-call site, for lightweight tracing, or for panic diagnostics. It is too slow for hot paths, and the inliner can change
+call site, for lightweight tracing or for panic diagnostics. It is too slow for hot paths and the inliner can change
 which frames exist; `CallersFrames` is the supported way to interpret PCs.
 
 ## Production metrics with runtime/metrics
@@ -276,7 +276,7 @@ is `KindBad` were unsupported or invalid on that platform.
 
 <Callout type="info" title="Tune with environment variables first">
 `GOGC` and `GOMEMLIMIT` can be set at deployment time without recompiling. Use `debug.SetGCPercent` and
-`debug.SetMemoryLimit` only when settings must change at runtime, and remember to restore previous values in tests.
+`debug.SetMemoryLimit` only when settings must change at runtime and remember to restore previous values in tests.
 </Callout>
 
 ## Common mistakes
@@ -284,18 +284,18 @@ is `KindBad` were unsupported or invalid on that platform.
 | Mistake | Problem | Fix |
 | --- | --- | --- |
 | Calling `runtime.GC` in handlers or loops | Long pauses and wasted CPU | Let the collector run; trigger GC only in tests or admin tools |
-| Treating the memory limit as a hard cap | OOM can still occur, or GC thrashing starts | Leave headroom and monitor live heap |
+| Treating the memory limit as a hard cap | OOM can still occur or GC thrashing starts | Leave headroom and monitor live heap |
 | Reading `MemStats` per request | Expensive and misleading | Use `runtime/metrics` or pprof |
 | Using `NumCPU` as the parallelism setting | Ignores overrides and container quotas | Query `GOMAXPROCS(0)` for the effective value |
-| Using `Gosched` as a lock or barrier | No ordering guarantee | Use channels, mutexes, or atomics |
+| Using `Gosched` as a lock or barrier | No ordering guarantee | Use channels, mutexes or atomics |
 | Forgetting the extra stack frame in logging helpers | Wrong file and line reported | Adjust `skip` or use `CallersFrames` |
-| Branching on `runtime.Version` string | Brittle and untestable | Build tags, feature detection, or `go.mod` minimums |
+| Branching on `runtime.Version` string | Brittle and untestable | Build tags, feature detection or `go.mod` minimums |
 
 ## Best practices
 
 - Leave `GOMAXPROCS` at its default unless benchmarks show a benefit; document any override in deployment config.
 - Set `GOMEMLIMIT` below the memory budget and `GOGC` according to workload throughput and latency goals.
-- Track heap, GC cycles, goroutine count, and scheduler latency with `runtime/metrics` and pprof profiles.
+- Track heap, GC cycles, goroutine count and scheduler latency with `runtime/metrics` and pprof profiles.
 - Log the Go version and VCS revision at startup via `debug.ReadBuildInfo`.
 - Use `runtime.Caller`/`CallersFrames` in logging and diagnostics packages, never in business logic.
 - Capture goroutine profiles (`pprof`) when `NumGoroutine` grows unexpectedly.
@@ -305,8 +305,8 @@ is `KindBad` were unsupported or invalid on that platform.
 
 <RelatedTopics
   links={[
-    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarking, profiling, and allocation reduction.' },
-    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'GC tuning, leaks, and GOGC/GOMEMLIMIT guidance.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Benchmarking, profiling and allocation reduction.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'GC tuning, leaks and GOGC/GOMEMLIMIT guidance.' },
     { title: 'Testing', href: '/docs/standard-library/testing', description: 'Caller skip and helpers in test diagnostics.' },
     { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Logging source positions and build metadata.' },
     { title: 'Prometheus', href: '/docs/essential-packages/prometheus', description: 'Exporting runtime metrics to monitoring.' },

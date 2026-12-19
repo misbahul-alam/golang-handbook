@@ -1,16 +1,16 @@
 ---
 title: "Modules"
-description: "Create Go modules, add and upgrade dependencies, understand go.mod and go.sum, and publish reusable packages."
+description: "Create Go modules, add and upgrade dependencies, understand go.mod and go.sum and publish reusable packages."
 ---
 
-Go modules are the standard system for defining a project's identity, managing its dependencies, and
+Go modules are the standard system for defining a project's identity, managing its dependencies and
 building reproducible binaries. Every modern Go project has a `go.mod` file at its root.
 
 ## Overview
 
-A **module** is a collection of Go packages released, versioned, and distributed together. A **package** is
+A **module** is a collection of Go packages released, versioned and distributed together. A **package** is
 a directory of Go source files sharing a name. The module's root defines the module path, for example
-`github.com/acme/orders`, and all packages inside the module are imported using that prefix.
+`github.com/acme/orders` and all packages inside the module are imported using that prefix.
 
 ```text
 orders/
@@ -63,7 +63,7 @@ go mod tidy
 - Removes modules no longer imported.
 - Updates `go.sum` with checksums for the modules in use.
 
-Run it after adding or removing imports, and commit both `go.mod` and `go.sum`.
+Run it after adding or removing imports and commit both `go.mod` and `go.sum`.
 
 ## The anatomy of go.mod
 
@@ -108,14 +108,14 @@ command downloads a module, it verifies the checksum against `go.sum` and the Go
 
 - Always commit `go.sum` for applications and libraries.
 - Never edit `go.sum` by hand; let `go mod tidy` or `go get` update it.
-- In private environments, configure `GOPRIVATE`, `GONOSUMDB`, or `GOPROXY` instead of disabling checks.
+- In private environments, configure `GOPRIVATE`, `GONOSUMDB` or `GOPROXY` instead of disabling checks.
 
 ## Semantic versioning and major versions
 
 Module versions follow semantic versioning: `vMAJOR.MINOR.PATCH` (for example `v1.6.0`).
 
-- `v0.x.y` — unstable development; no compatibility guarantees.
-- `v1.x.y` and above — backwards-compatible within the same major version.
+- `v0.x.y`: unstable development; no compatibility guarantees.
+- `v1.x.y` and above: backwards-compatible within the same major version.
 - **v2 and above must change the module path** by appending the major version, for example:
 
 ```text
@@ -208,7 +208,7 @@ Each run prints a new random UUIDv4, for example `generated id: 5f0c1a2e-7d29-4d
 
 ## Common mistakes
 
-- **Editing `go.mod` manually for routine changes.** Prefer `go get`, `go mod tidy`, and `go mod edit`.
+- **Editing `go.mod` manually for routine changes.** Prefer `go get`, `go mod tidy` and `go mod edit`.
 - **Forgetting to commit `go.sum`.** Builds then fail with missing checksum entries or require network access.
 - **Importing package paths without matching module paths.** The import prefix must match the `module` line
   (including `/v2` for major versions).
@@ -228,4 +228,4 @@ Each run prints a new random UUIDv4, for example `generated id: 5f0c1a2e-7d29-4d
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Develop multiple modules together with go.work.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where to place packages, commands, and internal code.' }, { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'MVS, upgrades, vendoring, and vulnerability scanning in depth.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command subcommands for modules and more.' }]} />
+<RelatedTopics links={[{ title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Develop multiple modules together with go.work.' }, { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where to place packages, commands and internal code.' }, { title: 'Dependency Management', href: '/docs/best-practices/dependency-management', description: 'MVS, upgrades, vendoring and vulnerability scanning in depth.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command subcommands for modules and more.' }]} />

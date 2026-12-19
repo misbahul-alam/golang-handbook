@@ -1,6 +1,6 @@
 ---
 title: "Table-Driven Testing"
-description: "Write Go tests as tables of inputs and expectations, run them as subtests, and compare results with clear diffs."
+description: "Write Go tests as tables of inputs and expectations, run them as subtests and compare results with clear diffs."
 ---
 
 A table-driven test expresses many cases as data instead of code. Instead of copying a test function for every input, you declare a slice (or map) of cases and loop over it, running each case as a subtest with `t.Run`. This is the dominant style in the Go standard library and in most Go projects.
@@ -60,7 +60,7 @@ func ParseAge(s string) (int, error) {
 }
 ```
 
-The test table covers the happy path, the boundaries, and each failure mode:
+The test table covers the happy path, the boundaries and each failure mode:
 
 ```go title="age_test.go"
 package profile
@@ -102,7 +102,7 @@ func TestParseAge(t *testing.T) {
 
 `errors.Is(err, nil)` is true exactly when `err` is `nil`, so the same check works for success and failure cases without an `if tt.wantErr != nil` branch.
 
-## Struct fields worth including
+## Struct fields to include
 
 A good case struct carries everything needed to diagnose a failure:
 
@@ -237,11 +237,11 @@ func TestParseAgeParallel(t *testing.T) {
 Code written before Go 1.22 needed `tt := tt` before `t.Run` because all closures shared one loop variable. Since Go 1.22, each iteration declares a new variable, so the copy is redundant. Keep it only if the module's `go` directive is below 1.22.
 </Callout>
 
-Do not mark subtests parallel if they mutate shared state, use `t.Setenv`, or depend on execution order. Parallel subtests run after the parent function returns, so the parent must not clean up shared resources before then; use `t.Cleanup` instead of a deferred call in the parent.
+Do not mark subtests parallel if they mutate shared state, use `t.Setenv` or depend on execution order. Parallel subtests run after the parent function returns, so the parent must not clean up shared resources before then; use `t.Cleanup` instead of a deferred call in the parent.
 
 ## Comparing complex values
 
-For structs, slices, and maps, `reflect.DeepEqual` works but produces unhelpful output:
+For structs, slices and maps, `reflect.DeepEqual` works but produces unhelpful output:
 
 ```go title="user_test.go"
 package profile
@@ -313,7 +313,7 @@ go test -run 'TestParseAge/too_large' ./...
 ## Best practices
 
 1. **Start with the table even for two cases.** Adding a third is then a one-line change.
-2. **Include boundary and invalid inputs.** Empty strings, zero, negative numbers, and maximum values catch most defects.
+2. **Include boundary and invalid inputs.** Empty strings, zero, negative numbers and maximum values catch most defects.
 3. **Keep case structs flat.** If a case needs ten fields, the function under test probably takes too many parameters.
 4. **Assert one behavior per subtest.** Split result and error assertions only when both are part of the same contract.
 5. **Prefer `t.Errorf` over `t.Fatalf` for value checks** so all failing cases in a subtest report at once; use `t.Fatalf` when a `nil` would panic.

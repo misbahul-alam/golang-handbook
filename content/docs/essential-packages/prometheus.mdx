@@ -3,7 +3,7 @@ title: "Metrics with Prometheus client_golang"
 description: "Instrument Go services with Prometheus client_golang: counters, gauges, histograms, labels, /metrics handlers and HTTP middleware helpers."
 ---
 
-`github.com/prometheus/client_golang` is the official Prometheus client for Go. Your application registers collectors for counters, gauges, histograms and summaries, and exposes them over HTTP in the Prometheus text format. A Prometheus server periodically scrapes that endpoint, so instrumentation is a pull model: you publish values, the server collects them.
+`github.com/prometheus/client_golang` is the official Prometheus client for Go. Your application registers collectors for counters, gauges, histograms and summaries and exposes them over HTTP in the Prometheus text format. A Prometheus server periodically scrapes that endpoint, so instrumentation is a pull model: you publish values, the server collects them.
 
 <PackageCard
   name="Prometheus client_golang"
@@ -25,7 +25,7 @@ The packages you will import in application code are `prometheus` (collectors an
 
 ## Go version support
 
-Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The client tracks supported Go releases, and newer versions occasionally raise the minimum toolchain for both runtime and generated protobuf code.
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. The client tracks supported Go releases and newer versions occasionally raise the minimum toolchain for both runtime and generated protobuf code.
 
 ## Metric types
 
@@ -40,7 +40,7 @@ Histograms are aggregatable across instances (bucket counts add up); summaries a
 
 ## Creating and registering metrics
 
-Metrics must be registered before first use. `prometheus.MustRegister(c)` registers with the default registry and panics on conflict; `prometheus.Register(c)` returns an error. `promauto` combines construction and registration with the default registry, or with a custom one through `promauto.With(reg)`.
+Metrics must be registered before first use. `prometheus.MustRegister(c)` registers with the default registry and panics on conflict; `prometheus.Register(c)` returns an error. `promauto` combines construction and registration with the default registry or with a custom one through `promauto.With(reg)`.
 
 ```go
 requests := prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -71,7 +71,7 @@ Registering the same collector twice with the default registry panics through `M
 | `promhttp.InstrumentHandlerResponseSize(vec, next)` | Observe response body sizes |
 | `promhttp.InstrumentHandlerInFlight(gauge, next)` | Track concurrent requests |
 
-Expose the handler on a dedicated path, usually `/metrics`, and make sure your scrape configuration matches it:
+Expose the handler on a dedicated path, usually `/metrics` and make sure your scrape configuration matches it:
 
 ```yaml title="prometheus.yml"
 scrape_configs:
@@ -163,7 +163,7 @@ func main() {
 }
 ```
 
-`MustCurryWith` pre-binds the `route` label so the middleware helper only has to supply `code` and `method` (for counters) or the observed duration (for histograms). Note that route labels should come from the route template (`/products/{id}`), not the raw URL path, or every product ID creates a new time series.
+`MustCurryWith` pre-binds the `route` label so the middleware helper only has to supply `code` and `method` (for counters) or the observed duration (for histograms). Route labels should come from the route template (`/products/{id}`), not the raw URL path or every product ID creates a new time series.
 
 If you format with `promhttp.InstrumentHandlerDuration` directly rather than through a route variable, remember it expects an `ObserverVec`; both `*prometheus.HistogramVec` and `*prometheus.SummaryVec` satisfy that interface.
 
@@ -281,7 +281,7 @@ Prefer a custom collector over a `Gauge` updated in the background when the valu
 - **Name and unit consistently.** Counters end in `_total`, durations in `_seconds`, sizes in `_bytes`, with the unit as the last suffix.
 - **Do not create metrics in request handlers.** Define collectors at package level or in constructors. Looking up a `CounterVec` with `With(...)` per request is fine; constructing new collectors per request leaks memory and panics on duplicate registration.
 - **Avoid two registries in one binary** unless intentional. Mixing default-registry `promauto` metrics with a custom-registry handler silently drops metrics from `/metrics`.
-- **Keep `/metrics` cheap and safe.** Scrape endpoints can be public on internal networks; never place high-cardinality or sensitive data in labels, and consider a separate port that is not exposed by the ingress.
+- **Keep `/metrics` cheap and safe.** Scrape endpoints can be public on internal networks; never place high-cardinality or sensitive data in labels and consider a separate port that is not exposed by the ingress.
 - **Use `promauto` for application code and explicit registration in libraries.** Libraries that register themselves on the default registry cause duplicate-registration panics in binaries that also use them.
 - **Watch out for metric reset on restart.** Counters reset to zero; alerting and rate functions like `rate()` and `increase()` handle that, but a gauge is a better fit for "since boot" totals that must not reset.
 

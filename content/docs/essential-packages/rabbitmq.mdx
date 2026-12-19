@@ -279,16 +279,16 @@ The client does not reconnect for you. Topology, consumers and confirms all live
 
 - **One channel per goroutine.** Channels are not safe for concurrent publishing from multiple goroutines; the client serialises frames and interleaved publishes can corrupt expectations. Share the connection, not the channel.
 - **Consume with `autoAck=false`.** Ack only after the side effect is durable, otherwise a crash loses messages.
-- **Enable publisher confirms** for anything you cannot afford to lose, and combine them with `DeliveryMode: amqp.Persistent` on a durable queue.
+- **Enable publisher confirms** for anything you cannot afford to lose and combine them with `DeliveryMode: amqp.Persistent` on a durable queue.
 - **Make consumers idempotent.** Redelivery after a network blip is normal; deduplicate on `MessageId` or a business key.
 - **Bound the prefetch window.** A large prefetch increases throughput but also memory use and the blast radius of a slow consumer.
-- **Separate poison-message handling from transient failures.** `Nack(false, false)` to a dead-letter queue for malformed payloads, `Nack(false, true)` for retryable errors, and cap retries with a retry counter in headers.
+- **Separate poison-message handling from transient failures.** `Nack(false, false)` to a dead-letter queue for malformed payloads, `Nack(false, true)` for retryable errors and cap retries with a retry counter in headers.
 - **Close channels before connections** and always drain `NotifyClose` so shutdown is observable.
 - **Declare topology idempotently at startup** and keep arguments identical across services, because mismatched arguments make `QueueDeclare` fail with `PRECONDITION_FAILED`.
 
 ## Limitations
 
-- No built-in reconnection, topology recovery, or consumer restart. Libraries such as `amqp091-go` wrappers exist, but you can also write a small supervisor.
+- No built-in reconnection, topology recovery or consumer restart. Libraries such as `amqp091-go` wrappers exist, but you can also write a small supervisor.
 - Delivery is at-least-once; exactly-once is not provided by AMQP 0-9-1.
 - A channel is a single serialisation point. High-throughput publishers need multiple channels or batching.
 - `Consume` returns a channel that is closed on channel/connection failure, so range loops exit silently unless you also watch `NotifyClose`.

@@ -3,7 +3,7 @@ title: "Structured Logging with zerolog"
 description: "Build fast JSON logs in Go with zerolog: chained events, console output for development, context loggers, hooks and custom writers."
 ---
 
-`github.com/rs/zerolog` takes a different route to structured logging than `log/slog` or zap: every log line starts from a `zerolog.Logger`, you attach fields by chaining typed methods onto an `*zerolog.Event`, and you finish with `Msg`. The JSON path is designed to avoid allocations after the first event, and the API reads like a single expression per log statement.
+`github.com/rs/zerolog` takes a different route to structured logging than `log/slog` or zap: every log line starts from a `zerolog.Logger`, you attach fields by chaining typed methods onto an `*zerolog.Event` and you finish with `Msg`. The JSON path is designed to avoid allocations after the first event and the API reads like a single expression per log statement.
 
 <PackageCard
   name="zerolog"
@@ -29,8 +29,8 @@ Check the module's `go.mod` for its current minimum Go version and read the rele
 
 A zerolog logger holds an `io.Writer`, a level, a timestamp configuration and optional hooks. Two packages matter in everyday code:
 
-- `github.com/rs/zerolog` — the `Logger`, `Event`, levels, `ConsoleWriter`, `Hook` and writer helpers.
-- `github.com/rs/zerolog/log` — a package-level logger preconfigured to write JSON to `os.Stderr`, plus convenience functions for global logging.
+- `github.com/rs/zerolog`: the `Logger`, `Event`, levels, `ConsoleWriter`, `Hook` and writer helpers.
+- `github.com/rs/zerolog/log`: a package-level logger preconfigured to write JSON to `os.Stderr`, plus convenience functions for global logging.
 
 The default output is JSON with a handful of well-known keys: `time`, `level`, `message`, `caller` and `error`. Field names are configurable through package variables but are chosen to match common log shippers.
 
@@ -263,7 +263,7 @@ func main() {
 }
 ```
 
-A `Hook` runs when an event is emitted and can append fields or drop events. `zerolog.HookFunc` adapts a plain function to the interface. Sampling uses the same extension point: `logger.Sample(&zerolog.BasicSampler{N: 10})` keeps one in ten events, and `BurstSampler` allows short bursts before sampling.
+A `Hook` runs when an event is emitted and can append fields or drop events. `zerolog.HookFunc` adapts a plain function to the interface. Sampling uses the same extension point: `logger.Sample(&zerolog.BasicSampler{N: 10})` keeps one in ten events and `BurstSampler` allows short bursts before sampling.
 
 ## Production use cases
 
@@ -274,7 +274,7 @@ A `Hook` runs when an event is emitted and can append fields or drop events. `ze
 
 ## Best practices
 
-- **Never call `Fatal` in libraries.** `Msg` on a fatal event calls `os.Exit(1)`, so deferred cleanups, flushed buffers and graceful shutdown are skipped. Use `log.Fatal()` only in `main`, or better, return an error and let `main` decide.
+- **Never call `Fatal` in libraries.** `Msg` on a fatal event calls `os.Exit(1)`, so deferred cleanups, flushed buffers and graceful shutdown are skipped. Use `log.Fatal()` only in `main` or better, return an error and let `main` decide.
 - **Set level and time format at startup.** Both are global variables; mutating them concurrently with logging is a data race.
 - **Prefer `Err(err)` over `Str("error", err.Error())`** so the error field stays consistent and nil errors are omitted.
 - **Use `.Interface()` sparingly.** It uses reflection and `encoding/json`; for hot paths add explicit typed fields.
@@ -285,7 +285,7 @@ A `Hook` runs when an event is emitted and can append fields or drop events. `ze
 
 ## Limitations
 
-- The chained API cannot validate key/value pairing at compile time, and a missing `.Msg()` call silently emits nothing.
+- The chained API cannot validate key/value pairing at compile time and a missing `.Msg()` call silently emits nothing.
 - `ConsoleWriter` parses JSON back from bytes, so it only works when the event is valid JSON.
 - No built-in log rotation, async buffering or batching; bring your own `io.Writer` or a platform collector.
 - No `context.Context` in the core API; context integration is limited to storing and retrieving a logger.

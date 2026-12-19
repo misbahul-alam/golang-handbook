@@ -3,7 +3,7 @@ title: "Testing with Testify"
 description: "Write clearer Go tests with testify: assert and require, readable diffs, test suites, mocks and async Eventually assertions."
 ---
 
-`github.com/stretchr/testify` is the most widely used testing toolkit in Go. It adds `assert` and `require` packages with expressive functions and useful failure diffs, a `suite` package for grouped lifecycle tests, and a small `mock` package for interface doubles. The standard `testing` package still runs everything; testify only changes how you express checks.
+`github.com/stretchr/testify` is the most widely used testing toolkit in Go. It adds `assert` and `require` packages with expressive functions and useful failure diffs, a `suite` package for grouped lifecycle tests and a small `mock` package for interface doubles. The standard `testing` package still runs everything; testify only changes how you express checks.
 
 <PackageCard
   name="Testify"
@@ -29,14 +29,14 @@ Check the module's `go.mod` for its current minimum Go version and read the rele
 
 ## assert vs require
 
-The two packages expose the same set of checks with one crucial difference:
+The two packages expose the same set of checks with one difference that matters:
 
 | Package | On failure | Use when |
 | --- | --- | --- |
 | `assert` | Records the failure, continues the test | Checking independent values; you want to see all failures at once |
 | `require` | Calls `t.FailNow`, stopping the current test goroutine | A failure makes the rest of the test meaningless or unsafe (nil dereference, setup error) |
 
-`require` is implemented in terms of `assert` plus `t.FailNow()`. That means it must be called from the goroutine running the test — never from a goroutine you started with `go`. Use `assert` there and record the result, or send the error back over a channel.
+`require` is implemented in terms of `assert` plus `t.FailNow()`. That means it must be called from the goroutine running the test: never from a goroutine you started with `go`. Use `assert` there and record the result or send the error back over a channel.
 
 A typical pattern is `require` for setup and invariants, `assert` for the assertions you want reported together:
 
@@ -128,7 +128,7 @@ func TestFindUser(t *testing.T) {
 }
 ```
 
-`require.NoError` followed by `require.NotNil` is not redundant: `NoError` only proves the error is nil, and `NotNil` stops the test before dereferencing. Subtests with `t.Run` keep each case isolated and runnable with `go test -run TestFindUser/unknown_id`.
+`require.NoError` followed by `require.NotNil` is not redundant: `NoError` only proves the error is nil and `NotNil` stops the test before dereferencing. Subtests with `t.Run` keep each case isolated and runnable with `go test -run TestFindUser/unknown_id`.
 
 ### Test suites with shared lifecycle
 
@@ -223,7 +223,7 @@ func TestSendWelcome(t *testing.T) {
 }
 ```
 
-`mock.Mock` records calls made through `m.Called(args...)`. `On` defines a method name and argument matchers; `Return` declares the results; `Once`, `Twice`, `Times(n)` and `Maybe` constrain how often it must occur. `AssertExpectations` verifies the expectations were met. Other useful matchers are `mock.Anything`, `mock.MatchedBy(func(x string) bool)` and `mock.IsType`. The method name is a string, so a typo only shows up when the expectation is unmet at runtime — a hand-written fake avoids that failure mode.
+`mock.Mock` records calls made through `m.Called(args...)`. `On` defines a method name and argument matchers; `Return` declares the results; `Once`, `Twice`, `Times(n)` and `Maybe` constrain how often it must occur. `AssertExpectations` verifies the expectations were met. Other useful matchers are `mock.Anything`, `mock.MatchedBy(func(x string) bool)` and `mock.IsType`. The method name is a string, so a typo only shows up when the expectation is unmet at runtime: a hand-written fake avoids that failure mode.
 
 ### Async assertions and JSON comparison
 
@@ -256,7 +256,7 @@ func TestWaitsForCompletion(t *testing.T) {
 }
 ```
 
-`Eventually` polls `condition` every `tick` until it returns true or `waitFor` elapses. `assert.EventuallyWithT` hands a `*assert.CollectT` to the condition so you can run several assertions per tick without failing the test early. `assert.Never` is the inverse, and `assert.WithinDuration` compares times with tolerance.
+`Eventually` polls `condition` every `tick` until it returns true or `waitFor` elapses. `assert.EventuallyWithT` hands a `*assert.CollectT` to the condition so you can run several assertions per tick without failing the test early. `assert.Never` is the inverse and `assert.WithinDuration` compares times with tolerance.
 
 ## Production use cases
 
@@ -292,10 +292,10 @@ func TestWaitsForCompletion(t *testing.T) {
 | Assertions | Rich helpers with diffs | Manual `if got != want { t.Errorf(...) }` | N/A (used with assertions) |
 | Dependencies | One library, several subpackages | None | Mock generator plus runtime library |
 | Setup/teardown | `suite` hooks | `t.Cleanup`, `TestMain` | `gomock.NewController(t)` cleanup |
-| Mock style | Hand-written mocks embedding `mock.Mock`, or `mockgen` support | Hand-written fakes | Generated type-safe mocks with call ordering |
+| Mock style | Hand-written mocks embedding `mock.Mock` or `mockgen` support | Hand-written fakes | Generated type-safe mocks with call ordering |
 | Type safety of expectations | Strings and reflection | N/A | Generated methods, typed matchers |
 
-Common stacks: standard `testing` + testify assertions + hand-written fakes, or standard `testing` + testify + GoMock for large interfaces. Testify does not replace `go test`; it only shortens the checks inside it.
+Common stacks: standard `testing` + testify assertions + hand-written fakes or standard `testing` + testify + GoMock for large interfaces. Testify does not replace `go test`; it only shortens the checks inside it.
 
 ## Related topics
 

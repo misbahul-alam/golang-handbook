@@ -1,9 +1,9 @@
 ---
 title: "Benchmarks"
-description: "Measure Go code with the testing package, write reliable benchmarks with b.Loop, and compare results using benchstat."
+description: "Measure Go code with the testing package, write reliable benchmarks with b.Loop and compare results using benchstat."
 ---
 
-A benchmark measures how long a piece of code takes and how much memory it allocates. Go benchmarks live in `_test.go` files next to the code they measure and run with `go test -bench`. Unlike tests, benchmarks must be designed carefully: a benchmark that measures setup code, dead code, or a single noisy run tells you nothing.
+A benchmark measures how long a piece of code takes and how much memory it allocates. Go benchmarks live in `_test.go` files next to the code they measure and run with `go test -bench`. Unlike tests, benchmarks must be designed carefully: a benchmark that measures setup code, dead code or a single noisy run tells you nothing.
 
 ## Overview
 
@@ -73,7 +73,7 @@ func BenchmarkJoinClassic(b *testing.B) {
 The `sink` variable is required: without it, the compiler may prove the result is unused and delete the call, producing an impossibly fast benchmark. Assign to a package-level variable or a local that escapes; the compiler must not be able to see through it.
 
 <Callout type="info" title="b.Loop keeps results alive">
-With `b.Loop`, assigning the result to a sink is unnecessary because the compiler is required to treat the loop body as observable. Keep the classic pattern in mind when reading older benchmarks, and prefer `b.Loop` in new code.
+With `b.Loop`, assigning the result to a sink is unnecessary because the compiler is required to treat the loop body as observable. Keep the classic pattern in mind when reading older benchmarks and prefer `b.Loop` in new code.
 </Callout>
 
 ## Running benchmarks
@@ -109,9 +109,9 @@ BenchmarkJoin-16        12500000        92.31 ns/op       64 B/op       1 allocs
 PASS
 ```
 
-The `-16` suffix is `GOMAXPROCS`. `ns/op` is time per iteration, `B/op` is bytes allocated per iteration, and `allocs/op` is the number of allocations per iteration.
+The `-16` suffix is `GOMAXPROCS`. `ns/op` is time per iteration, `B/op` is bytes allocated per iteration and `allocs/op` is the number of allocations per iteration.
 
-## Setup, timers, and allocation reporting
+## Setup, timers and allocation reporting
 
 Anything that is not the measured operation belongs outside the loop. If you cannot move it out, pause the timer.
 
@@ -218,7 +218,7 @@ func BenchmarkAtomicCounter(b *testing.B) {
 }
 ```
 
-Use parallel benchmarks for shared caches, lock contention, and connection pools. For pure functions, a normal benchmark is more representative; `RunParallel` measures aggregate throughput, not per-call latency.
+Use parallel benchmarks for shared caches, lock contention and connection pools. For pure functions, a normal benchmark is more representative; `RunParallel` measures aggregate throughput, not per-call latency.
 
 ## Comparing results with benchstat
 
@@ -251,12 +251,12 @@ The `±` value is the relative variance; `p` is the Mann-Whitney U test result. 
 
 1. **Benchmark a realistic entry point.** Measure `Service.HandleRequest`, not a private helper called once per request, unless you are isolating a known hotspot.
 2. **Use realistic data.** A 10-byte input can show different allocation behavior than a 10 KB one. Add sizes with `b.Run`.
-3. **Keep setup out of the loop.** Parse fixtures, open files, and build inputs before the loop.
+3. **Keep setup out of the loop.** Parse fixtures, open files and build inputs before the loop.
 4. **Do not benchmark I/O you do not control** unless that I/O is the subject. Network and disk variance swamps CPU measurements.
 5. **Check allocations, not just time.** An implementation that is 5% faster but allocates 3x more will hurt under GC pressure.
 6. **Run enough samples.** Use `-count=10` and `benchstat` before claiming a win.
 7. **Benchmark without `-race`.** The race detector adds heavy overhead and distorts relative results; use it for correctness tests instead.
-8. **Pin the environment.** CPU frequency scaling, background load, and container CPU limits all move numbers. Run comparisons on the same machine, ideally the same session.
+8. **Pin the environment.** CPU frequency scaling, background load and container CPU limits all move numbers. Run comparisons on the same machine, ideally the same session.
 
 ## Common mistakes
 
@@ -283,8 +283,8 @@ The `±` value is the relative variance; `p` is the Mann-Whitney U test result. 
 
 <RelatedTopics
   links={[
-    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Profile, optimize, and re-measure.' },
-    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Allocations, escape analysis, and GC.' },
+    { title: 'Performance', href: '/docs/best-practices/performance', description: 'Profile, optimize and re-measure.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Allocations, escape analysis and GC.' },
     { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'The testing package fundamentals.' },
     { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Subtest patterns that extend to benchmarks.' },
   ]}

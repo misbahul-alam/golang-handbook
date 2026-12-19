@@ -1,9 +1,9 @@
 ---
 title: "Pointers"
-description: "Address-of and dereference operators, new, nil pointers, passing pointers for mutation, and when Go values should stay values."
+description: "Address-of and dereference operators, new, nil pointers, passing pointers for mutation and when Go values should stay values."
 ---
 
-A pointer stores the memory address of a value. Go pointers are typed, garbage-collected, and free of arithmetic, which removes most of the hazards of pointers in C while keeping the ability to share and mutate data efficiently.
+A pointer stores the memory address of a value. Go pointers are typed, garbage-collected and free of arithmetic, which removes most of the hazards of pointers in C while keeping the ability to share and mutate data efficiently.
 
 ## Overview
 
@@ -26,7 +26,7 @@ The two operators are `&` (address of) and `*` (dereference). The zero value of 
 | `*p` | the value `p` points to |
 | `*T` | type: pointer to T |
 
-Go has no pointer arithmetic, no implicit conversions between pointer types, and no way to turn an arbitrary integer into a pointer. `unsafe.Pointer` exists for low-level code and FFI but is not needed in ordinary application code.
+Go has no pointer arithmetic, no implicit conversions between pointer types and no way to turn an arbitrary integer into a pointer. `unsafe.Pointer` exists for low-level code and FFI but is not needed in ordinary application code.
 
 ## new versus literals
 
@@ -58,7 +58,7 @@ func main() {
 
 ## Pointers to structs
 
-Selectors automatically dereference pointers, and methods with pointer receivers can be called through pointers just like through values. You can write `p.Name` and `p.Save()` without writing `(*p).Name`.
+Selectors automatically dereference pointers and methods with pointer receivers can be called through pointers just like through values. You can write `p.Name` and `p.Save()` without writing `(*p).Name`.
 
 ```go
 package main
@@ -120,11 +120,11 @@ func main() {
 }
 ```
 
-Pointers also express optionality: a `*int` field or parameter may be nil, while an `int` always has a value. Do not use pointers just to avoid copying tiny values such as `int`, `bool`, or small structs — a pointer is also a load of indirection and an extra allocation concern.
+Pointers also express optionality: a `*int` field or parameter may be nil, while an `int` always has a value. Do not use pointers just to avoid copying tiny values such as `int`, `bool` or small structs: a pointer is also a load of indirection and an extra allocation concern.
 
 ## Pointers to arrays versus slices
 
-A pointer to an array `*[N]T` passes a single machine word while still addressing the fixed-size array. A slice already contains a pointer, length, and capacity, so `[]T` is also cheap to pass.
+A pointer to an array `*[N]T` passes a single machine word while still addressing the fixed-size array. A slice already contains a pointer, length and capacity, so `[]T` is also cheap to pass.
 
 ```go
 package main
@@ -155,11 +155,11 @@ func main() {
 }
 ```
 
-Indexing and ranging over a pointer to an array work directly (`a[i]`, `for range a`). In practice, use a slice unless the fixed length is part of the contract; if a function must be able to replace the caller's slice header (for example, to append), pass a pointer to the slice `*[]T` or return the new slice.
+Indexing and ranging over a pointer to an array work directly (`a[i]`, `for range a`). Use a slice unless the fixed length is part of the contract. If a function must be able to replace the caller's slice header (for example to append), pass a pointer to the slice `*[]T` or return the new slice.
 
 ## Linked structures
 
-Pointers make self-referential structs possible. Trees, linked lists, and graphs are built from structs with pointer fields.
+Pointers make self-referential structs possible. Trees, linked lists and graphs are built from structs with pointer fields.
 
 ```go
 package main
@@ -259,13 +259,13 @@ func main() {
 - **Taking the address of a map element.** `&m[k]` is not addressable and does not compile.
 - **Taking the address of a loop variable when you mean the slice element.** Since Go 1.22 each iteration has its own variable, but `&v` is still a copy; use `&slice[i]` to point at the element.
 - **Passing a pointer to a slice when you do not need to.** Pass `[]T` when only elements change; pass `*[]T` only when the header must be replaced.
-- **Using pointers for every field.** It hurts cache locality and readability; use pointers for optionality, mutation, or large values.
+- **Using pointers for every field.** It hurts cache locality and readability; use pointers for optionality, mutation or large values.
 - **Assuming pointer equality compares values.** `p == q` compares addresses; dereference to compare contents.
 - **Returning a pointer to a local and worrying about lifetime.** It is safe in Go; the GC keeps the value alive.
 
 ## Best practices
 
-- Use value semantics by default for small data; switch to pointers for mutation, optionality, and large structs.
+- Use value semantics by default for small data; switch to pointers for mutation, optionality and large structs.
 - Make pointer receivers consistent within a type.
 - Document nil handling for pointer parameters and fields.
 - Return `nil`-safe methods only when nil has a clear meaning.
@@ -277,7 +277,7 @@ func main() {
     { title: 'Methods', href: '/docs/fundamentals/methods', description: 'Pointer receivers and automatic address-taking.' },
     { title: 'Structs', href: '/docs/fundamentals/structs', description: 'Value semantics and struct copies.' },
     { title: 'Arrays', href: '/docs/fundamentals/arrays', description: 'Pointers to fixed-size arrays.' },
-    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'A slice already holds a pointer, length, and capacity.' },
+    { title: 'Slices', href: '/docs/fundamentals/slices', description: 'A slice already holds a pointer, length and capacity.' },
     { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'When a value or pointer satisfies an interface.' },
   ]}
 />

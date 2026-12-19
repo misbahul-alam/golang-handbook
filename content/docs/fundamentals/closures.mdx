@@ -1,9 +1,9 @@
 ---
 title: "Closures"
-description: "Understand Go closures, how function literals capture variables by reference, loop capture changes in Go 1.22, and common pitfalls."
+description: "Understand Go closures, how function literals capture variables by reference, loop capture changes in Go 1.22 and common pitfalls."
 ---
 
-A closure is a function value that references variables from outside its body. Go implements closures with function literals, and captured variables live as long as the closure does. Closures are used for callbacks, stateful helpers, decorators, and deferred cleanup, but their reference semantics can surprise you.
+A closure is a function value that references variables from outside its body. Go implements closures with function literals and captured variables live as long as the closure does. Closures are used for callbacks, stateful helpers, decorators and deferred cleanup, but their reference semantics can surprise you.
 
 ## Overview
 
@@ -30,7 +30,7 @@ The first literal is assigned to `add` and called later. The second is invoked i
 
 ## Capturing by reference
 
-Closures capture variables, not copies. Changes made through the closure are visible outside, and changes made outside are visible inside.
+Closures capture variables, not copies. Changes made through the closure are visible outside and changes made outside are visible inside.
 
 ```go
 package main
@@ -77,7 +77,7 @@ When a closure outlives its defining function, the captured variables are alloca
 
 ## Loop variable capture
 
-This is the most important closure pitfall in Go, and the rules changed in Go 1.22.
+This is the most important closure pitfall in Go and the rules changed in Go 1.22.
 
 ### Before Go 1.22
 
@@ -142,7 +142,7 @@ func main() {
 
 ### Go 1.22 and later
 
-Go 1.22 changed `for` loops so that each iteration has its own copy of the variables declared by the loop. Closures created in different iterations no longer share state, and the example above prints `0 1 2` without any workaround.
+Go 1.22 changed `for` loops so that each iteration has its own copy of the variables declared by the loop. Closures created in different iterations no longer share state and the example above prints `0 1 2` without any workaround.
 
 ```go
 package main
@@ -361,7 +361,7 @@ func main() {
 }
 ```
 
-The cache is private to the returned closure and persists across calls. Note that this implementation is not safe for concurrent use.
+The cache is private to the returned closure and persists across calls. This implementation is not safe for concurrent use.
 
 ### Goroutines capturing per-iteration values
 
@@ -402,7 +402,7 @@ The mutex protects `total`. On Go 1.21 or earlier, the goroutines would share `i
 | Assuming a closure copies captured values | Changes are shared | Copy explicitly if needed |
 | Creating goroutines in a pre-1.22 loop | All see the final loop value | Pass the value as an argument |
 | Capturing a variable declared outside the loop | Still shared in Go 1.22+ | Move the declaration into the loop init |
-| Mutating captured state from goroutines | Data race | Use a mutex, channel, or atomic |
+| Mutating captured state from goroutines | Data race | Use a mutex, channel or atomic |
 | Capturing a large object in a long-lived closure | Memory retained | Capture only the needed fields |
 | Recursive function literal without `var` | Compile error: undefined name | Declare `var f func(...)` first |
 | Ignoring a deferred close error | Silent resource failure | Capture it in a named result |
@@ -413,7 +413,7 @@ The mutex protects `total`. On Go 1.21 or earlier, the goroutines would share `i
 - Pass loop values as parameters when the code must run on older Go versions.
 - Do not share captured mutable state across goroutines without synchronization.
 - Capture only the variables you need to avoid retaining large objects.
-- Use closures for short adapters, callbacks, and deferred cleanup.
+- Use closures for short adapters, callbacks and deferred cleanup.
 - Prefer a struct with methods for state that has several operations.
 - Be explicit about `defer func() { ... }()` versus `defer f()`; the former runs later with current state, the latter captures arguments now.
 
@@ -421,7 +421,7 @@ The mutex protects `total`. On Go 1.21 or earlier, the goroutines would share `i
 
 <RelatedTopics
   links={[
-    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Declarations, returns, and defer.' },
+    { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Declarations, returns and defer.' },
     { title: 'Loops', href: '/docs/fundamentals/loops', description: 'Loop variable semantics in Go 1.22.' },
     { title: 'Variadic Functions', href: '/docs/fundamentals/variadic-functions', description: 'Another way to pass flexible arguments.' },
     { title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Capturing variables in concurrent code.' },

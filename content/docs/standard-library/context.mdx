@@ -3,7 +3,7 @@ title: "context"
 description: "Carry deadlines, cancellation signals and request-scoped values across Go APIs with context, including WithCancel, WithTimeout, WithValue and Cause."
 ---
 
-The `context` package lets a function signal that work should stop, and lets callers attach a deadline, a cancellation reason, or request-scoped data to a call tree. It is the standard way to propagate cancellation through HTTP handlers, database queries, RPCs, and goroutines.
+The `context` package lets a function signal that work should stop and lets callers attach a deadline, a cancellation reason or request-scoped data to a call tree. It is the standard way to propagate cancellation through HTTP handlers, database queries, RPCs and goroutines.
 
 ## Overview
 
@@ -23,7 +23,7 @@ Background / TODO  (root, never cancelled)
                  +-- derived contexts cancel together with their parent
 ```
 
-A `Context` has four methods: `Deadline() (time.Time, bool)`, `Done() <-chan struct{}`, `Err() error`, and `Value(key any) any`. `Done` returns nil for `Background` and `TODO`; for all derived contexts it returns a channel that is closed when the context is cancelled.
+A `Context` has four methods: `Deadline() (time.Time, bool)`, `Done() <-chan struct{}`, `Err() error` and `Value(key any) any`. `Done` returns nil for `Background` and `TODO`; for all derived contexts it returns a channel that is closed when the context is cancelled.
 
 ## Package API
 
@@ -42,7 +42,7 @@ A `Context` has four methods: `Deadline() (time.Time, bool)`, `Done() <-chan str
 | `AfterFunc(ctx, f)` | 1.21 | calls `f` in its own goroutine when `ctx` is done |
 | `Cause(ctx)` | 1.20 | the error explaining why `ctx` was cancelled |
 
-`Background` and `TODO` differ only in intent: use `Background` when you are at the top of a call chain, and `TODO` when temporarily moving a function that should later receive a context from its caller. Neither can be cancelled.
+`Background` and `TODO` differ only in intent: use `Background` when you are at the top of a call chain and `TODO` when temporarily moving a function that should later receive a context from its caller. Neither can be cancelled.
 
 ## Cancellation and causes
 
@@ -103,7 +103,7 @@ Because the cancel function is deferred, the context is always cleaned up, even 
 
 ## Timeouts and deadlines
 
-`WithTimeout(parent, d)` is shorthand for `WithDeadline(parent, time.Now().Add(d))`. When the timer fires, `Done()` closes, `Err()` returns `context.DeadlineExceeded`, and `Cause` returns either the custom cause (if one was set) or the deadline error.
+`WithTimeout(parent, d)` is shorthand for `WithDeadline(parent, time.Now().Add(d))`. When the timer fires, `Done()` closes, `Err()` returns `context.DeadlineExceeded` and `Cause` returns either the custom cause (if one was set) or the deadline error.
 
 ```go title="main.go"
 package main
@@ -149,11 +149,11 @@ func main() {
 }
 ```
 
-Reading `ctx.Deadline()` before starting work lets you reject a request that already has too little time left, or shorten a downstream timeout. A zero or past deadline cancels immediately.
+Reading `ctx.Deadline()` before starting work lets you reject a request that already has too little time left or shorten a downstream timeout. A zero or past deadline cancels immediately.
 
 ## Request-scoped values
 
-`WithValue` attaches data to a context for the duration of one request: a request ID, an authenticated user, a trace span. Use a private, comparable key type — usually an unexported struct or integer type — to avoid collisions with other packages.
+`WithValue` attaches data to a context for the duration of one request: a request ID, an authenticated user, a trace span. Use a private, comparable key type (usually an unexported struct or integer type) to avoid collisions with other packages.
 
 ```go title="main.go"
 package main
@@ -286,7 +286,7 @@ func main() {
 }
 ```
 
-`WithoutCancel` is useful for best-effort cleanup or audit logging that must complete even after the request is cancelled. Use it deliberately, and bound the detached work with its own timeout.
+`WithoutCancel` is useful for best-effort cleanup or audit logging that must complete even after the request is cancelled. Use it deliberately and bound the detached work with its own timeout.
 
 ## Best practices
 

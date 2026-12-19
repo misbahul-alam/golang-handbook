@@ -3,7 +3,7 @@ title: "Configuration with Viper"
 description: "Load, merge and validate Go configuration with Viper: defaults, files, environment variables, flags and struct unmarshalling."
 ---
 
-`github.com/spf13/viper` solves the "where does this value come from?" problem. It reads YAML, JSON, TOML, HCL, INI, properties and `.env` files, overlays environment variables and command-line flags, applies defaults, and can decode the merged result into a struct. It is the usual companion to Cobra.
+`github.com/spf13/viper` solves the "where does this value come from?" problem. It reads YAML, JSON, TOML, HCL, INI, properties and `.env` files, overlays environment variables and command-line flags, applies defaults and can decode the merged result into a struct. It is the usual companion to Cobra.
 
 <PackageCard
   name="Viper"
@@ -31,14 +31,14 @@ Check the module's `go.mod` for its current minimum Go version and read the rele
 
 Viper resolves a key by checking sources in this order, highest priority first:
 
-1. `v.Set(key, value)` — explicit override in code.
+1. `v.Set(key, value)`: explicit override in code.
 2. Bound `pflag` flags, but only when the user actually set the flag.
 3. Environment variables, including `BindEnv` and `AutomaticEnv`.
 4. The config file.
 5. A remote key/value store, if configured.
 6. `v.SetDefault(key, value)`.
 
-This order means a flag beats an environment variable, which beats the file. Defaults are the floor, not a fallback that hides missing required values — validate after decoding.
+This order means a flag beats an environment variable, which beats the file. Defaults are the floor, not a fallback that hides missing required values: validate after decoding.
 
 ```text
 Set() > changed pflag > env > config file > remote KV > default
@@ -193,7 +193,7 @@ func main() {
 }
 ```
 
-`AutomaticEnv` only resolves keys Viper already knows about — from defaults, the config file or an explicit `BindEnv`. That is why every key in this example has a default. Without one, `APP_DATABASE_DSN` would be invisible to `Unmarshal`.
+`AutomaticEnv` only resolves keys Viper already knows about: from defaults, the config file or an explicit `BindEnv`. That is why every key in this example has a default. Without one, `APP_DATABASE_DSN` would be invisible to `Unmarshal`.
 
 ### Discovering a config file
 
@@ -215,7 +215,7 @@ func discover(name string) (*viper.Viper, error) {
 }
 ```
 
-Search order follows the order of `AddConfigPath` calls. Treat a missing file as fatal for a service (you want deterministic deploys) and as optional for a CLI that has sensible defaults — check with `errors.As(err, new(*fs.PathError))` if you need to distinguish.
+Search order follows the order of `AddConfigPath` calls. Treat a missing file as fatal for a service (you want deterministic deploys) and as optional for a CLI that has sensible defaults: check with `errors.As(err, new(*fs.PathError))` if you need to distinguish.
 
 ### Binding Cobra flags
 
@@ -246,7 +246,7 @@ Nested keys become underscore-separated uppercase names because of the prefix an
 
 ## Live reload
 
-`v.WatchConfig()` uses `fsnotify` and calls a callback registered with `v.OnConfigChange`. The callback receives an `fsnotify.Event`, so you import `github.com/fsnotify/fsnotify` to name the parameter type. Re-read with `v.ReadInConfig()` and swap the decoded struct atomically — never mutate a config struct that other goroutines are reading. Live reload is convenient for log levels and feature flags; avoid it for values that were already used to open connections or allocate pools.
+`v.WatchConfig()` uses `fsnotify` and calls a callback registered with `v.OnConfigChange`. The callback receives an `fsnotify.Event`, so you import `github.com/fsnotify/fsnotify` to name the parameter type. Re-read with `v.ReadInConfig()` and swap the decoded struct atomically: never mutate a config struct that other goroutines are reading. Live reload is convenient for log levels and feature flags; avoid it for values that were already used to open connections or allocate pools.
 
 ## Production use cases
 
@@ -268,10 +268,10 @@ Nested keys become underscore-separated uppercase names because of the prefix an
 
 ## Limitations
 
-- **Keys are case-insensitive.** `server.addr` and `Server.Addr` are the same key, and struct field names are not used for matching — only `mapstructure` tags (or lowercased field names) are.
+- **Keys are case-insensitive.** `server.addr` and `Server.Addr` are the same key and struct field names are not used for matching: only `mapstructure` tags (or lowercased field names) are.
 - **`AutomaticEnv` and `Unmarshal` interact poorly** for keys that are not already known; bind them explicitly.
 - **No strict unknown-field detection.** Misspelled keys in the file are ignored silently.
-- **Weak typing on decode.** `"25"` can decode into an `int`, and `"true"` into a bool, which hides configuration mistakes.
+- **Weak typing on decode.** `"25"` can decode into an `int` and `"true"` into a bool, which hides configuration mistakes.
 - **Precedence surprises.** A bound flag that was never set does not override, but `v.Set` always does, including in tests that forgot to reset the instance.
 - **No schema, no secrets management, no validation tags.** Pair with `go-playground/validator` or hand-written checks.
 - **Watch mode needs `fsnotify`** and does not work on every filesystem, notably some network mounts.

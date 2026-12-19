@@ -1,17 +1,17 @@
 ---
 title: "Fuzz Testing"
-description: "Use Go native fuzzing to find edge cases automatically, manage seed corpora, and turn crashes into regression tests."
+description: "Use Go native fuzzing to find edge cases automatically, manage seed corpora and turn crashes into regression tests."
 ---
 
-Fuzzing feeds a function thousands of generated inputs looking for panics, failed assertions, and unexpected behavior. Go has native fuzzing since Go 1.18: a fuzz test is a `_test.go` function named `FuzzXxx` that the `go test` tool can either run over its seed corpus or explore with generated inputs.
+Fuzzing feeds a function thousands of generated inputs looking for panics, failed assertions and unexpected behavior. Go has native fuzzing since Go 1.18: a fuzz test is a `_test.go` function named `FuzzXxx` that the `go test` tool can either run over its seed corpus or explore with generated inputs.
 
 ## Overview
 
 A fuzz test has three parts:
 
-1. **Seed corpus** — known interesting inputs added with `f.Add`.
-2. **Fuzz target** — a callback that receives generated values and checks properties.
-3. **Corpus files** — inputs saved under `testdata/fuzz/` that `go test` replays.
+1. **Seed corpus**: known interesting inputs added with `f.Add`.
+2. **Fuzz target**: a callback that receives generated values and checks properties.
+3. **Corpus files**: inputs saved under `testdata/fuzz/` that `go test` replays.
 
 ```go
 func FuzzXxx(f *testing.F) {
@@ -72,7 +72,7 @@ A rune-based `Reverse` passes both properties. A byte-based implementation would
 
 ## Fuzzing parsers and validators
 
-Parsers are the highest-value fuzz target in most codebases: they take untrusted input, contain loops and bounds arithmetic, and must never panic. The property is usually "either return an error or return a valid value", never "return a specific error message".
+Parsers are the highest-value fuzz target in most codebases: they take untrusted input, contain loops and bounds arithmetic and must never panic. The property is usually "either return an error or return a valid value", never "return a specific error message".
 
 ```go title="port.go"
 package text
@@ -132,7 +132,7 @@ func FuzzParsePort(f *testing.F) {
 }
 ```
 
-Note that the target returns early on error. Fuzzing is about invariants that must hold for all inputs, not about enumerating every rejection.
+The target returns early on error. Fuzzing is about invariants that must hold for all inputs, not about enumerating every rejection.
 
 ## Running fuzz tests
 
@@ -189,15 +189,15 @@ The fuzz target may take any combination of these types:
 | Floating point | `float32`, `float64` |
 | Boolean | `bool` |
 
-Structs, pointers, maps, slices of non-byte types, and interfaces are not supported. To fuzz a structured input, encode it into `[]byte` or `string` and decode inside the target, or fuzz the individual fields as separate parameters.
+Structs, pointers, maps, slices of non-byte types and interfaces are not supported. To fuzz a structured input, encode it into `[]byte` or `string` and decode inside the target or fuzz the individual fields as separate parameters.
 
-## Properties worth fuzzing
+## What to fuzz
 
 Good properties are cheap to check and hard to satisfy accidentally:
 
 - **Round-trip:** `Decode(Encode(x)) == x`, `Parse(Format(v)) == v`.
 - **Idempotence:** `Normalize(Normalize(s)) == Normalize(s)`.
-- **Invariants:** output is valid UTF-8, sorted, within bounds, or has the same length as the input.
+- **Invariants:** output is valid UTF-8, sorted, within bounds or has the same length as the input.
 - **No panic:** the target must return an error or a value, never crash.
 - **Agreement:** a fast implementation matches a slow reference implementation.
 - **Error discipline:** if no error is returned, the value must satisfy the documented contract.
@@ -241,7 +241,7 @@ func FuzzNormalize(f *testing.F) {
 ## Limitations and cautions
 
 - **Input size.** The fuzzer can generate large inputs. If your function is quadratic or allocates heavily, cap the input size at the top of the target: `if len(s) > 1<<16 { t.Skip("input too large") }`.
-- **Non-determinism.** A target that reads the clock, uses randomness, or touches the network produces unreproducible failures. Inject those dependencies.
+- **Non-determinism.** A target that reads the clock, uses randomness or touches the network produces unreproducible failures. Inject those dependencies.
 - **State.** Fuzz targets run in parallel worker processes and must not depend on shared mutable state or execution order.
 - **No `t.Parallel`.** The fuzz target must not call `t.Parallel`; the fuzzer manages concurrency.
 - **Mutation quality.** The fuzzer is coverage-guided but not exhaustive. Add seeds for formats with checksums or magic bytes so mutations start from valid structures.
@@ -261,7 +261,7 @@ func FuzzNormalize(f *testing.F) {
 
 <RelatedTopics
   links={[
-    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Test functions, helpers, and examples.' },
+    { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Test functions, helpers and examples.' },
     { title: 'Table-Driven Testing', href: '/docs/testing/table-driven-testing', description: 'Encode the cases you already know.' },
     { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Measure performance of the code you fuzz.' },
     { title: 'Error Handling', href: '/docs/fundamentals/error-handling', description: 'Design errors that fuzz targets can assert on.' },

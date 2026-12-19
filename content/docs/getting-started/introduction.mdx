@@ -1,47 +1,47 @@
 ---
 title: "Introduction to Go"
-description: "Discover what Go is, what makes it different, and how to get the most out of this handbook."
+description: "Discover what Go is, what makes it different and how to get the most out of this handbook."
 ---
 
 Go (often called **Golang** because of its website domain) is an open-source programming language designed at
-Google for building simple, reliable, and efficient software. It combines a compiled, statically typed
-language with a garbage collector, fast builds, and first-class support for concurrent programming.
+Google for building simple, reliable and efficient software. It combines a compiled, statically typed
+language with a garbage collector, fast builds and first-class support for concurrent programming.
 
 ## Overview
 
-Go was created in 2007 by Robert Griesemer, Rob Pike, and Ken Thompson, and released publicly in 2009. The
-designers wanted a language that kept the productivity of interpreted languages while keeping the performance
-and safety of compiled languages — and, crucially, that stayed easy to read years after it was written.
+Go was created in 2007 by Robert Griesemer, Rob Pike and Ken Thompson and released publicly in 2009. The
+designers wanted a language that kept the productivity of interpreted languages and the performance and safety
+of compiled languages, while staying easy to read years after it was written.
 
 Today Go powers cloud infrastructure (Docker, Kubernetes, Terraform, Prometheus), network services, CLI
-tools, and data pipelines. Its standard library, tooling, and deployment model (a single static binary)
+tools and data pipelines. Its standard library, tooling and deployment model (a single static binary)
 make it a popular choice for backend and systems programming.
 
 ## What is it?
 
 Go is a general-purpose programming language with a deliberately small specification. Its key properties:
 
-- **Compiled and statically typed** — type errors are caught at compile time, and binaries are native.
-- **Garbage collected** — memory is managed automatically while avoiding stop-the-world pauses of the past.
-- **Concurrency built in** — goroutines and channels are language features, not libraries.
-- **Fast compilation** — large Go codebases build in seconds, making the edit-build-test loop tight.
-- **Simple dependency model** — modules are built into the `go` command.
-- **Strong tooling out of the box** — formatting (`gofmt`), testing (`go test`), documentation (`go doc`),
-  profiling (`pprof`), and more ship with the distribution.
+- **Compiled and statically typed**: type errors are caught at compile time and binaries are native.
+- **Garbage collected**: memory is managed automatically while avoiding stop-the-world pauses of the past.
+- **Concurrency built in**: goroutines and channels are language features, not libraries.
+- **Fast compilation**: large Go codebases build in seconds, making the edit-build-test loop tight.
+- **Simple dependency model**: modules are built into the `go` command.
+- **Strong tooling out of the box**: formatting (`gofmt`), testing (`go test`), documentation (`go doc`),
+  profiling (`pprof`) and more ship with the distribution.
 
 Go is not object-oriented in the classical sense: it has no classes or inheritance. Instead, it uses structs,
-methods, interfaces, and composition — a design that keeps abstractions small and explicit.
+methods, interfaces and composition: a design that keeps abstractions small and explicit.
 
 ## Why is it useful?
 
 1. **Readability over cleverness.** Go's small surface area means new teammates can understand a codebase
-   quickly, and code reviews focus on design instead of language tricks.
+   quickly and code reviews focus on design instead of language tricks.
 2. **Productive concurrency.** Goroutines are cheap (a few kilobytes to start) and channels make
    communication between them explicit. Programs scale naturally across CPU cores.
 3. **A batteries-included standard library.** HTTP servers and clients, JSON, cryptography, testing,
-   templates, and SQL access are all available without third-party dependencies.
+   templates and SQL access are all available without third-party dependencies.
 4. **Simple deployment.** `go build` produces a self-contained binary that can be copied to a server or
-   container — no runtime to install.
+   container: no runtime to install.
 5. **A stable, backwards-compatible language.** The Go 1 compatibility promise means code written years ago
    generally still compiles today.
 
@@ -82,13 +82,13 @@ Hello, GoLang Handbook!
 ```
 
 Every executable Go program defines a `package main` with a `func main()` entry point. `import "fmt"`
-brings in the formatted I/O package from the standard library, and `fmt.Println` prints a line to standard
+brings in the formatted I/O package from the standard library and `fmt.Println` prints a line to standard
 output.
 
 ## Practical example: a small concurrent program
 
 Concurrency is one of Go's defining features. This program squares a list of numbers concurrently, one
-goroutine per value, and waits for all of them to finish using a `sync.WaitGroup`.
+goroutine per value and waits for all of them to finish using a `sync.WaitGroup`.
 
 ```go title="main.go"
 package main
@@ -123,11 +123,11 @@ We explore these rules in detail in the [Concurrency](/docs/concurrency/introduc
 
 ## Real-world use cases
 
-- **Cloud and infrastructure tooling** — container runtimes, orchestrators, infrastructure-as-code.
-- **Web APIs and microservices** — high-throughput HTTP and gRPC services.
-- **CLI applications** — single distributed binaries with fast startup.
-- **Networking and proxies** — load balancers, service meshes, and network daemons.
-- **Observability and data pipelines** — metrics collectors, log processors, stream consumers.
+- **Cloud and infrastructure tooling**: container runtimes, orchestrators, infrastructure-as-code.
+- **Web APIs and microservices**: high-throughput HTTP and gRPC services.
+- **CLI applications**: single distributed binaries with fast startup.
+- **Networking and proxies**: load balancers, service meshes and network daemons.
+- **Observability and data pipelines**: metrics collectors, log processors, stream consumers.
 
 ## How to use this handbook
 
@@ -135,7 +135,7 @@ We explore these rules in detail in the [Concurrency](/docs/concurrency/introduc
 2. Follow [Installation](/docs/getting-started/installation) and [Hello World](/docs/getting-started/hello-world)
    to set up a working environment.
 3. Work through [Fundamentals](/docs/fundamentals/variables) and [Concurrency](/docs/concurrency/introduction)
-   in order — the pages build on each other.
+   in order: the pages build on each other.
 4. Use [Standard Library](/docs/standard-library/fmt) and [Essential Packages](/docs/essential-packages/gin)
    as reference chapters when building real projects.
 5. Finish with [Testing](/docs/testing/unit-testing) and [Best Practices](/docs/best-practices/idiomatic-go)
@@ -143,21 +143,21 @@ We explore these rules in detail in the [Concurrency](/docs/concurrency/introduc
 
 ## Common mistakes for newcomers
 
-- **Trying to write another language's Go.** Inheritance, getters/setters, and large class hierarchies have
+- **Trying to write another language's Go.** Inheritance, getters/setters and large class hierarchies have
   no place in idiomatic Go. Prefer small interfaces and composition.
 - **Ignoring errors.** Go's explicit error checks are a feature; swallowing them hides failures. See
   [Error Handling](/docs/fundamentals/error-handling).
 - **Starting goroutines without a lifecycle plan.** Every goroutine you start should have a clear way to
   finish. See [Concurrency: Common Mistakes](/docs/concurrency/common-mistakes).
-- **Fighting `gofmt`.** Formatting is not a debate in Go — run `gofmt` (or `go fmt ./...`) and move on.
+- **Fighting `gofmt`.** Formatting is not a debate in Go: run `gofmt` (or `go fmt ./...`) and move on.
 
 ## Best practices
 
 - Keep programs small and focused; a package should have a clear responsibility.
 - Learn the standard library before reaching for third-party packages.
 - Run `go vet` and `go test ./...` early and often.
-- Prefer clarity over cleverness, and write comments that explain *why*, not *what*.
+- Prefer clarity over cleverness and write comments that explain *why*, not *what*.
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Why Go?', href: '/docs/getting-started/why-go', description: 'Strengths, trade-offs, and when Go is the right choice.' }, { title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain on macOS, Linux, and Windows.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Build and run your first Go program.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command and its subcommands.' }]} />
+<RelatedTopics links={[{ title: 'Why Go?', href: '/docs/getting-started/why-go', description: 'Strengths, trade-offs and when Go is the right choice.' }, { title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain on macOS, Linux and Windows.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Build and run your first Go program.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command and its subcommands.' }]} />

@@ -1,11 +1,11 @@
 ---
 title: "Time"
-description: "Work with durations, wall-clock and monotonic time, timers, tickers, and timezone-aware formatting and parsing in Go."
+description: "Work with durations, wall-clock and monotonic time, timers, tickers and timezone-aware formatting and parsing in Go."
 ---
 
 The `time` package measures and represents instants and durations. It is used for timeouts, scheduling, timestamps,
-benchmarks, and almost every networked program. This page covers the types you will use daily, the parts of the API that
-are easy to get wrong, and the patterns that keep timer-driven code leak-free.
+benchmarks and almost every networked program. This page covers the types you will use daily, the parts of the API that
+are easy to get wrong and the patterns that keep timer-driven code leak-free.
 
 ## Overview
 
@@ -14,10 +14,10 @@ Two types carry most of the weight:
 | Type | Meaning | Example |
 | --- | --- | --- |
 | `time.Duration` | Signed count of nanoseconds, an `int64` | `250 * time.Millisecond` |
-| `time.Time` | An instant, with wall clock, optional monotonic reading, and location | `time.Now()` |
+| `time.Time` | An instant, with wall clock, optional monotonic reading and location | `time.Now()` |
 
 `Duration` is a plain integer type, so arithmetic is ordinary integer arithmetic. `Time` is a struct; it is not an
-integer and should not be treated as one. `time.Time` values are safe to copy and compare with methods, and they are
+integer and should not be treated as one. `time.Time` values are safe to copy and compare with methods and they are
 safe for concurrent use because they are immutable.
 
 ```go
@@ -43,21 +43,21 @@ func main() {
 ```
 
 The `Duration` constants range from `time.Nanosecond` to `time.Hour`. There is no `Day` or `Week` constant; write
-`24 * time.Hour` explicitly. `time.ParseDuration` accepts strings such as `"1h30m"`, `"250ms"`, and `"1.5s"`.
+`24 * time.Hour` explicitly. `time.ParseDuration` accepts strings such as `"1h30m"`, `"250ms"` and `"1.5s"`.
 
-## Time, locations, and the monotonic clock
+## Time, locations and the monotonic clock
 
 A `time.Time` produced by `time.Now()` carries two readings:
 
 - a **wall clock** reading, used for display and calendar arithmetic;
-- a **monotonic** reading, used by `Sub`, `Since`, and `Until` so that elapsed measurements are not affected by system
+- a **monotonic** reading, used by `Sub`, `Since` and `Until` so that elapsed measurements are not affected by system
   clock adjustments.
 
-Monotonic readings are dropped by formatting, marshaling, or constructing a time from components, so a value read back
+Monotonic readings are dropped by formatting, marshaling or constructing a time from components, so a value read back
 from JSON has only wall-clock information. This is why comparing timestamps across process boundaries is
 wall-clock-based.
 
-A time also holds a location (`*time.Location`). The same instant can be rendered in `time.UTC`, `time.Local`, or any
+A time also holds a location (`*time.Location`). The same instant can be rendered in `time.UTC`, `time.Local` or any
 loaded zone. Use `t.In(loc)` to convert for display; the instant itself does not change.
 
 ```go
@@ -160,9 +160,9 @@ Key rules for parsing:
 - `time.Parse` interprets a timestamp without a zone as UTC.
 - `time.ParseInLocation` interprets it in the location you pass, which is what you usually want for user input.
 - A layout that does not match the input exactly returns an error; layouts are not fuzzy.
-- Use `time.RFC3339` for API payloads and databases, and store UTC internally.
+- Use `time.RFC3339` for API payloads and databases and store UTC internally.
 
-## Timers, tickers, and sleep
+## Timers, tickers and sleep
 
 `time.Sleep` blocks the current goroutine. `time.After` returns a channel that receives one value after a duration.
 `time.NewTimer` gives you a timer you can stop or reset. `time.NewTicker` delivers values repeatedly at an interval.
@@ -226,7 +226,7 @@ for code that must build with older toolchains. For periodic work prefer a ticke
 
 ## Comparing and measuring time
 
-Use `Before`, `After`, and `Equal` rather than `==`. Two `time.Time` values can represent the same instant yet compare
+Use `Before`, `After` and `Equal` rather than `==`. Two `time.Time` values can represent the same instant yet compare
 unequal because they carry different locations or different monotonic readings.
 
 ```go
@@ -266,17 +266,17 @@ zero time, so truncating a local time can produce a surprising wall-clock value 
 | Using `time.Parse` for local input | Zone-less input is treated as UTC | Use `time.ParseInLocation` |
 | Assuming a day is always 24 hours | DST transitions create 23- and 25-hour days | Use `AddDate(0, 0, 1)` on a location-aware time |
 | Formatting with `"YYYY-MM-DD"` | Go layouts are reference-time based; those letters are literals | Use `"2006-01-02"` |
-| Sleeping to wait for a goroutine | Sleeps are guesses and slow down tests | Use channels, `sync.WaitGroup`, or `context` |
+| Sleeping to wait for a goroutine | Sleeps are guesses and slow down tests | Use channels, `sync.WaitGroup` or `context` |
 
 <Callout type="warn" title="time.After in hot loops">
 A `select` with a fresh `time.After` on every iteration is a classic leak. The timer cannot be garbage collected before
 it fires, so a loop running thousands of times per second accumulates timers. Reuse a `Timer` and call `Reset` after
-draining, or use `context.WithTimeout` once per operation.
+draining or use `context.WithTimeout` once per operation.
 </Callout>
 
 ## Best practices
 
-- Store and transmit timestamps in UTC (`t.UTC()`), and convert to a local zone only for display.
+- Store and transmit timestamps in UTC (`t.UTC()`) and convert to a local zone only for display.
 - Prefer `time.RFC3339Nano` or `time.RFC3339` at API boundaries; keep human layouts for logs and UI.
 - Pass `context.Context` with deadlines instead of ad-hoc timers when the wait guards I/O.
 - Measure elapsed time with `time.Since(start)`; it uses the monotonic clock when available.

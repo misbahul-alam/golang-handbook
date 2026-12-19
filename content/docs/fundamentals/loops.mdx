@@ -1,9 +1,9 @@
 ---
 title: "Loops"
-description: "Master Go for loops, including three-clause, condition-only, infinite, and range loops over slices, maps, strings, channels, and integers."
+description: "Master Go for loops, including three-clause, condition-only, infinite and range loops over slices, maps, strings, channels and integers."
 ---
 
-Go has a single looping construct, `for`, which covers counting loops, while-style loops, infinite loops, and iteration over collections. There is no `while` or `do-while`. This page covers every form, the label statements, and the loop-variable semantics that changed in Go 1.22.
+Go has a single looping construct, `for`, which covers counting loops, while-style loops, infinite loops and iteration over collections. There is no `while` or `do-while`. This page covers every form, the label statements and the loop-variable semantics that changed in Go 1.22.
 
 ## Overview
 
@@ -16,11 +16,11 @@ The `for` statement has four shapes:
 | Infinite | `for` | Servers, event loops, manual exits |
 | Range | `for k, v := range x` | Iterating collections and channels |
 
-Conditions must be boolean, parentheses are not used, and braces are required.
+Conditions must be boolean, parentheses are not used and braces are required.
 
 ## Three-clause loops
 
-The init statement runs once, the condition is checked before each iteration, and the post statement runs after each iteration.
+The init statement runs once, the condition is checked before each iteration and the post statement runs after each iteration.
 
 ```go
 package main
@@ -83,7 +83,7 @@ func main() {
 
 ## Infinite loops
 
-`for { ... }` loops until a `break`, `return`, or `panic` exits. This is the standard shape for servers and event loops.
+`for { ... }` loops until a `break`, `return` or `panic` exits. This is the standard shape for servers and event loops.
 
 ```go
 package main
@@ -108,7 +108,7 @@ Make sure at least one path leaves the loop. A `return` inside the body is often
 
 ## Range loops
 
-`range` iterates over arrays, slices, strings, maps, channels, and (since Go 1.22) integers. The number of iteration variables depends on the collection.
+`range` iterates over arrays, slices, strings, maps, channels and (since Go 1.22) integers. The number of iteration variables depends on the collection.
 
 ### Slices and arrays
 
@@ -241,9 +241,9 @@ This replaces the common `for i := 0; i < n; i++` when the index is the only thi
 
 Since Go 1.23, `range` also accepts certain functions with the signature `func(func(K) bool)` or `func(func(K, V) bool)`, known as range-over-func. The `iter` package provides `iter.Seq` and `iter.Seq2` types for this pattern.
 
-## break, continue, and labels
+## break, continue and labels
 
-`break` exits the innermost `for`, `switch`, or `select`. `continue` starts the next iteration of the innermost `for`. Labels let both statements target an outer loop.
+`break` exits the innermost `for`, `switch` or `select`. `continue` starts the next iteration of the innermost `for`. Labels let both statements target an outer loop.
 
 ```go
 package main
@@ -348,7 +348,7 @@ func main() {
 }
 ```
 
-Deleting from a map during `range` is safe, and deleted entries that have not been reached are not produced. Adding entries during iteration is allowed but the new entries may or may not be visited.
+Deleting from a map during `range` is safe and deleted entries that have not been reached are not produced. Adding entries during iteration is allowed but the new entries may or may not be visited.
 
 ```go
 package main

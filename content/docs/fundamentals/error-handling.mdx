@@ -1,9 +1,9 @@
 ---
 title: "Error Handling"
-description: "Go's error interface, sentinel and custom error types, wrapping with %w, errors.Is/As/Join, and when panicking is appropriate."
+description: "Go's error interface, sentinel and custom error types, wrapping with %w, errors.Is/As/Join and when panicking is appropriate."
 ---
 
-Errors are ordinary values in Go. A function returns an `error` as its last result, callers check it explicitly, and the language provides no exceptions. This makes failure paths visible and composable, at the cost of more verbose call sites.
+Errors are ordinary values in Go. A function returns an `error` as its last result, callers check it explicitly and the language provides no exceptions. This makes failure paths visible and composable, at the cost of more verbose call sites.
 
 ## The error interface
 
@@ -15,7 +15,7 @@ type error interface {
 }
 ```
 
-Any type with an `Error() string` method is an error. Errors are returned, compared, wrapped, and stored like any other value. A nil `error` interface means success; a non-nil one means failure.
+Any type with an `Error() string` method is an error. Errors are returned, compared, wrapped and stored like any other value. A nil `error` interface means success; a non-nil one means failure.
 
 ```go
 package main
@@ -48,7 +48,7 @@ func main() {
 }
 ```
 
-Return the error as the last value, check it immediately, and handle it or return it. Do not keep going after an error unless you have deliberately chosen to.
+Return the error as the last value, check it immediately and handle it or return it. Do not keep going after an error unless you have deliberately chosen to.
 
 ## Creating errors
 
@@ -95,7 +95,7 @@ func main() {
 }
 ```
 
-Use `errors.Is` rather than `==`: once an error is wrapped, direct comparison fails because the outer value is a different type. `errors.Is` unwraps the chain and compares each layer, and it also honors a custom `Is(error) bool` method.
+Use `errors.Is` rather than `==`: once an error is wrapped, direct comparison fails because the outer value is a different type. `errors.Is` unwraps the chain and compares each layer and it also honors a custom `Is(error) bool` method.
 
 ## Custom error types
 
@@ -247,13 +247,13 @@ func main() {
 }
 ```
 
-This example is defensive: normal code should check `b == 0` and return an error instead. Do not use panic/recover for expected failures — it is slower and hides control flow.
+This example is defensive: normal code should check `b == 0` and return an error instead. Do not use panic/recover for expected failures: it is slower and hides control flow.
 
 ## Error handling idioms
 
-- **Wrap with context at each layer** using `%w`, and stop wrapping at the boundary that logs or translates the error.
-- **Log once.** Either handle and log, or return; do not do both at every level.
-- **Do not compare error strings.** They are not stable API; use sentinels, types, or `errors.Is`.
+- **Wrap with context at each layer** using `%w` and stop wrapping at the boundary that logs or translates the error.
+- **Log once.** Either handle and log or return; do not do both at every level.
+- **Do not compare error strings.** They are not stable API; use sentinels, types or `errors.Is`.
 - **Name sentinels `ErrX`** and error types `XError`.
 - **Return errors, do not print them** in libraries. Printing belongs to `main` or a logging boundary.
 - **Keep messages lowercase** and avoid redundant prefixes such as `failed to`.
@@ -272,11 +272,11 @@ This example is defensive: normal code should check `b == 0` and return an error
 
 ## Best practices
 
-- Define sentinels and error types in the package that owns the failure, and document them.
+- Define sentinels and error types in the package that owns the failure and document them.
 - Wrap with `%w` at layer boundaries; include the operation and the key input.
 - Use `errors.Is` for categories and `errors.As` for structured details.
 - Prefer `errors.Join` for batch validation and cleanup failures.
-- Keep `Error()` output stable, single-line, and free of sensitive data.
+- Keep `Error()` output stable, single-line and free of sensitive data.
 - Test error paths with `errors.Is` and `errors.As`, not string matching.
 
 <RelatedTopics

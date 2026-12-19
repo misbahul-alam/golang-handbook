@@ -1,9 +1,9 @@
 ---
 title: "Data Types"
-description: "Tour Go's basic types, including booleans, integers, floats, complex numbers, strings, bytes, runes, aliases, and composite types."
+description: "Tour Go's basic types, including booleans, integers, floats, complex numbers, strings, bytes, runes, aliases and composite types."
 ---
 
-Go is a statically typed language: every expression has a type known at compile time, and values do not change type implicitly. The type system is small and regular. This page covers the predeclared basic types, how they are represented, and where the composite types fit in.
+Go is a statically typed language: every expression has a type known at compile time and values do not change type implicitly. The type system is small and regular. This page covers the predeclared basic types, how they are represented and where the composite types fit in.
 
 ## Overview
 
@@ -17,11 +17,11 @@ Go is a statically typed language: every expression has a type known at compile 
 | Aliases | `byte` (= `uint8`), `rune` (= `int32`), `any` (= `interface{}`) |
 | Composite | arrays, slices, maps, structs, pointers, functions, interfaces, channels |
 
-Each type has a zero value, and the language never leaves a variable uninitialized. See [Zero Values](/docs/fundamentals/zero-values) for the full table.
+Each type has a zero value and the language never leaves a variable uninitialized. See [Zero Values](/docs/fundamentals/zero-values) for the full table.
 
 ## Boolean
 
-`bool` has exactly two values, `true` and `false`, and its zero value is `false`. Booleans do not convert to or from integers.
+`bool` has exactly two values, `true` and `false` and its zero value is `false`. Booleans do not convert to or from integers.
 
 ```go
 package main
@@ -52,7 +52,7 @@ Signed integers use two's complement representation. Fixed-width types have well
 | `uint32` | 32 bits | 0 to 4294967295 |
 | `uint64` | 64 bits | 0 to 18446744073709551615 |
 
-`int` is 32 bits on 32-bit platforms and 64 bits on 64-bit platforms. It is the default type for integer literals and the natural choice for counts and indices. Use fixed-width types when the width is part of a protocol, file format, or external API.
+`int` is 32 bits on 32-bit platforms and 64 bits on 64-bit platforms. It is the default type for integer literals and the natural choice for counts and indices. Use fixed-width types when the width is part of a protocol, file format or external API.
 
 ```go
 package main
@@ -77,7 +77,7 @@ func main() {
 
 `float32` and `float64` follow IEEE 754. `float64` is the default for floating-point literals and the right choice for almost all numeric work. `float32` halves memory use but has noticeably less precision.
 
-Floating-point values include `+Inf`, `-Inf`, and `NaN`. `NaN` is not equal to itself, so use `math.IsNaN` rather than `==`. Binary floating point cannot represent most decimal fractions exactly, which is why direct `==` comparisons are unreliable.
+Floating-point values include `+Inf`, `-Inf` and `NaN`. `NaN` is not equal to itself, so use `math.IsNaN` rather than `==`. Binary floating point cannot represent most decimal fractions exactly, which is why direct `==` comparisons are unreliable.
 
 ```go
 package main
@@ -109,9 +109,9 @@ c := complex(3, 4)
 fmt.Println(c, real(c), imag(c)) // (3+4i) 3 4
 ```
 
-Complex numbers are rarely used outside numerical and signal-processing code, but arithmetic, equality, and conversion all work.
+Complex numbers are rarely used outside numerical and signal-processing code, but arithmetic, equality and conversion all work.
 
-## Strings, bytes, and runes
+## Strings, bytes and runes
 
 A `string` is an immutable sequence of bytes, conventionally UTF-8 encoded. It is not a slice of runes. `len(s)` returns the number of bytes, while `for range` decodes UTF-8 and yields runes.
 
@@ -138,7 +138,7 @@ func main() {
 }
 ```
 
-Strings are immutable. Concatenation creates a new string, and modifying a byte requires converting to `[]byte` and back, which copies.
+Strings are immutable. Concatenation creates a new string and modifying a byte requires converting to `[]byte` and back, which copies.
 
 ```go
 package main
@@ -177,7 +177,7 @@ func main() {
 }
 ```
 
-`byte`, `rune`, and `any` are aliases. Because they are aliases, `[]byte` and `[]uint8` are the same type, and a function accepting `any` accepts every value.
+`byte`, `rune` and `any` are aliases. Because they are aliases, `[]byte` and `[]uint8` are the same type and a function accepting `any` accepts every value.
 
 ## Type sizes and representation
 
@@ -199,7 +199,7 @@ Composite types are built from basic types and from each other. A `map[string][]
 
 ## Conversions basics
 
-Go has no implicit numeric conversions. Assigning an `int` to a `float64` variable requires an explicit conversion, and narrowing conversions can truncate or wrap.
+Go has no implicit numeric conversions. Assigning an `int` to a `float64` variable requires an explicit conversion and narrowing conversions can truncate or wrap.
 
 ```go
 package main
@@ -266,7 +266,7 @@ Prices are stored as integer cents, avoiding floating-point rounding. Conversion
 
 ## Best practices
 
-- Default to `int` for counts and indices, and `float64` for floating-point math.
+- Default to `int` for counts and indices and `float64` for floating-point math.
 - Use fixed-width integer types at API and serialization boundaries.
 - Store money in integer minor units.
 - Use `rune` when iterating characters, `byte` when manipulating raw data.

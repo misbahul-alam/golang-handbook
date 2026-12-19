@@ -1,9 +1,9 @@
 ---
 title: "Performance"
-description: "Measure Go performance first, profile CPU and memory with pprof, reduce allocations, and verify every optimization with benchmarks."
+description: "Measure Go performance first, profile CPU and memory with pprof, reduce allocations and verify every optimization with benchmarks."
 ---
 
-Performance work in Go starts with measurement, not with clever code. The toolchain includes benchmarks, sampling profilers, and the race detector, so you can find where time and memory actually go before changing anything. Most optimization opportunities come from a small set of patterns: repeated allocations, string concatenation in loops, unbuffered I/O, and oversized interfaces.
+Performance work in Go starts with measurement, not with clever code. The toolchain includes benchmarks, sampling profilers and the race detector, so you can find where time and memory actually go before changing anything. Most optimization opportunities come from a small set of patterns: repeated allocations, string concatenation in loops, unbuffered I/O and oversized interfaces.
 
 ## Overview
 
@@ -60,7 +60,7 @@ A CPU profile samples stacks at a fixed frequency and shows where the processor 
 
 ## Profiling a running service
 
-Import `net/http/pprof` to expose profiles over HTTP, and serve them on a private interface or an internal-only port:
+Import `net/http/pprof` to expose profiles over HTTP and serve them on a private interface or an internal-only port:
 
 ```go title="cmd/debugserver/main.go"
 package main
@@ -85,7 +85,7 @@ go tool pprof -http=:8080 'http://127.0.0.1:6060/debug/pprof/profile?seconds=30'
 go tool pprof -http=:8080 'http://127.0.0.1:6060/debug/pprof/heap'
 ```
 
-Never expose `/debug/pprof/` on the public listener: profiles reveal function names, memory contents, and allow CPU-heavy requests.
+Never expose `/debug/pprof/` on the public listener: profiles reveal function names, memory contents and allow CPU-heavy requests.
 
 ## Optimization workflow
 
@@ -133,7 +133,7 @@ func BenchmarkBuildReport(b *testing.B) {
 }
 ```
 
-The profile points at string concatenation and `fmt.Sprintf`. Replace both: `strings.Builder` with a size hint removes repeated copying, and `strconv.Itoa` avoids format parsing and interface boxing.
+The profile points at string concatenation and `fmt.Sprintf`. Replace both: `strings.Builder` with a size hint removes repeated copying and `strconv.Itoa` avoids format parsing and interface boxing.
 
 ```go title="report_after.go"
 package report
@@ -308,7 +308,7 @@ Rules for pools:
 
 ## Batching and I/O
 
-I/O overhead dwarfs CPU work. Buffer writes, reuse connections, and batch database operations:
+I/O overhead dwarfs CPU work. Buffer writes, reuse connections and batch database operations:
 
 ```go title="export.go"
 package export
@@ -381,7 +381,7 @@ Other I/O rules:
 <RelatedTopics
   links={[
     { title: 'Benchmarks', href: '/docs/testing/benchmarks', description: 'Write reliable benchmarks with b.Loop and benchstat.' },
-    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Escape analysis, GC tuning, and leaks.' },
+    { title: 'Memory Management', href: '/docs/best-practices/memory-management', description: 'Escape analysis, GC tuning and leaks.' },
     { title: 'Strings', href: '/docs/standard-library/strings', description: 'strings.Builder and string operations.' },
     { title: 'strconv', href: '/docs/standard-library/strconv', description: 'Fast primitive conversions.' },
     { title: 'Idiomatic Go', href: '/docs/best-practices/idiomatic-go', description: 'Simplicity before cleverness.' },

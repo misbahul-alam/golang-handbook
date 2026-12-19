@@ -1,11 +1,11 @@
 ---
 title: "Encoding/XML"
-description: "Marshal and unmarshal XML with attributes, nested elements, namespaces, and raw inner markup, and know how it differs from JSON."
+description: "Marshal and unmarshal XML with attributes, nested elements, namespaces and raw inner markup and know how it differs from JSON."
 ---
 
 `encoding/xml` maps Go structs to XML documents. XML still appears in SOAP and enterprise integrations, RSS and Atom
-feeds, sitemaps, Maven-style configuration, and many government APIs. The package is smaller than `encoding/json` and has
-different rules: attributes and elements are distinguished by tags, maps are not supported, and a root element name comes
+feeds, sitemaps, Maven-style configuration and many government APIs. The package is smaller than `encoding/json` and has
+different rules: attributes and elements are distinguished by tags, maps are not supported and a root element name comes
 from `XMLName` or the struct type.
 
 ## Overview
@@ -19,7 +19,7 @@ from `XMLName` or the struct type.
 | `xml.Name` | Namespace and local element name |
 | `xml.CharData`, `xml.StartElement` | Token-level processing |
 
-Only exported fields are considered. Field order determines element order when marshaling, and unmarshaling matches
+Only exported fields are considered. Field order determines element order when marshaling and unmarshaling matches
 elements by name rather than position.
 
 ## Struct tags
@@ -76,7 +76,7 @@ func main() {
 }
 ```
 
-Attributes must be scalar types: strings, numbers, booleans, or types implementing `encoding.TextMarshaler`. A nested
+Attributes must be scalar types: strings, numbers, booleans or types implementing `encoding.TextMarshaler`. A nested
 path such as `contact>email` is shorthand for a wrapper element containing the named child. For repeated nesting, define
 an explicit struct.
 
@@ -133,10 +133,10 @@ func main() {
 ```
 
 `omitempty` applies to elements and attributes but follows XML rules: empty strings, zero numbers, false booleans, nil
-pointers, and empty slices are omitted. Unlike JSON, XML has no `null`; absence is the only representation of an optional
+pointers and empty slices are omitted. Unlike JSON, XML has no `null`; absence is the only representation of an optional
 value.
 
-## Text, raw markup, and namespaces
+## Text, raw markup and namespaces
 
 `chardata` captures text directly inside the current element. `innerxml` captures the raw bytes of all children, which is
 useful when you need to forward a fragment without modeling it.
@@ -221,7 +221,7 @@ namespace-aware; a document using a prefix bound to the same URL still matches.
 
 ## Streaming
 
-For large documents, use `Decoder.Token` to walk the token stream, or `Decoder.DecodeElement` to decode one element at a
+For large documents, use `Decoder.Token` to walk the token stream or `Decoder.DecodeElement` to decode one element at a
 time. This avoids holding the entire document in memory.
 
 ```go

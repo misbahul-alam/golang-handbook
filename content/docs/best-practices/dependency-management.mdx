@@ -1,9 +1,9 @@
 ---
 title: "Dependency Management"
-description: "Manage Go modules with go.mod and go.sum, semantic import versioning, MVS, tidy, vendoring, private modules, and govulncheck."
+description: "Manage Go modules with go.mod and go.sum, semantic import versioning, MVS, tidy, vendoring, private modules and govulncheck."
 ---
 
-Go modules are the unit of dependency management: a module is a set of packages versioned together, described by a `go.mod` file and verified by a `go.sum` file. The toolchain resolves versions with minimal version selection, downloads them through a proxy, and checks them against a checksum database. This page covers the workflow and the decisions around it.
+Go modules are the unit of dependency management: a module is a set of packages versioned together, described by a `go.mod` file and verified by a `go.sum` file. The toolchain resolves versions with minimal version selection, downloads them through a proxy and checks them against a checksum database. This page covers the workflow and the decisions around it.
 
 ## Overview
 
@@ -69,7 +69,7 @@ go mod tidy
 go mod download
 ```
 
-`go get` updates `go.mod` and `go.sum`. Requirements not imported directly are recorded with an `// indirect` comment; `go mod tidy` recomputes both lists from the import graph and is the command to run after adding, moving, or deleting packages. In CI, verify the files are clean without writing:
+`go get` updates `go.mod` and `go.sum`. Requirements not imported directly are recorded with an `// indirect` comment; `go mod tidy` recomputes both lists from the import graph and is the command to run after adding, moving or deleting packages. In CI, verify the files are clean without writing:
 
 ```bash
 go mod tidy -diff
@@ -103,7 +103,7 @@ The rule lets v1 and v2 of a library coexist in one build. When you release a br
 
 ## Minimal version selection
 
-Go uses minimal version selection (MVS). Each module in the build list requires minimum versions of its dependencies, and the selected version for any module is the **highest minimum** among all requirements — not the newest release.
+Go uses minimal version selection (MVS). Each module in the build list requires minimum versions of its dependencies and the selected version for any module is the **highest minimum** among all requirements, not the newest release.
 
 ```text
 app requires lib v1.2.0 and helper v1.0.0
@@ -111,7 +111,7 @@ helper requires lib v1.3.0
 build list selects lib v1.3.0
 ```
 
-MVS makes builds reproducible: adding a dependency does not silently upgrade unrelated modules, and the build list depends only on the `go.mod` files in the graph. To move to a newer version, change a requirement explicitly:
+MVS makes builds reproducible: adding a dependency does not silently upgrade unrelated modules and the build list depends only on the `go.mod` files in the graph. To move to a newer version, change a requirement explicitly:
 
 ```bash
 # Upgrade a single module.
@@ -157,7 +157,7 @@ go mod vendor
 go test ./...
 ```
 
-With Go 1.14 and later, builds automatically use `vendor/` when it exists and `vendor/modules.txt` matches `go.mod`. Pass `-mod=readonly` or `-mod=mod` to control resolution behavior explicitly. After updating dependencies, re-run `go mod vendor`; CI should run `go mod vendor && git diff --exit-code vendor` if vendoring is required. Vendor only when you need offline builds, auditability of third-party source, or strict control over dependency contents; otherwise the module cache and proxy are simpler.
+With Go 1.14 and later, builds automatically use `vendor/` when it exists and `vendor/modules.txt` matches `go.mod`. Pass `-mod=readonly` or `-mod=mod` to control resolution behavior explicitly. After updating dependencies, re-run `go mod vendor`; CI should run `go mod vendor && git diff --exit-code vendor` if vendoring is required. Vendor only when you need offline builds, auditability of third-party source or strict control over dependency contents; otherwise the module cache and proxy are simpler.
 
 ## The replace directive
 
@@ -181,7 +181,7 @@ Cautions:
 
 - `replace` applies only in the main module. It has no effect when your module is consumed as a dependency, so it cannot fix a problem for downstream users.
 - A local filesystem replacement makes CI fail on another machine. Never commit a `replace` pointing to `../`.
-- Prefer publishing a fork under its own path, or waiting for an upstream fix, before shipping a replacement.
+- Prefer publishing a fork under its own path or waiting for an upstream fix, before shipping a replacement.
 - `go mod tidy` keeps replacements because they are explicit directives; review them in every PR.
 
 ## Private modules
@@ -200,7 +200,7 @@ go env -w GONOSUMDB='github.com/mycorp/*'
 go env -w GOPROXY='https://proxy.golang.org,direct'
 ```
 
-Configure git credentials for those hosts (SSH keys, a `.netrc` file, or a credential helper). `go env -w` persists values in the user's `go/env` file. Avoid storing tokens in that file; rely on your git credential setup. In CI, set `GOPRIVATE` as an environment variable and provide a read-only token with access to the private repositories.
+Configure git credentials for those hosts (SSH keys, a `.netrc` file or a credential helper). `go env -w` persists values in the user's `go/env` file. Avoid storing tokens in that file; rely on your git credential setup. In CI, set `GOPRIVATE` as an environment variable and provide a read-only token with access to the private repositories.
 
 ## Toolchains
 
@@ -214,7 +214,7 @@ go 1.24.0
 toolchain go1.24.2
 ```
 
-The `go` line is the minimum language version your code requires. The `toolchain` line names the toolchain the author used; a Go command with `GOTOOLCHAIN=auto` (the default) downloads and runs a newer toolchain when a module requires one, and refuses to build when the local toolchain is older than the `go` line.
+The `go` line is the minimum language version your code requires. The `toolchain` line names the toolchain the author used; a Go command with `GOTOOLCHAIN=auto` (the default) downloads and runs a newer toolchain when a module requires one and refuses to build when the local toolchain is older than the `go` line.
 
 | Setting | Effect |
 |---|---|
@@ -222,7 +222,7 @@ The `go` line is the minimum language version your code requires. The `toolchain
 | `GOTOOLCHAIN=local` | Never download; fail if the local toolchain is too old |
 | `GOTOOLCHAIN=go1.24.2` | Always run the named toolchain |
 
-Keep the `go` line current enough to use the language features you rely on, and bump it deliberately — raising it drops support for older toolchains for everyone who imports your module.
+Keep the `go` line current enough to use the language features you rely on and bump it deliberately: raising it drops support for older toolchains for everyone who imports your module.
 
 ## Vulnerability scanning
 
@@ -285,10 +285,10 @@ Older projects use a `tools.go` file with a `//go:build tools` constraint and bl
 
 ## Dependency hygiene
 
-- **Minimize the dependency count.** Every module is code you do not control, with its own dependencies, license, and security posture. The standard library is large; check it before reaching for a package.
-- **Evaluate before adopting.** Look at release activity, test coverage, open security issues, license, and the size of its transitive graph.
+- **Minimize the dependency count.** Every module is code you do not control, with its own dependencies, license and security posture. The standard library is large; check it before reaching for a package.
+- **Evaluate before adopting.** Look at release activity, test coverage, open security issues, license and the size of its transitive graph.
 - **Review `go.mod` and `go.sum` changes in pull requests.** An unexplained major upgrade or a deleted checksum deserves a question.
-- **Automate upgrades with Renovate or Dependabot.** Group patch updates, run tests and `govulncheck` on the PR, and auto-merge only when CI is green.
+- **Automate upgrades with Renovate or Dependabot.** Group patch updates, run tests and `govulncheck` on the PR and auto-merge only when CI is green.
 - **Read release notes for breaking changes.** Semantic versioning is a signal, not a guarantee; test upgrades with `go test -race ./...`.
 - **Pin tools, not libraries to branches.** Use tagged versions; `@master` makes builds non-reproducible.
 - **Remove unused modules.** `go mod tidy` does this; so does `go get example.com/pkg@none` for a specific requirement.

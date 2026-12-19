@@ -1,15 +1,15 @@
 ---
 title: "WaitGroups"
-description: "Synchronize groups of goroutines with sync.WaitGroup: Add, Done, Wait rules, pointer semantics, common misuse, and shutdown patterns."
+description: "Synchronize groups of goroutines with sync.WaitGroup: Add, Done, Wait rules, pointer semantics, common misuse and shutdown patterns."
 ---
 
 `sync.WaitGroup` is a counting semaphore for goroutines. You increment the counter before starting each goroutine,
-each goroutine decrements it when it finishes, and the owner waits until the counter reaches zero. It is the simplest
-way to know that a set of goroutines has completed — and one of the easiest primitives to misuse.
+each goroutine decrements it when it finishes and the owner waits until the counter reaches zero. It is the simplest
+way to know that a set of goroutines has completed and one of the easiest primitives to misuse.
 
 ## Overview
 
-A `WaitGroup` has a counter and a set of waiters. Its zero value is ready to use, and it must not be copied after
+A `WaitGroup` has a counter and a set of waiters. Its zero value is ready to use and it must not be copied after
 first use.
 
 | Method | Purpose |
@@ -17,7 +17,7 @@ first use.
 | `Add(delta int)` | Add `delta` to the counter (usually `1` before starting a goroutine) |
 | `Done()` | Subtract `1`; equivalent to `Add(-1)` |
 | `Wait()` | Block until the counter is zero |
-| `Go(f func())` | Add `1`, run `f` in a new goroutine, and `Done` when `f` returns (Go 1.25+) |
+| `Go(f func())` | Add `1`, run `f` in a new goroutine and `Done` when `f` returns (Go 1.25+) |
 
 ```go title="main.go"
 package main
@@ -85,13 +85,13 @@ per-iteration scope, so capturing is now safe too, but passing arguments is expl
 ## Rules for correct use
 
 The rules below come from the `sync.WaitGroup` documentation and the Go Memory Model. Breaking them yields races,
-hangs, or panics.
+hangs or panics.
 
 ### 1. Call Add before launching the goroutine
 
 The `Add` that accounts for a goroutine must happen-before the `Wait` that expects to wait for it. If a goroutine calls
 `Add(1)` on itself, `Wait` may observe a zero counter and return before the goroutine has even started. The race
-detector reports this, and in some cases `Wait` panics with
+detector reports this and in some cases `Wait` panics with
 `sync: WaitGroup is reused before previous Wait has returned`.
 
 ```go title="main.go"
@@ -155,12 +155,12 @@ deadlock!`. Use `func(w *sync.WaitGroup)` or, better, capture the outer `wg` by 
 ### 3. Match every Add with exactly one Done
 
 Calling `Done` more times than there are active adds panics with `sync: negative WaitGroup counter`. A common cause is
-returning early on an error path and calling `Done` twice, or calling `Done` without a corresponding `Add`. Use
+returning early on an error path and calling `Done` twice or calling `Done` without a corresponding `Add`. Use
 `defer wg.Done()` as the first statement after `Add` in the goroutine so every return path releases exactly once.
 
-### 4. Wait from the owner, and do not forget it
+### 4. Wait from the owner and do not forget it
 
-`Wait` must be called by the goroutine that owns the lifecycle — usually `main` or a request handler. Forgetting
+`Wait` must be called by the goroutine that owns the lifecycle: usually `main` or a request handler. Forgetting
 `Wait` means the owner returns while goroutines are still running; in `main`, the process exits and the goroutines are
 killed mid-flight. In a handler or library, they leak.
 
@@ -171,7 +171,7 @@ a `Wait` is in progress causes a panic or undefined coordination.
 
 ## Worker pool with WaitGroup
 
-`WaitGroup` often pairs with channels: workers range over a job channel and call `Done` when it closes, and a closer
+`WaitGroup` often pairs with channels: workers range over a job channel and call `Done` when it closes and a closer
 goroutine waits for all workers before closing the results channel so the consumer's `range` terminates.
 
 ```go title="main.go"
@@ -221,13 +221,13 @@ func main() {
 ```
 
 The goroutine lifecycle is fully accounted for: three workers are added before launch, they exit when `jobs` closes
-(the producer's responsibility), and `wg.Wait` runs in the closer goroutine which then closes `results` so `main` can
-finish ranging. There is no race — channel operations and `WaitGroup` provide all ordering — and no deadlock because
+(the producer's responsibility) and `wg.Wait` runs in the closer goroutine which then closes `results` so `main` can
+finish ranging. There is no race (channel operations and `WaitGroup` provide all ordering) and no deadlock because
 each unbuffered send has a receiver (main drains results concurrently).
 
 A subtle point: `wg.Wait()` is called in a separate goroutine here, not in `main`. That is deliberate; if `main` waited
-on `wg` before draining `results`, workers would block sending to `results`, `Done` would never run, and `main` would
-block in `Wait` — a deadlock. Whoever waits must not be needed as a consumer by the goroutines it waits for.
+on `wg` before draining `results`, workers would block sending to `results`, `Done` would never run and `main` would
+block in `Wait`: a deadlock. Whoever waits must not be needed as a consumer by the goroutines it waits for.
 
 ## Waiting with a timeout or cancellation
 
@@ -252,22 +252,22 @@ func waitFor(ctx context.Context, wg *sync.WaitGroup) error {
 ```
 
 This only stops the *waiting*; it does not stop the workers. The caller must cancel the same context the workers
-observe (or otherwise signal them) so they exit, `Done` is eventually called, and the helper goroutine terminates
+observe (or otherwise signal them) so they exit, `Done` is eventually called and the helper goroutine terminates
 instead of leaking. A timeout that abandons workers which keep running is a partial shutdown, not cancellation.
 
 For the common case "run goroutines, return the first error and cancel the rest", the `golang.org/x/sync/errgroup`
 package (official Go extended repository) wraps this pattern: `g.Go(func() error { ... })`, `g.Wait()` returns the
-first non-nil error, and a `g.WithContext(ctx)` group cancels the derived context when a task fails. It is a separate
-module — `go get golang.org/x/sync/errgroup` — and worth using instead of hand-rolling WaitGroup plus error channels
+first non-nil error and a `g.WithContext(ctx)` group cancels the derived context when a task fails. It is a separate
+module (`go get golang.org/x/sync/errgroup`) and worth using instead of hand-rolling WaitGroup plus error channels
 for fallible parallel work. The standard library `WaitGroup` remains the right tool when you only need completion.
 
-## Lifecycle, races, and deadlocks in review
+## Lifecycle, races and deadlocks in review
 
 When reviewing WaitGroup code, check:
 
-- **Every `Add` has a matching `Done`, and `Add` occurs before the goroutine starts.** `defer wg.Done()` first line.
+- **Every `Add` has a matching `Done` and `Add` occurs before the goroutine starts.** `defer wg.Done()` first line.
 - **The waiter is not required to make progress elsewhere.** Wait in the owner after it has finished producing work,
-  or in a dedicated closer goroutine — never in a goroutine that consumers depend on.
+  or in a dedicated closer goroutine: never in a goroutine that consumers depend on.
 - **All writers finish before `Wait` returns.** Any result read after `Wait` must have been written before `Done` by
   a goroutine that was added to the group.
 - **No copies.** Pass `*sync.WaitGroup`; avoid embedding a WaitGroup in structs copied by value.
@@ -287,7 +287,7 @@ tests with `go test -race -count=10 ./...` and `go vet ./...`.
 | Passing `wg` by value | Copy's Done does not reach the original; deadlock | Pass `*sync.WaitGroup` or capture by closure |
 | Missing `Done` on an error return | Wait hangs forever | `defer wg.Done()` immediately after `Add` |
 | Extra `Done` | Panic: negative WaitGroup counter | One `Done` per `Add`; avoid manual Done in branches |
-| `Wait` before draining a shared results channel | Consumers block senders, Wait blocks — deadlock | Drain results in the owning goroutine; wait in a closer goroutine |
+| `Wait` before draining a shared results channel | Consumers block senders, Wait blocks: deadlock | Drain results in the owning goroutine; wait in a closer goroutine |
 | Forgetting `Wait` | Main exits, goroutines killed; leaks in handlers | Always join; use `-race` and leak checks |
 | Copying a struct containing `WaitGroup` | Lock copy warning, broken counter | Pointer receivers; `go vet` copylocks |
 | Reusing a WaitGroup before Wait returns | Panic | Use a fresh WaitGroup per batch or wait first |
@@ -298,9 +298,9 @@ tests with `go test -race -count=10 ./...` and `go vet ./...`.
 - Prefer closures that capture `wg` to passing it as an argument; if you pass it, pass the pointer.
 - Use a dedicated closer goroutine for "wait for producers, then close the channel" rather than waiting in the
   consumer.
-- Remember the visibility guarantee: writes before `Done` are visible after `Wait` — use it to collect results in
+- The visibility guarantee means writes before `Done` are visible after `Wait`. Use it to collect results in
   preallocated slots.
-- If the wait needs a deadline, use `errgroup` with a context, or a select helper plus real cancellation of the
+- If the wait needs a deadline, use `errgroup` with a context or a select helper plus real cancellation of the
   workers.
 - Keep the critical work inside goroutines free of blocking operations that are not cancellable.
 

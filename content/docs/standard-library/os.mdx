@@ -1,10 +1,10 @@
 ---
 title: "OS"
-description: "Read arguments and environment variables, work with files and directories, handle permissions, and exit cleanly in Go."
+description: "Read arguments and environment variables, work with files and directories, handle permissions and exit cleanly in Go."
 ---
 
 The `os` package is the standard library's bridge to the operating system. It exposes command-line arguments, environment
-variables, files, directories, process control, and the standard streams. Most programs touch `os` on the first line of
+variables, files, directories, process control and the standard streams. Most programs touch `os` on the first line of
 `main` and again when they shut down.
 
 ## Overview
@@ -79,7 +79,7 @@ Never log secrets from the environment. A short allow-list of keys is safer than
 ## Reading and writing files
 
 For files that fit comfortably in memory, `os.ReadFile` and `os.WriteFile` are the simplest correct choice. They handle
-opening, closing, and error propagation for you. `os.WriteFile` creates or truncates the file and applies the permission
+opening, closing and error propagation for you. `os.WriteFile` creates or truncates the file and applies the permission
 bits only when the file is created.
 
 ```go
@@ -215,12 +215,12 @@ Permission bits are Unix-style octal numbers. In Go 1.13 and later the `0o` pref
 | `0o700` | Private directories |
 | `0o755` | Directories and executables |
 
-The process umask can remove bits from the requested mode, and the mode is ignored for existing files. To change an
+The process umask can remove bits from the requested mode and the mode is ignored for existing files. To change an
 existing file, call `os.Chmod` explicitly. On Windows, only the read-only bit is meaningfully supported.
 
 ## Process control and signals
 
-`os.Exit` terminates immediately with the given status code. Deferred functions do not run, buffers are not flushed, and
+`os.Exit` terminates immediately with the given status code. Deferred functions do not run, buffers are not flushed and
 temporary files are not cleaned up. Keep `os.Exit` at the top level of `main` and return normally from everything else.
 
 ```go
@@ -250,13 +250,13 @@ func main() {
 ```
 
 `signal.NotifyContext` is the modern way to translate `SIGINT` and `SIGTERM` into context cancellation. It works with
-servers, workers, and `http.Server.Shutdown`. For lower-level control, `signal.Notify` delivers values on a channel you
-own. Note that `syscall.SIGTERM` is Unix-specific; if portability matters, guard it with build tags or use
+servers, workers and `http.Server.Shutdown`. For lower-level control, `signal.Notify` delivers values on a channel you
+own. `syscall.SIGTERM` is Unix-specific; if portability matters, guard it with build tags or use
 `os.Interrupt` only.
 
 <Callout type="warn" title="os.Exit skips defers">
 A common bug is `defer cleanup()` followed by `os.Exit(1)` in a helper. The cleanup never runs. Return an error to
-`main`, log it there, and exit once at the end.
+`main`, log it there and exit once at the end.
 </Callout>
 
 ## Common mistakes
@@ -273,7 +273,7 @@ A common bug is `defer cleanup()` followed by `os.Exit(1)` in a helper. The clea
 
 ## Best practices
 
-- Resolve configuration at startup, validate it once, and pass typed values into the rest of the program.
+- Resolve configuration at startup, validate it once and pass typed values into the rest of the program.
 - Prefer `os.ReadFile`/`os.WriteFile` for small files and explicit streams for large ones.
 - Use `filepath.Join` rather than string concatenation for paths.
 - Wrap OS errors with context: `fmt.Errorf("read config %s: %w", path, err)`.
@@ -285,7 +285,7 @@ A common bug is `defer cleanup()` followed by `os.Exit(1)` in a helper. The clea
 
 <RelatedTopics
   links={[
-    { title: 'IO', href: '/docs/standard-library/io', description: 'Streaming readers, writers, and copying data.' },
+    { title: 'IO', href: '/docs/standard-library/io', description: 'Streaming readers, writers and copying data.' },
     { title: 'Bufio', href: '/docs/standard-library/bufio', description: 'Buffered reading and writing on top of os.File.' },
     { title: 'Embed', href: '/docs/standard-library/embed', description: 'Ship static files inside the binary instead of reading them at runtime.' },
     { title: 'Project Structure', href: '/docs/getting-started/project-structure', description: 'Where configuration and data files belong in a Go repository.' },

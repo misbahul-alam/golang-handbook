@@ -1,9 +1,9 @@
 ---
 title: "Project Structure"
-description: "Practical guidance for organizing Go packages, commands, and internal code as a project grows."
+description: "Practical guidance for organizing Go packages, commands and internal code as a project grows."
 ---
 
-Go does not mandate a project layout, and the Go team advises starting simple. This page shows how to
+Go does not mandate a project layout and the Go team advises starting simple. This page shows how to
 organize a module from a single `main.go` to a multi-command service while keeping packages cohesive and
 imports predictable.
 
@@ -41,7 +41,7 @@ greeter/
         └── greeting_test.go
 ```
 
-`main.go` stays thin — it parses configuration, constructs dependencies, and calls into `internal/greeting`.
+`main.go` stays thin: it parses configuration, constructs dependencies and calls into `internal/greeting`.
 
 ## A common service layout
 
@@ -84,12 +84,12 @@ For an HTTP service with a database and CLI entry point, a widely used layout lo
   </Folder>
 </Files>
 
-Let's look at the role of each directory.
+Here is what each directory is for.
 
 ### `cmd/`
 
 Each subdirectory of `cmd/` is a separate executable (`package main`). This allows one module to ship
-multiple binaries — an API server, a migration tool, an admin CLI — that share internal packages.
+multiple binaries (an API server, a migration tool, an admin CLI) that share internal packages.
 
 ```text title="cmd/api/main.go"
 package main
@@ -127,7 +127,7 @@ instead. If you do use it, keep it for code you genuinely want external users to
 
 ## Organize by domain, not by layer
 
-A common anti-pattern is splitting a project into `models/`, `services/`, and `controllers/`. In Go, this
+A common anti-pattern is splitting a project into `models/`, `services/` and `controllers/`. In Go, this
 tends to create packages that are tightly coupled and contain vague collections of types.
 
 Prefer packages named after what they provide:
@@ -145,7 +145,7 @@ to the implementation.
 
 ## Avoid import cycles
 
-Go forbids cyclic imports: package A cannot import B if B imports A. This constraint is a feature — it pushes
+Go forbids cyclic imports: package A cannot import B if B imports A. This constraint is a feature: it pushes
 you toward clear dependency directions. Typical layering:
 
 ```text
@@ -184,7 +184,7 @@ func TestNewOrderRequiresCustomer(t *testing.T) {
 
 ## Assets and embedded files
 
-Static templates, migrations, and configuration defaults can be embedded with `//go:embed` so the binary is
+Static templates, migrations and configuration defaults can be embedded with `//go:embed` so the binary is
 self-contained:
 
 ```text
@@ -232,4 +232,4 @@ directory unless you intend it to be separate.
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Modules', href: '/docs/getting-started/modules', description: 'Module paths, versions, and dependencies.' }, { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Multi-module development with go.work.' }, { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Deeper guidance on package design and boundaries.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Start with a single main.go file.' }]} />
+<RelatedTopics links={[{ title: 'Modules', href: '/docs/getting-started/modules', description: 'Module paths, versions and dependencies.' }, { title: 'Go Workspace', href: '/docs/getting-started/go-workspace', description: 'Multi-module development with go.work.' }, { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Deeper guidance on package design and boundaries.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Start with a single main.go file.' }]} />

@@ -3,14 +3,14 @@ title: "fmt"
 description: "Print, format and scan values with Go's fmt package, from verbs and width flags to error wrapping and custom Stringers."
 ---
 
-The `fmt` package implements formatted I/O: it prints values to a writer, builds strings from a format string, wraps errors, and parses text back into Go values. It is the package you reach for in `main`, in tests, in CLIs, and in error messages.
+The `fmt` package implements formatted I/O: it prints values to a writer, builds strings from a format string, wraps errors and parses text back into Go values. It is the package you reach for in `main`, in tests, in CLIs and in error messages.
 
 ## Overview
 
 Almost all of `fmt` is built on two ideas:
 
 1. A **format string** with *verbs* (`%v`, `%d`, `%s`) and *flags* (width, precision, alignment).
-2. A **destination** — standard output, an `io.Writer`, or a returned string.
+2. A **destination**: standard output, an `io.Writer` or a returned string.
 
 The package never panics on bad verbs; it prints a diagnostic such as `%!d(string=hi)` instead. That makes it safe but also means a wrong verb can silently produce ugly output in production.
 
@@ -45,7 +45,7 @@ Use `Fprintf` whenever you have an `io.Writer` (a file, an HTTP response, a `byt
 | `%t` | boolean | `true` |
 | `%c` | character (rune) | `G` |
 | `%p` | pointer address | `0xc0000140a0` |
-| `%w` | wrap an error (only in `Errorf`) | — |
+| `%w` | wrap an error (only in `Errorf`) | n/a |
 
 `%v` is the general-purpose verb: for a value that implements `fmt.Stringer` or `error`, it calls `String()` or `Error()`. Use the more specific verbs in logs and user-facing output, because they are stable and easier to grep.
 
@@ -53,14 +53,14 @@ Use `Fprintf` whenever you have an `io.Writer` (a file, an HTTP response, a `byt
 
 A verb can carry a width and a precision: `%8.2f` means "at least 8 characters wide, 2 digits after the decimal point".
 
-- `%6d` — right-align in a 6-character field.
-- `%-6d` — left-align (the `-` flag).
-- `%06d` — pad with zeros instead of spaces.
-- `%.3s` — at most 3 characters of a string.
-- `%8.3f` — width 8, precision 3.
-- `%+d` — always show the sign.
-- `% x` — hex with a space between bytes.
-- `%*d` — take the width from the next argument.
+- `%6d`: right-align in a 6-character field.
+- `%-6d`: left-align (the `-` flag).
+- `%06d`: pad with zeros instead of spaces.
+- `%.3s`: at most 3 characters of a string.
+- `%8.3f`: width 8, precision 3.
+- `%+d`: always show the sign.
+- `% x`: hex with a space between bytes.
+- `%*d`: take the width from the next argument.
 
 ## Scanning input
 
@@ -97,7 +97,7 @@ func main() {
 }
 ```
 
-`Sscan` stops at the end of the input, so leftover text is not an error; `Scanln` and `Sscanln` do complain about it. Note that a single `%s` consumes a whole whitespace-delimited token, so `%s:%d` will not split `host:5432` — scan the two fields separately or split with `strings.Cut`.
+`Sscan` stops at the end of the input, so leftover text is not an error; `Scanln` and `Sscanln` do complain about it. A single `%s` consumes a whole whitespace-delimited token, so `%s:%d` will not split `host:5432`: scan the two fields separately or split with `strings.Cut`.
 
 ## Practical examples
 
@@ -176,11 +176,11 @@ func main() {
 }
 ```
 
-Use `%v` when you only want to include the message, and `%w` when callers must be able to inspect the cause. Never build an error message by concatenating `err.Error()`; you lose the chain.
+Use `%v` when you only want to include the message and `%w` when callers must be able to inspect the cause. Never build an error message by concatenating `err.Error()`; you lose the chain.
 
 ### Implementing Stringer
 
-A type with a `String() string` method is printed by `%v`, `%s`, and the print functions. Keep `String` cheap, side-effect free, and never panicking on a nil receiver.
+A type with a `String() string` method is printed by `%v`, `%s` and the print functions. Keep `String` cheap, side-effect free and never panicking on a nil receiver.
 
 ```go title="main.go"
 package main
@@ -276,11 +276,11 @@ func main() {
 | Mistake | Consequence | Fix |
 | --- | --- | --- |
 | `fmt.Printf` with no trailing newline in a loop | Output runs together | Add `\n` or use `Println` |
-| Passing a value where a pointer is required (`Scan`) | `%!s(int=0)` style output, or scan error | Pass `&v` |
+| Passing a value where a pointer is required (`Scan`) | `%!s(int=0)` style output or scan error | Pass `&v` |
 | Using `%s` for an `int` | `%!s(int=42)` | Use `%d` |
 | `fmt.Println(err)` then returning the same error | Duplicate logging at several layers | Log once, wrap and return |
 | `errors.New(fmt.Sprintf(...))` | Loses wrapping, double formatting | `fmt.Errorf(...)` |
-| `fmt.Sprintf` inside a hot loop for logging | Allocations and CPU | `slog` with attributes, or `Fprintf` to a buffer |
+| `fmt.Sprintf` inside a hot loop for logging | Allocations and CPU | `slog` with attributes or `Fprintf` to a buffer |
 | Relying on `%v` of a map for stable output | Map order is randomized | Sort keys first |
 | Forgetting that `%w` is only valid in `Errorf` | Verb printed literally | Use `%v` elsewhere |
 
@@ -288,7 +288,7 @@ func main() {
 
 - Prefer `fmt.Fprintf(w, ...)` over `fmt.Printf` so output can be redirected and tested.
 - Use `%q` for strings in diagnostics: it makes whitespace and control characters visible.
-- Wrap errors with context at the boundary where you add information, and only once per layer.
+- Wrap errors with context at the boundary where you add information and only once per layer.
 - Keep `String()` methods allocation-light; they are called by `%v` in every log line.
 - When a struct will be printed in logs, implement `String()` or use `slog` attributes instead of `%+v`.
 - Use `strconv` instead of `fmt.Sprintf` for simple number-to-string conversions in hot paths.

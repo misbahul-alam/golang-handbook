@@ -3,7 +3,7 @@ title: "errors"
 description: "Create, wrap, join and inspect errors in Go with the errors package: sentinel errors, custom types, errors.Is, errors.As and Unwrap."
 ---
 
-The `errors` package is small but central to idiomatic Go. It creates simple errors, wraps them with context, joins several errors into one, and walks an error chain to find a specific sentinel or type. Errors are ordinary values; the package gives you the tools to carry and inspect them without string matching.
+The `errors` package is small but central to idiomatic Go. It creates simple errors, wraps them with context, joins several errors into one and walks an error chain to find a specific sentinel or type. Errors are ordinary values; the package gives you the tools to carry and inspect them without string matching.
 
 ## Overview
 
@@ -16,7 +16,7 @@ The package exports four functions and one interface:
 | `errors.New(text)` | always | a simple sentinel or ad-hoc error |
 | `errors.Is(err, target)` | 1.13 | does the chain contain `target`? |
 | `errors.As(err, target)` | 1.13 | find the first error assignable to `*target` |
-| `errors.Unwrap(err)` | 1.13 | the next error in the chain, or nil |
+| `errors.Unwrap(err)` | 1.13 | the next error in the chain or nil |
 | `errors.Join(errs...)` | 1.20 | combine errors into one; nil if all are nil |
 
 `errors.New` always returns a new distinct pointer, so two calls with the same text are different errors. Declare sentinels at package level as `var` so there is exactly one to compare against.
@@ -67,7 +67,7 @@ For a nil error, `errors.Is(nil, anything)` is false and `errors.Unwrap(nil)` is
 
 ## Typed errors with errors.As
 
-When callers need structured details — which field failed, which status code, which path — define a struct that implements `error` and extract it with `errors.As`.
+When callers need structured details (which field failed, which status code, which path), define a struct that implements `error` and extract it with `errors.As`.
 
 ```go title="main.go"
 package main
@@ -109,7 +109,7 @@ func main() {
 }
 ```
 
-`errors.As` requires a non-nil pointer to a type that implements `error`. Passing the error type itself, or a pointer to an interface other than `error`, will not do what you expect. Since Go 1.26, the generic helper `errors.AsType[T]` is also available; `errors.As` remains the portable choice.
+`errors.As` requires a non-nil pointer to a type that implements `error`. Passing the error type itself or a pointer to an interface other than `error`, will not do what you expect. Since Go 1.26, the generic helper `errors.AsType[T]` is also available; `errors.As` remains the portable choice.
 
 ## Joining errors
 
@@ -251,7 +251,7 @@ Export sentinels and typed errors that callers are meant to test. Keep everythin
 ## Best practices
 
 - Add context with `%w` as the error travels up; keep messages lowercase and without a trailing period.
-- Give each error message the information you would want in a log line: operation, identifier, and cause.
+- Give each error message the information you would want in a log line: operation, identifier and cause.
 - Wrap only when the extra context helps; return sentinels directly when there is nothing to add.
 - Define sentinels with the `Err` prefix and document which ones callers may test.
 - Implement `Is` only when equality is not enough, for example to match several sentinels with one target.

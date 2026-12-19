@@ -1,15 +1,15 @@
 ---
 title: "Integration Testing"
-description: "Separate slow integration tests with build tags and short mode, use httptest and real databases, and run them reliably in CI."
+description: "Separate slow integration tests with build tags and short mode, use httptest and real databases and run them reliably in CI."
 ---
 
-Unit tests replace every dependency with a fake. Integration tests do the opposite: they exercise your code against the real thing, usually a database, an HTTP service, or a message broker. They are slower and need infrastructure, but they catch the bugs that fakes cannot: wrong SQL, broken migrations, serialization mismatches, and configuration errors.
+Unit tests replace every dependency with a fake. Integration tests do the opposite: they exercise your code against the real thing, usually a database, an HTTP service or a message broker. They are slower and need infrastructure, but they catch the bugs that fakes cannot: wrong SQL, broken migrations, serialization mismatches and configuration errors.
 
 ## Overview
 
 Integration tests in Go are ordinary tests with two extra concerns:
 
-1. **Selection.** They must not run during the fast unit-test loop, so they are guarded by build tags, `testing.Short()`, or an environment variable.
+1. **Selection.** They must not run during the fast unit-test loop, so they are guarded by build tags, `testing.Short()` or an environment variable.
 2. **Lifecycle.** They need real resources (connections, containers, temporary schemas) that must be created and destroyed deterministically.
 
 | Approach | How it is selected | Best for |
@@ -18,7 +18,7 @@ Integration tests in Go are ordinary tests with two extra concerns:
 | `testing.Short()` | `go test -short` skips | Mixed suites where setup is cheap |
 | Env var | `if os.Getenv("TEST_DATABASE_URL") == "" { t.Skip(...) }` | Tests that need an external service |
 
-Many projects combine all three: a build tag for compilation, `-short` as a second guard, and an env var for the connection string.
+Many projects combine all three: a build tag for compilation, `-short` as a second guard and an env var for the connection string.
 
 ## Separating integration tests with build tags
 
@@ -81,7 +81,7 @@ A file excluded by a build tag is not compiled at all. Syntax errors in it only 
 
 ## Using testing.Short
 
-`go test -short` sets `testing.Short()` to true. It is useful when the same test file contains both fast and slow cases, or when you want a runtime escape hatch in addition to the tag:
+`go test -short` sets `testing.Short()` to true. It is useful when the same test file contains both fast and slow cases or when you want a runtime escape hatch in addition to the tag:
 
 ```go title="cache_test.go"
 package cache
@@ -238,7 +238,7 @@ Register cleanup **before** the assertions that can fail. `t.Cleanup` runs on fa
 
 ## Service-level tests with httptest
 
-`net/http/httptest` starts a real HTTP server on a loopback port. This tests routing, middleware, headers, status codes, and JSON encoding together, without mocking the HTTP layer.
+`net/http/httptest` starts a real HTTP server on a loopback port. This tests routing, middleware, headers, status codes and JSON encoding together, without mocking the HTTP layer.
 
 ```go title="api_test.go"
 package api
@@ -366,7 +366,7 @@ Starting a container takes seconds, so share one per package with `TestMain` or 
 
 ## Fixtures
 
-Store static fixtures in `testdata/`. The `go` tool ignores that directory, so SQL, JSON, and golden files there are never compiled or included in builds.
+Store static fixtures in `testdata/`. The `go` tool ignores that directory, so SQL, JSON and golden files there are never compiled or included in builds.
 
 ```go title="fixtures_test.go"
 package store
@@ -395,7 +395,7 @@ Prefer inserting fixtures through your own repository methods when possible; tha
 
 ## Parallelization caution
 
-Integration tests often share a database, a container, or a fixed port. Two rules keep them stable:
+Integration tests often share a database, a container or a fixed port. Two rules keep them stable:
 
 - Do not call `t.Parallel()` on tests that write to the same tables unless each test uses its own schema or tenant.
 - Use `-p 1` to run packages sequentially when they compete for the same external resource:
@@ -495,8 +495,8 @@ jobs:
   links={[
     { title: 'Unit Testing', href: '/docs/testing/unit-testing', description: 'Fast tests for individual functions.' },
     { title: 'Mocking', href: '/docs/testing/mocking', description: 'When a fake is better than a real dependency.' },
-    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'Connections, pooling, and transactions.' },
-    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients, and handlers.' },
+    { title: 'database/sql', href: '/docs/standard-library/database-sql', description: 'Connections, pooling and transactions.' },
+    { title: 'net/http', href: '/docs/standard-library/net-http', description: 'Servers, clients and handlers.' },
     { title: 'Project Organization', href: '/docs/best-practices/project-organization', description: 'Where to put test helpers and fixtures.' },
   ]}
 />

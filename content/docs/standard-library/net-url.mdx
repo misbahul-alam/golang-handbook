@@ -1,11 +1,11 @@
 ---
 title: "Net/URL"
-description: "Parse and build URLs safely with net/url, work with query values, escape path and query components, and resolve relative references."
+description: "Parse and build URLs safely with net/url, work with query values, escape path and query components and resolve relative references."
 ---
 
 `net/url` parses and constructs URLs. It splits a URL string into typed fields, encodes query parameters as sorted
-key-value pairs, and resolves relative references against a base URL. Using it correctly prevents double escaping,
-broken links from string concatenation, and credential leaks in logs.
+key-value pairs and resolves relative references against a base URL. Using it correctly prevents double escaping,
+broken links from string concatenation and credential leaks in logs.
 
 ## Overview
 
@@ -175,13 +175,13 @@ func main() {
 
 Never concatenate user input onto a URL string. Build a `url.URL` or use `url.JoinPath`, then set query parameters through
 `url.Values`. If a value is already a complete URL, parse it and set it as a query parameter; `Values.Encode` escapes it
-for you. Do not pre-escape it yourself, or it will be escaped twice.
+for you. Do not pre-escape it yourself or it will be escaped twice.
 
 ## Resolving references
 
 `ResolveReference` implements the reference resolution rules browsers use: relative paths are resolved against the base
-directory, root-relative paths replace the path, and query-only references keep the base path. It is the correct tool for
-crawlers, link checkers, and any client following hypermedia links.
+directory, root-relative paths replace the path and query-only references keep the base path. It is the correct tool for
+crawlers, link checkers and any client following hypermedia links.
 
 ```go
 package main
@@ -224,7 +224,7 @@ treats later arguments as path segments.
 ## Common pitfalls
 
 <Callout type="warn" title="Parsing is not validation">
-`url.Parse("http://example.com")` succeeds, and so does `url.Parse("/relative/path")`. Check `u.Scheme`, `u.Host`, and
+`url.Parse("http://example.com")` succeeds and so does `url.Parse("/relative/path")`. Check `u.Scheme`, `u.Host` and
 any allow-list of hosts or ports before using a parsed URL to make a request.
 </Callout>
 
@@ -240,11 +240,11 @@ any allow-list of hosts or ports before using a parsed URL to make a request.
 
 ## Best practices
 
-- Parse early, validate, and pass `*url.URL` or typed components through your code.
+- Parse early, validate and pass `*url.URL` or typed components through your code.
 - Use `url.JoinPath` to add path segments and `url.Values` to add query parameters.
 - Keep a helper for host validation when proxying or fetching user-provided URLs.
 - Log `Redacted()` URLs and strip query parameters that contain tokens.
-- Remember that `Host` can include a port; use `Hostname()` and `Port()` when they must be separate.
+- `Host` can include a port, so use `Hostname()` and `Port()` when you need them separate.
 - Check `Port()` when constructing services that assume a default port, since it returns an empty string when absent.
 - Prefer `http.Client.CheckRedirect` restrictions on any client that follows redirects to user-supplied URLs.
 
@@ -252,7 +252,7 @@ any allow-list of hosts or ports before using a parsed URL to make a request.
 
 <RelatedTopics
   links={[
-    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'HTTP clients, servers, and request URLs.' },
+    { title: 'Net/HTTP', href: '/docs/standard-library/net-http', description: 'HTTP clients, servers and request URLs.' },
     { title: 'Strings', href: '/docs/standard-library/strings', description: 'Manual string splitting, splitting keys and values.' },
     { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'APIs that carry URLs in JSON fields.' },
     { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Logging redacted URLs safely.' },

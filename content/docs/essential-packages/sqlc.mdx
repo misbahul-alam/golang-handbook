@@ -1,9 +1,9 @@
 ---
 title: "sqlc"
-description: "Generate type-safe Go code from SQL queries with sqlc, pgx/v5, versioned migrations, and compile-time checked query parameters."
+description: "Generate type-safe Go code from SQL queries with sqlc, pgx/v5, versioned migrations and compile-time checked query parameters."
 ---
 
-sqlc is a code generator that compiles SQL queries against your schema and produces type-safe Go functions. You write SQL, not a query builder; sqlc validates column names, parameter types, and result shapes at generation time, then outputs plain Go code that calls `pgx` or `database/sql`. It is not an ORM and adds no runtime reflection.
+sqlc is a code generator that compiles SQL queries against your schema and produces type-safe Go functions. You write SQL, not a query builder; sqlc validates column names, parameter types and result shapes at generation time, then outputs plain Go code that calls `pgx` or `database/sql`. It is not an ORM and adds no runtime reflection.
 
 <PackageCard
   name="sqlc"
@@ -19,13 +19,13 @@ sqlc is a code generator that compiles SQL queries against your schema and produ
 
 sqlc has three inputs and one output:
 
-1. **Schema** — SQL migration or DDL files that define tables and types.
-2. **Queries** — annotated `.sql` files using named annotations such as `-- name: GetUser :one`.
-3. **Generated Go** — a package with a `Queries` type and one method per query, plus model structs.
+1. **Schema**: SQL migration or DDL files that define tables and types.
+2. **Queries**: annotated `.sql` files using named annotations such as `-- name: GetUser :one`.
+3. **Generated Go**: a package with a `Queries` type and one method per query, plus model structs.
 
-Because the generated code is ordinary Go, your editor, compiler, and tests work without magic. If you change a column name and forget to update a query, `sqlc generate` fails instead of a request failing in production.
+Because the generated code is ordinary Go, your editor, compiler and tests work without magic. If you change a column name and forget to update a query, `sqlc generate` fails instead of a request failing in production.
 
-sqlc does not run migrations, manage associations, or provide hooks. Migration tooling remains your choice.
+sqlc does not run migrations, manage associations or provide hooks. Migration tooling remains your choice.
 
 ## Installation
 
@@ -89,7 +89,7 @@ Key settings:
 | `version: "2"` | Current configuration format |
 | `schema` | Directory or file containing DDL, often your migrations |
 | `queries` | Directory of annotated query files |
-| `engine` | `postgresql`, `mysql`, or `sqlite` |
+| `engine` | `postgresql`, `mysql` or `sqlite` |
 | `gen.go.package` | Go package name of generated files |
 | `gen.go.out` | Output directory relative to `sqlc.yaml` |
 | `gen.go.sql_package` | `pgx/v5` or `database/sql` |
@@ -172,7 +172,7 @@ The `-- name: MethodName :command` comment connects SQL to generated Go:
 | `:execresult` | `(pgconn.CommandTag, error)` | Full driver result with pgx |
 | `:copyfrom` | `(int64, error)` | PostgreSQL bulk insert using `COPY` |
 
-PostgreSQL queries use `$1`, `$2`, or named parameters via `sqlc.arg('name')`. `sqlc.narg('name')` marks a parameter as nullable: the generated params struct field accepts null, and the query can use `IS NULL` checks for optional filters. Annotate parameters with a cast such as `::text` when PostgreSQL cannot infer the type.
+PostgreSQL queries use `$1`, `$2` or named parameters via `sqlc.arg('name')`. `sqlc.narg('name')` marks a parameter as nullable: the generated params struct field accepts null and the query can use `IS NULL` checks for optional filters. Annotate parameters with a cast such as `::text` when PostgreSQL cannot infer the type.
 
 Selecting the exact set of columns of one table produces the model struct (`User`). Selecting a subset or an expression produces a per-query row type such as `CountUsersRow` or `ListUsersRow`. `sqlc.embed(table)` embeds a joined table's model struct into the result row.
 
@@ -200,10 +200,10 @@ Because `*pgxpool.Pool` satisfies `DBTX`, you pass the pool directly to `db.New`
 
 Useful commands:
 
-- `sqlc generate` — regenerate Go code.
-- `sqlc compile` — parse and type-check queries without writing files.
-- `sqlc vet` — run configured lint rules such as `sqlc/db-prepare`.
-- `sqlc verify` — in recent versions, fail if generated code differs from what the queries produce; useful in CI. Check the CLI help for your installed version.
+- `sqlc generate`: regenerate Go code.
+- `sqlc compile`: parse and type-check queries without writing files.
+- `sqlc vet`: run configured lint rules such as `sqlc/db-prepare`.
+- `sqlc verify`: in recent versions, fail if generated code differs from what the queries produce; useful in CI. Check the CLI help for your installed version.
 
 ## Using generated code
 
@@ -375,10 +375,10 @@ func bulkCreate(ctx context.Context, q *db.Queries, emails []string) (int64, err
 ## Limitations
 
 - Dynamic filters and sorting require multiple queries or careful nullable parameters; arbitrary query composition is not supported.
-- No associations, lazy loading, hooks, or automatic soft delete. You write the joins and `deleted_at IS NULL` predicates.
+- No associations, lazy loading, hooks or automatic soft delete. You write the joins and `deleted_at IS NULL` predicates.
 - Schema changes must be re-generated and committed; sqlc does not run migrations.
 - Generated code is tied to the driver mode (`pgx/v5` vs `database/sql`); switching is a configuration change plus code update.
-- Nullable column types can be verbose (`pgtype.Text`) unless pointers are enabled, and pointers trade verbosity for nil-check discipline.
+- Nullable column types can be verbose (`pgtype.Text`) unless pointers are enabled and pointers trade verbosity for nil-check discipline.
 - Complex PostgreSQL features (polymorphic types, some extensions, dynamic SQL) may need raw queries outside sqlc.
 - Error types still come from the driver; sqlc does not wrap errors into domain types.
 
@@ -394,7 +394,7 @@ func bulkCreate(ctx context.Context, q *db.Queries, emails []string) (int64, err
 | Learning curve | SQL plus a small config | SQL plus pgx APIs | GORM API and conventions |
 | Best for | SQL-first teams wanting type safety | Performance tuning and custom SQL | CRUD-heavy applications |
 
-sqlc is often the best compromise for teams that want the performance and clarity of pgx with the compile-time safety of an ORM. It does not remove the need to understand SQL, indexes, and transactions.
+sqlc is often the best compromise for teams that want the performance and clarity of pgx with the compile-time safety of an ORM. It does not remove the need to understand SQL, indexes and transactions.
 
 ## Related topics
 

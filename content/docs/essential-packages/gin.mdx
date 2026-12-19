@@ -1,9 +1,9 @@
 ---
 title: "Gin"
-description: "Build HTTP APIs with Gin, from routing and middleware to JSON binding, validation, and graceful production configuration."
+description: "Build HTTP APIs with Gin, from routing and middleware to JSON binding, validation and graceful production configuration."
 ---
 
-Gin is a high-performance HTTP web framework for Go built on top of `net/http`. It provides a radix-tree router, a request-scoped `*gin.Context`, middleware chaining, JSON binding with struct-tag validation, and a large ecosystem of community middleware. This page covers the APIs you need for a typical JSON API service and the trade-offs you accept by using a custom context type.
+Gin is a high-performance HTTP web framework for Go built on top of `net/http`. It provides a radix-tree router, a request-scoped `*gin.Context`, middleware chaining, JSON binding with struct-tag validation and a large ecosystem of community middleware. This page covers the APIs you need for a typical JSON API service and the trade-offs you accept by using a custom context type.
 
 <PackageCard
   name="Gin"
@@ -20,10 +20,10 @@ Gin is a high-performance HTTP web framework for Go built on top of `net/http`. 
 Gin wraps `net/http` with three ideas:
 
 1. A router that matches paths by segment and supports `:name` parameters and `*wildcard` catch-alls.
-2. A `*gin.Context` that carries the request, the response writer, path parameters, query values, and a per-request key/value store.
+2. A `*gin.Context` that carries the request, the response writer, path parameters, query values and a per-request key/value store.
 3. A middleware chain where each handler calls `c.Next()` to run the remaining handlers and then may inspect the result on the way back out.
 
-Because the handler signature is `func(*gin.Context)` rather than `func(http.ResponseWriter, *http.Request)`, Gin can offer convenience methods such as `c.JSON`, `c.ShouldBindJSON`, and `c.AbortWithStatusJSON`. The cost is that Gin handlers are not directly usable as standard `http.Handler` values; you adapt them with `gin.WrapH` / `gin.WrapF` when you need to mount stdlib handlers.
+Because the handler signature is `func(*gin.Context)` rather than `func(http.ResponseWriter, *http.Request)`, Gin can offer convenience methods such as `c.JSON`, `c.ShouldBindJSON` and `c.AbortWithStatusJSON`. The cost is that Gin handlers are not directly usable as standard `http.Handler` values; you adapt them with `gin.WrapH` / `gin.WrapF` when you need to mount stdlib handlers.
 
 ## Installation
 
@@ -46,14 +46,14 @@ Gin runs in debug mode by default, printing route registrations and warnings to 
 gin.SetMode(gin.ReleaseMode)
 ```
 
-Valid modes are `gin.DebugMode`, `gin.ReleaseMode`, and `gin.TestMode`. `gin.TestMode` suppresses debug output and is useful in tests.
+Valid modes are `gin.DebugMode`, `gin.ReleaseMode` and `gin.TestMode`. `gin.TestMode` suppresses debug output and is useful in tests.
 
 ## Core features
 
-- **Radix-tree routing** with path parameters, wildcards, and per-method registration.
+- **Radix-tree routing** with path parameters, wildcards and per-method registration.
 - **Route groups** for shared prefixes and middleware.
-- **Middleware** as a slice of `gin.HandlerFunc`, with `c.Next()`, `c.Abort()`, and `c.AbortWithStatusJSON()`.
-- **Binding** of JSON, XML, form, query, and URI data into structs.
+- **Middleware** as a slice of `gin.HandlerFunc`, with `c.Next()`, `c.Abort()` and `c.AbortWithStatusJSON()`.
+- **Binding** of JSON, XML, form, query and URI data into structs.
 - **Validation** through `binding:"..."` tags backed by `go-playground/validator`.
 - **Rendering** helpers: `c.JSON`, `c.XML`, `c.String`, `c.Data`, `c.File`, `c.Redirect`.
 - **Recovery** middleware that converts panics into 500 responses.
@@ -113,7 +113,7 @@ func main() {
 
 `r.Run("")` listens on `:8080` by default; passing an address explicitly is clearer. The engine implements `http.Handler`, so you can also build an `*http.Server` yourself to configure timeouts.
 
-### CRUD API with groups, middleware, binding, and a custom logger
+### CRUD API with groups, middleware, binding and a custom logger
 
 ```go title="main.go"
 package main
@@ -228,7 +228,7 @@ func main() {
 }
 ```
 
-The group keeps the version prefix in one place, and the middleware applies to every route registered on it. `c.FullPath()` returns the matched route pattern such as `/api/v1/books/:id`, which produces low-cardinality log fields suitable for metrics.
+The group keeps the version prefix in one place and the middleware applies to every route registered on it. `c.FullPath()` returns the matched route pattern such as `/api/v1/books/:id`, which produces low-cardinality log fields suitable for metrics.
 
 ### Middleware that aborts the chain
 
@@ -258,12 +258,12 @@ Register it with `r.Group("/admin", RequireToken(secret))`. Calling `c.AbortWith
 
 ### Timeouts and graceful shutdown
 
-`r.Run` calls `http.ListenAndServe` with no timeouts. For production, assign the engine to an `*http.Server` (`Handler: r`) with `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`, then coordinate shutdown with `signal.NotifyContext` and `srv.Shutdown(ctx)` so in-flight requests finish before the process exits.
+`r.Run` calls `http.ListenAndServe` with no timeouts. For production, assign the engine to an `*http.Server` (`Handler: r`) with `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout` and `IdleTimeout`, then coordinate shutdown with `signal.NotifyContext` and `srv.Shutdown(ctx)` so in-flight requests finish before the process exits.
 
 ## Production use cases
 
 - JSON REST APIs and internal services where development speed matters.
-- Services that need middleware for authentication, request IDs, CORS, and rate limiting from the Gin ecosystem.
+- Services that need middleware for authentication, request IDs, CORS and rate limiting from the Gin ecosystem.
 - Small teams migrating from Express-style frameworks who want familiar route groups and binding.
 - Public APIs that rely on struct-tag validation for request payloads.
 
@@ -287,7 +287,7 @@ Register it with `r.Group("/admin", RequireToken(secret))`. Calling `c.AbortWith
 - Binding tags live on transport structs; for complex domains you usually need separate request DTOs.
 - The ecosystem is large but uneven in maintenance quality; audit middleware dependencies.
 
-## Comparison with Echo, chi, and net/http
+## Comparison with Echo, chi and net/http
 
 | Aspect | Gin | Echo | chi | net/http |
 | --- | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ Register it with `r.Group("/admin", RequireToken(secret))`. Calling `c.AbortWith
 | Stdlib compatibility | Adapters required | Adapters required | Native | Native |
 | Dependencies | Several | Several | Zero | None |
 
-Choose chi or `net/http` when you want minimal abstractions and maximum compatibility. Choose Gin or Echo when binding, validation, and rendering helpers save meaningful work.
+Choose chi or `net/http` when you want minimal abstractions and maximum compatibility. Choose Gin or Echo when binding, validation and rendering helpers save meaningful work.
 
 ## Related topics
 

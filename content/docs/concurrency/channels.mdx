@@ -1,18 +1,18 @@
 ---
 title: "Channels"
-description: "Typed channels in Go: send and receive, directionality, close semantics, ranging, nil channels, and clear ownership rules."
+description: "Typed channels in Go: send and receive, directionality, close semantics, ranging, nil channels and clear ownership rules."
 ---
 
 Channels are typed conduits through which goroutines exchange values and synchronize. A send hands a value to a
 channel; a matching receive takes it out. Unlike a shared variable, a channel carries both data and an ordering
 guarantee, which is why Go code can often avoid locks entirely. This page covers the channel operations, the three
-channel types, and the rules that keep communication safe.
+channel types and the rules that keep communication safe.
 
 ## Overview
 
-A channel is a reference type created with `make`. The zero value of a channel type is `nil`, and a nil channel blocks
+A channel is a reference type created with `make`. The zero value of a channel type is `nil` and a nil channel blocks
 on every operation. Values sent through a channel are copied, so the sender and receiver never share the same object
-through that transfer — for pointers, the pointer is copied, not the pointed-to value.
+through that transfer: for pointers, the pointer is copied, not the pointed-to value.
 
 ```go title="main.go"
 package main
@@ -32,7 +32,7 @@ func main() {
 ```
 
 In this program the send and the receive synchronize. The receiver blocks until the sender is ready; the sender does
-not finish its send until the receiver takes the value. `main` cannot print a zero or stale value, and there is no
+not finish its send until the receiver takes the value. `main` cannot print a zero or stale value and there is no
 data race: the string was written before the send and read after the receive.
 
 ## Channel types and directionality
@@ -46,7 +46,7 @@ Go has three channel types with the same element type `T`:
 | `<-chan T` | Receive-only channel | Receive, `range` |
 
 Bidirectional channels convert implicitly to either directional form. The directional types exist to make function
-contracts explicit: a producer parameter `out chan<- int` promises it will only send, and a consumer parameter
+contracts explicit: a producer parameter `out chan<- int` promises it will only send and a consumer parameter
 `in <-chan int` promises it will only receive. The compiler enforces the promise.
 
 ```go title="main.go"
@@ -98,13 +98,13 @@ back to a bidirectional variable is not allowed.
 
 ### Blocking semantics
 
-For an **unbuffered** channel, a send blocks until another goroutine receives, and a receive blocks until another
-goroutine sends. For a **buffered** channel, a send blocks only when the buffer is full, and a receive blocks only when
+For an **unbuffered** channel, a send blocks until another goroutine receives and a receive blocks until another
+goroutine sends. For a **buffered** channel, a send blocks only when the buffer is full and a receive blocks only when
 the buffer is empty. Both cases are covered in detail on the following pages.
 
 A goroutine blocked on a channel consumes no CPU. The runtime parks it and resumes it when the matching operation
 becomes possible. A blocked channel operation is cancellable if the goroutine selects on it together with a
-cancellation signal — see [Select](/docs/concurrency/select).
+cancellation signal: see [Select](/docs/concurrency/select).
 
 ### Receive with status
 
@@ -171,14 +171,14 @@ func main() {
 }
 ```
 
-The range loop blocks while the channel is open and empty, prints each value, and exits when `close(ch)` is observed
-after the last buffered value. Note that `range` does not stop until the channel is closed — if the sender returns
+The range loop blocks while the channel is open and empty, prints each value and exits when `close(ch)` is observed
+after the last buffered value. `range` does not stop until the channel is closed. If the sender returns
 without closing, the loop blocks forever (a goroutine leak and, once every goroutine is blocked, a deadlock).
 
 ## Closing channels
 
 `close(ch)` does three things: it signals that no more values will be sent, it wakes every goroutine blocked receiving
-on the channel, and it lets `range` terminate. It does **not** erase buffered values: receivers drain the buffer first,
+on the channel and it lets `range` terminate. It does **not** erase buffered values: receivers drain the buffer first,
 then observe the closed state.
 
 ```go title="main.go"
@@ -199,7 +199,7 @@ func main() {
 }
 ```
 
-The rules around `close` are strict, and violating them panics at runtime:
+The rules around `close` are strict and violating them panics at runtime:
 
 - **Send on a closed channel** panics with `send on closed channel`.
 - **Closing an already-closed channel** panics with `close of closed channel`.
@@ -218,7 +218,7 @@ cannot even call `close` on it, because `close` requires a send-capable channel.
 
 When there are multiple senders, no single sender can close without risking a send on a closed channel. In that case,
 coordinate with a `sync.WaitGroup`: each sender calls `wg.Done()` when finished, a separate goroutine waits on the
-group, and only then closes the channel.
+group and only then closes the channel.
 
 ```go title="main.go"
 package main
@@ -257,7 +257,7 @@ values and exits. There is no race and no possibility of a send on a closed chan
 
 ### Nil channels
 
-A nil channel blocks every operation forever: sending, receiving, and closing (closing a nil channel panics). The
+A nil channel blocks every operation forever: sending, receiving and closing (closing a nil channel panics). The
 zero value of a channel field or map entry is therefore dangerous if used accidentally, but nil channels are useful
 as a *disabled case* inside `select`, which is covered on the [Select](/docs/concurrency/select) page.
 
@@ -273,7 +273,7 @@ var ch chan int // nil channel
 ## Avoiding races and deadlocks
 
 Channels establish **happens-before** relationships: a send on a channel happens before the completion of the
-corresponding receive. That is what makes passing values safe — no mutex is needed around the transferred data as
+corresponding receive. That is what makes passing values safe: no mutex is needed around the transferred data as
 long as the sender does not touch it after sending. The Go Memory Model formalizes this; see the official references.
 
 Deadlocks with channels commonly come from protocol mistakes rather than exotic conditions:
@@ -300,7 +300,7 @@ shutdown can unblock it even while no more data is coming. The next pages build 
 | Sending after `close` | Runtime panic | Close after all sends finish, never concurrent with them |
 | Range without close | Consumer blocks forever | Ensure the sender closes when done |
 | Using `len(ch)` as a synchronization check | Racy between goroutines | `len` is only a snapshot; synchronize via operations |
-| Assuming nil channel works | Blocks forever or panics on close | Initialize with `make`, or use nil-case select deliberately |
+| Assuming nil channel works | Blocks forever or panics on close | Initialize with `make` or use nil-case select deliberately |
 | Passing `chan T` when only sending | Weakens the contract | Use `chan<- T` or `<-chan T` in signatures |
 | Closing a channel to "free" it | Unnecessary; panics if already closed | Let GC reclaim it; close only to signal completion |
 
@@ -323,7 +323,7 @@ shutdown can unblock it even while no more data is coming. The next pages build 
     { title: 'Buffered channels', href: '/docs/concurrency/buffered-channels', description: 'Queue values and control burstiness.' },
     { title: 'Unbuffered channels', href: '/docs/concurrency/unbuffered-channels', description: 'Synchronous handoff and happens-before.' },
     { title: 'Select', href: '/docs/concurrency/select', description: 'Wait on multiple channel operations.' },
-    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Close, deadlock, and range bugs.' },
+    { title: 'Common mistakes', href: '/docs/concurrency/common-mistakes', description: 'Close, deadlock and range bugs.' },
     { title: 'Pipeline', href: '/docs/concurrency/pipeline', description: 'Chain channel stages with close propagation.' },
   ]}
 />

@@ -29,7 +29,7 @@ go get go.uber.org/mock
 
 The maintained implementation is `go.uber.org/mock`. The original `github.com/golang/mock` repository is archived and no longer receives updates; if a project still imports it, migrate to the uber-go fork. The API and generated code are largely compatible, so migration is usually an import-path change plus regenerating mocks.
 
-Pin the generator version in CI (`@vX.Y.Z` matching your runtime, or a `tools.go` file) so regenerated mocks are reproducible. Check the repository for the latest release.
+Pin the generator version in CI (`@vX.Y.Z` matching your runtime or a `tools.go` file) so regenerated mocks are reproducible. Check the repository for the latest release.
 
 ## Go version support
 
@@ -52,7 +52,7 @@ mockgen -source=store.go -destination=mocks/mock_store.go -package=mocks
 mockgen -destination=mocks/mock_store.go -package=mocks example.com/app/users Store,Notifier
 ```
 
-The generated package (`-package=mocks`) is derived from the destination directory, and `-destination` may be omitted to write to stdout. Typical source files carry a directive:
+The generated package (`-package=mocks`) is derived from the destination directory and `-destination` may be omitted to write to stdout. Typical source files carry a directive:
 
 ```go title="store.go"
 //go:generate mockgen -source=store.go -destination=mocks/mock_store.go -package=mocks
@@ -270,7 +270,7 @@ func TestChangeEmailOrder(t *testing.T) {
 
 ## Strictness and call counts
 
-GoMock is strict by default: a method called without a matching expectation fails the test, arguments that do not match a matcher fail, and an expectation whose minimum count is not reached fails at cleanup.
+GoMock is strict by default: a method called without a matching expectation fails the test, arguments that do not match a matcher fail and an expectation whose minimum count is not reached fails at cleanup.
 
 There is no global permissive mode; you relax individual expectations:
 

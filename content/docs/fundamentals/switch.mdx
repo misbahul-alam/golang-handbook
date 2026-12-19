@@ -1,13 +1,13 @@
 ---
 title: "Switch"
-description: "Use Go switch statements for expression and tagless branching, multiple values, fallthrough, initialization statements, and type switches."
+description: "Use Go switch statements for expression and tagless branching, multiple values, fallthrough, initialization statements and type switches."
 ---
 
-`switch` is Go's multi-way branch statement. Unlike C, cases do not fall through by default, cases can list multiple values, and a switch without a tag behaves like a cleaner `else if` chain. Go also has a dedicated type switch for interfaces.
+`switch` is Go's multi-way branch statement. Unlike C, cases do not fall through by default, cases can list multiple values and a switch without a tag behaves like a cleaner `else if` chain. Go also has a dedicated type switch for interfaces.
 
 ## Overview
 
-A switch evaluates an expression and compares it against case values. The first matching case runs, and the switch exits automatically.
+A switch evaluates an expression and compares it against case values. The first matching case runs and the switch exits automatically.
 
 ```go
 package main
@@ -63,7 +63,7 @@ Duplicate constant values across cases are a compile error, which catches copy-p
 
 ## No implicit fallthrough
 
-Each case ends automatically. There is no need for `break`, and writing one only exits the switch early.
+Each case ends automatically. There is no need for `break` and writing one only exits the switch early.
 
 ```go
 package main
@@ -400,7 +400,7 @@ This is one of the few legitimate uses of `fallthrough`: accumulating behavior a
 - List multiple values in one case rather than duplicating bodies.
 - Avoid `fallthrough`; shared behavior is clearer with combined cases or helper functions.
 - Include a `default` that handles invalid input explicitly.
-- Use type switches at interface boundaries, and keep each case small.
+- Use type switches at interface boundaries and keep each case small.
 - Keep case bodies short; call named functions for real work.
 
 ## Related topics
@@ -410,7 +410,7 @@ This is one of the few legitimate uses of `fallthrough`: accumulating behavior a
     { title: 'Conditionals', href: '/docs/fundamentals/conditionals', description: 'If and else as the simpler alternative.' },
     { title: 'Interfaces', href: '/docs/fundamentals/interfaces', description: 'Dynamic types and type switches.' },
     { title: 'Type Conversion', href: '/docs/fundamentals/type-conversion', description: 'Assertions that complement type switches.' },
-    { title: 'Loops', href: '/docs/fundamentals/loops', description: 'break, continue, and labels inside loops.' },
+    { title: 'Loops', href: '/docs/fundamentals/loops', description: 'break, continue and labels inside loops.' },
     { title: 'Functions', href: '/docs/fundamentals/functions', description: 'Extract case bodies into functions.' }
   ]}
 />

@@ -1,11 +1,11 @@
 ---
 title: "Net/HTTP"
-description: "Build HTTP servers and clients with the standard library, including Go 1.22 routing patterns, middleware, timeouts, and graceful shutdown."
+description: "Build HTTP servers and clients with the standard library, including Go 1.22 routing patterns, middleware, timeouts and graceful shutdown."
 ---
 
-`net/http` is the standard library's HTTP client and server. It is production-grade, HTTP/2 capable over TLS, and the
+`net/http` is the standard library's HTTP client and server. It is production-grade, HTTP/2 capable over TLS and the
 foundation that most Go frameworks wrap. This page covers explicit servers and clients, the routing syntax introduced in
-Go 1.22, middleware, request parsing, and the timeout and shutdown settings that separate a demo from a service.
+Go 1.22, middleware, request parsing and the timeout and shutdown settings that separate a demo from a service.
 
 ## Overview
 
@@ -23,13 +23,13 @@ handler. The response writer is an interface; you set headers, then write a stat
 
 ## Routing with ServeMux
 
-Go 1.22 extended `ServeMux` patterns to include an optional method, host, and wildcards:
+Go 1.22 extended `ServeMux` patterns to include an optional method, host and wildcards:
 
 ```text
 [METHOD ][HOST]/[PATH]
 ```
 
-Examples: `GET /users/{id}`, `POST /users`, `GET /files/{path...}`, `GET example.com/healthz`, and `GET /{$}` for the
+Examples: `GET /users/{id}`, `POST /users`, `GET /files/{path...}`, `GET example.com/healthz` and `GET /{$}` for the
 root path only. Wildcard values are read with `Request.PathValue`. A pattern with a method only matches that method;
 `GET` patterns also match `HEAD` requests.
 
@@ -113,7 +113,7 @@ func logging(next http.Handler) http.Handler {
 }
 ```
 
-Registration rules worth knowing:
+Registration rules:
 
 - Patterns with a method are more specific than patterns without one.
 - `{id}` matches exactly one path segment; `{path...}` matches the remainder and must be the last segment.
@@ -124,7 +124,7 @@ Registration rules worth knowing:
 ## Handlers and middleware
 
 Middleware is a function that takes a handler and returns a handler. It can inspect the request, modify the response
-writer, measure latency, recover from panics, or reject unauthorized calls before the next handler runs.
+writer, measure latency, recover from panics or reject unauthorized calls before the next handler runs.
 
 ```go
 package main
@@ -168,7 +168,7 @@ composable; a chain of ten responsibilities is a sign the logic belongs in a ded
 
 ## Parsing requests
 
-Read the method, URL, headers, query string, and body in that order. Query parameters are available through
+Read the method, URL, headers, query string and body in that order. Query parameters are available through
 `r.URL.Query()`. Form bodies require `ParseForm` or `ParseMultipartForm`. JSON bodies should be limited and decoded with a
 streaming decoder.
 
@@ -213,8 +213,8 @@ Write responses in a fixed order:
 2. call `w.WriteHeader(status)` if the default `200` is not correct;
 3. write the body.
 
-Calling `Write` before `WriteHeader` sends `200` immediately, and a later `WriteHeader` is ignored with a log message.
-`http.Error` sets `Content-Type: text/plain; charset=utf-8`, sets the status, and writes the message.
+Calling `Write` before `WriteHeader` sends `200` immediately and a later `WriteHeader` is ignored with a log message.
+`http.Error` sets `Content-Type: text/plain; charset=utf-8`, sets the status and writes the message.
 
 ```go
 package main
@@ -244,8 +244,8 @@ order-dependent and allows unrelated packages to register routes.
 
 ## Clients and timeouts
 
-`http.Get`, `http.Post`, and `http.DefaultClient` have **no timeout**. A stalled server can block a goroutine forever. Use
-an `http.Client` with a `Timeout`, and pass a context for per-request deadlines and cancellation.
+`http.Get`, `http.Post` and `http.DefaultClient` have **no timeout**. A stalled server can block a goroutine forever. Use
+an `http.Client` with a `Timeout` and pass a context for per-request deadlines and cancellation.
 
 ```go
 package main
@@ -307,12 +307,12 @@ func main() {
 ```
 
 Reuse one client per destination instead of creating one per request; each client owns a connection pool. If you need to
-tune pooling, set `Transport.MaxIdleConns`, `MaxIdleConnsPerHost`, and `IdleConnTimeout`. Always close response bodies,
+tune pooling, set `Transport.MaxIdleConns`, `MaxIdleConnsPerHost` and `IdleConnTimeout`. Always close response bodies,
 and drain them when you intend to reuse the connection.
 
 ## Graceful shutdown
 
-`Server.Shutdown` stops accepting new connections, waits for active requests to finish, and returns when they complete
+`Server.Shutdown` stops accepting new connections, waits for active requests to finish and returns when they complete
 or the shutdown context expires. It must run in place of `Close` for a clean exit.
 
 ```go
@@ -390,16 +390,16 @@ on every outbound call. A missing timeout is one of the most common causes of hu
 | Unbounded request bodies | Memory exhaustion | `http.MaxBytesReader` |
 | Creating a client per request | Loses connection pooling | Reuse clients |
 | Global default mux | Hidden coupling and test interference | Build an explicit mux |
-| No server timeouts | Slowloris and resource exhaustion | Set read, write, header, and idle timeouts |
+| No server timeouts | Slowloris and resource exhaustion | Set read, write, header and idle timeouts |
 | Calling `Close` instead of `Shutdown` | In-flight requests are dropped | Use `Shutdown` with a deadline |
 
 ## Best practices
 
-- Construct the mux, middleware, and server in `main` or a dedicated `newServer` function.
-- Set `ReadHeaderTimeout` at minimum; add read, write, and idle timeouts appropriate to the workload.
+- Construct the mux, middleware and server in `main` or a dedicated `newServer` function.
+- Set `ReadHeaderTimeout` at minimum; add read, write and idle timeouts appropriate to the workload.
 - Limit body sizes and validate content types before decoding.
 - Use request contexts for downstream calls and database queries.
-- Log method, path, status, and duration; avoid logging bodies and secrets.
+- Log method, path, status and duration; avoid logging bodies and secrets.
 - Return consistent JSON error shapes and appropriate status codes.
 - Shut down with a deadline and let in-flight requests complete.
 
@@ -407,7 +407,7 @@ on every outbound call. A missing timeout is one of the most common causes of hu
 
 <RelatedTopics
   links={[
-    { title: 'Net/URL', href: '/docs/standard-library/net-url', description: 'Parse, build, and resolve request URLs.' },
+    { title: 'Net/URL', href: '/docs/standard-library/net-url', description: 'Parse, build and resolve request URLs.' },
     { title: 'Encoding/JSON', href: '/docs/standard-library/encoding-json', description: 'Decode requests and encode responses.' },
     { title: 'Context', href: '/docs/standard-library/context', description: 'Deadlines and cancellation for outbound calls.' },
     { title: 'Log/Slog', href: '/docs/standard-library/log-slog', description: 'Structured request logging.' },
