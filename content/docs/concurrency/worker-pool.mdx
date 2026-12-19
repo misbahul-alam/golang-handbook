@@ -1,0 +1,376 @@
+---
+title: "Worker Pool"
+description: "Build bounded worker pools in Go with jobs and results channels, context cancellation, and graceful shutdown."
+---
+
+A worker pool limits how many tasks run concurrently by keeping a fixed set of worker goroutines that pull jobs
+from a shared queue. It is the standard way to process many items with controlled resource usage — connections,
+CPU, memory, or rate-limited APIs.
+
+## Overview
+
+The worker pool pattern has four parts:
+
+1. A **jobs channel** (or queue) that carries work items.
+2. A fixed number of **worker goroutines** that read from the jobs channel.
+3. A **results channel** (optional) that collects outcomes.
+4. Synchronization — a `sync.WaitGroup` or a closed results channel — to know when all work is done.
+
+```text
+producer ──▶ [ jobs chan ] ──▶ worker 1 ──▶ [ results chan ] ──▶ collector
+                           ├──▶ worker 2 ──▶
+                           └──▶ worker N ──▶
+```
+
+Bounded concurrency prevents a program from launching thousands of goroutines at once, exhausting file
+descriptors, or overwhelming a downstream service. Each worker lives for the lifetime of the pool, which also
+avoids the overhead of creating a goroutine per task.
+
+## Core concepts
+
+### Channel ownership
+
+The producer closes the `jobs` channel when no more work will be sent. Workers range over `jobs`, so closing is
+how they learn to exit. Workers never close the jobs channel — sending on a closed channel panics.
+
+### Closing results
+
+A common pattern is a dedicated goroutine that waits on the worker `WaitGroup` and then closes the `results`
+channel. Consumers can then `range` over results without knowing how many items to expect.
+
+```go
+go func() {
+	wg.Wait()
+	close(results)
+}()
+```
+
+### Backpressure
+
+An unbuffered `jobs` channel (or a small buffer) means the producer blocks when all workers are busy. This is
+the pool's concurrency limit at work. A very large buffer delays backpressure and can hide memory problems.
+
+### Cancellation
+
+Workers should respect a `context.Context`. Select on `ctx.Done()` while waiting for the next job so workers can
+exit promptly when the caller cancels.
+
+## Syntax and API
+
+| Concept | Idiom |
+| --- | --- |
+| Launch workers | `for range workerCount { go worker(ctx, jobs, results) }` (Go 1.22+ range over int) |
+| Send a job | `select { case jobs <- job: case <-ctx.Done(): return }` |
+| Receive jobs | `for job := range jobs { ... }` |
+| Close when done producing | `close(jobs)` by the producer only |
+| Wait for workers | `var wg sync.WaitGroup`; `wg.Add(workerCount)` before starting |
+| Collect results | `for result := range results { ... }` |
+
+## Practical examples
+
+### Basic worker pool
+
+This complete program computes squares of numbers using four workers.
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+func worker(id int, jobs <-chan int, results chan<- int, wg *sync.WaitGroup) {
+	defer wg.Done()
+	for job := range jobs {
+		// Simulate work that takes a varying amount of time.
+		time.Sleep(time.Duration(job%3) * 10 * time.Millisecond)
+		results <- job * job
+		fmt.Printf("worker %d finished job %d\n", id, job)
+	}
+}
+
+func main() {
+	const (
+		workerCount = 4
+		jobCount    = 10
+	)
+
+	jobs := make(chan int)
+	results := make(chan int)
+
+	var wg sync.WaitGroup
+	wg.Add(workerCount)
+	for id := 1; id <= workerCount; id++ {
+		go worker(id, jobs, results, &wg)
+	}
+
+	// Producer closes jobs once all work has been submitted.
+	go func() {
+		for j := 1; j <= jobCount; j++ {
+			jobs <- j
+		}
+		close(jobs)
+	}()
+
+	// A separate goroutine closes results after all workers finish.
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	sum := 0
+	for result := range results {
+		sum += result
+	}
+	fmt.Println("sum of squares:", sum)
+}
+```
+
+Key details:
+
+- `wg.Add(workerCount)` happens before launching goroutines, avoiding a race with `Wait`.
+- The producer goroutine owns `jobs` and closes it when done.
+- The closer goroutine waits for workers, then closes `results`; `main` drains results until closed.
+- No goroutine leaks: each worker exits when `jobs` is closed, and the producer and closer finish.
+
+### Pool with context cancellation and errors
+
+Real pools need to stop early on failure or timeout. This example processes tasks, collects the first error,
+and cancels the remaining work.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type job struct {
+	id  int
+	url string
+}
+
+type result struct {
+	job job
+	err error
+}
+
+func process(ctx context.Context, j job) error {
+	select {
+	case <-time.After(time.Duration(j.id) * 20 * time.Millisecond):
+		if j.id == 3 {
+			return fmt.Errorf("fetching %s: status 500", j.url)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	allJobs := []job{
+		{id: 1, url: "https://example.com/1"},
+		{id: 2, url: "https://example.com/2"},
+		{id: 3, url: "https://example.com/3"},
+		{id: 4, url: "https://example.com/4"},
+		{id: 5, url: "https://example.com/5"},
+	}
+
+	jobs := make(chan job)
+	results := make(chan result)
+
+	var wg sync.WaitGroup
+	const workerCount = 3
+	wg.Add(workerCount)
+	for range workerCount {
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				err := process(ctx, j)
+				select {
+				case results <- result{job: j, err: err}:
+				case <-ctx.Done():
+					return
+				}
+				if err != nil {
+					// Cancel all other workers on the first error.
+					cancel()
+					return
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for _, j := range allJobs {
+			select {
+			case jobs <- j:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	var firstErr error
+	completed := 0
+	for r := range results {
+		if r.err != nil {
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			continue
+		}
+		completed++
+		fmt.Printf("completed job %d (%s)\n", r.job.id, r.job.url)
+	}
+
+	fmt.Printf("completed: %d, first error: %v\n", completed, firstErr)
+	if firstErr != nil && !errors.Is(firstErr, context.Canceled) {
+		fmt.Println("finished with errors")
+	}
+}
+```
+
+Important: cancelled workers return without sending a result, but `wg.Done` still runs because it is deferred,
+so `results` is eventually closed and `main` never deadlocks. The producer also exits on `ctx.Done()`; it closes
+`jobs` via `defer`, allowing idle workers to drain and exit.
+
+### Reusable generic pool helper
+
+Go generics make a small typed pool helper possible without repeating channel plumbing.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync"
+)
+
+// Pool runs fn concurrently over items using at most workers goroutines.
+func Pool[T any](ctx context.Context, items []T, workers int, fn func(context.Context, T) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	jobs := make(chan T)
+	errCh := make(chan error, 1)
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				if err := fn(ctx, item); err != nil {
+					select {
+					case errCh <- err:
+						cancel()
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for _, item := range items {
+			select {
+			case jobs <- item:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	wg.Wait()
+	select {
+	case err := <-errCh:
+		return err
+	default:
+		return nil
+	}
+}
+
+func main() {
+	items := []int{1, 2, 3, 4, 5, 6}
+	err := Pool(context.Background(), items, 3, func(ctx context.Context, n int) error {
+		fmt.Println("processing", n)
+		return nil
+	})
+	fmt.Println("error:", err)
+}
+```
+
+`errCh` is buffered with capacity one so the first failing worker never blocks while cancelling.
+
+## Real-world use cases
+
+- **HTTP clients** — fetching many URLs while limiting open connections.
+- **Image or file processing** — CPU-heavy conversion with `GOMAXPROCS` workers.
+- **Database backfills** — batch updates with a bounded number of database connections.
+- **Message consumers** — a fixed number of handlers reading from a queue with controlled prefetch.
+- **Rate-limited API clients** — limiting concurrent requests to stay within quotas.
+
+## Common mistakes
+
+| Mistake | Consequence | Fix |
+| --- | --- | --- |
+| Adding to `WaitGroup` inside the worker | Race with `Wait` and possible negative counter panic | Call `Add` before starting the goroutine |
+| Closing `jobs` from a worker | Sending on closed channel panics | Only the producer closes `jobs` |
+| Not closing `results` | Consumers block forever in `range` | Close after `wg.Wait()` in a dedicated goroutine |
+| Unbuffered `results` with early return | Workers block on send and leak | Buffer with capacity one for error channels and always drain results |
+| Ignoring context cancellation | Shutdown hangs until every job finishes | `select` on `ctx.Done()` in send/receive paths |
+| Starting one goroutine per item | Unbounded memory and file descriptors | Use a fixed-size pool |
+| Passing `WaitGroup` by value | Copying a `sync.WaitGroup` breaks counting | Pass a pointer or capture the outer variable |
+
+### Deadlock example
+
+```go
+// Bug: unbuffered results channel and no receiver before waiting.
+results := make(chan int)
+go func() {
+	defer close(results)
+	results <- 42
+}()
+// Waiting for workers before reading results deadlocks.
+```
+
+Always consume results concurrently with production, or use a sufficiently buffer when you cannot.
+
+## Best practices
+
+- Size CPU-bound pools around `runtime.GOMAXPROCS(0)`; size I/O-bound pools by what the downstream can handle.
+- Give jobs and results ownership rules; document who closes each channel.
+- Use `context.Context` for cancellation and deadlines, and propagate it to every blocking operation.
+- Collect errors deliberately — first error cancels remaining work, or `errors.Join` accumulates all of them.
+- Keep the pool small and explicit; for complex orchestration, consider `errgroup` from `golang.org/x/sync`.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'How goroutines start, run, and exit.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Channel semantics and ownership rules.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Distribute work and merge results across goroutines.' }, { title: 'Pipeline', href: '/docs/concurrency/pipeline', description: 'Chain processing stages with channels.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Avoid the most frequent concurrency bugs.' }]} />
+
+## Official references
+
+- [Go by Example: Worker Pools](https://gobyexample.com/worker-pools)
+- [Effective Go: Concurrency](https://go.dev/doc/effective_go#concurrency)
+- [Go Blog: Pipelines and Cancellation](https://go.dev/blog/pipelines)
+- [Package context](https://pkg.go.dev/context)
+- [Package sync](https://pkg.go.dev/sync)

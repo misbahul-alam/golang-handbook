@@ -1,0 +1,289 @@
+---
+title: "Pipeline"
+description: "Chain concurrency stages with channels, handle cancellation and errors, and close channels correctly."
+---
+
+A pipeline is a series of stages that pass data through channels. Each stage receives values, transforms or
+filters them, and sends results to the next stage. Pipelines make data-flow concurrency explicit and composable.
+
+## Overview
+
+A pipeline stage is usually a function that:
+
+1. Takes one or more input channels.
+2. Starts a goroutine that reads from the inputs.
+3. Sends transformed values to a newly created output channel.
+4. Closes the output channel when the input is exhausted.
+
+```text
+generator ──▶ square ──▶ filter even ──▶ consumer
+   (chan)       (chan)        (chan)
+```
+
+Because each stage is a function over channels, stages can be reused, tested in isolation, and run with bounded
+concurrency by connecting multiple instances.
+
+## Core concepts
+
+### Generator
+
+A generator function produces values from a slice or other source and returns a receive-only channel. It closes
+the channel when it has emitted everything.
+
+### Stage ownership and closing
+
+Each stage **owns its output channel**. No other goroutine should close it. A stage closes its output when all
+its inputs are closed or when it is cancelled; downstream stages then see the closed channel and exit.
+
+### Cancellation
+
+Without cancellation, a pipeline leaks goroutines when a consumer stops reading (for example, on an error). Pass
+a `done` channel or `context.Context` through every send and receive:
+
+```go
+select {
+case out <- value:
+case <-ctx.Done():
+	return
+}
+```
+
+### Error propagation
+
+Channel pipelines do not carry errors implicitly. Common options:
+
+- Add an error field to the value type: `type result struct { value int; err error }`.
+- Send errors on a dedicated buffered error channel.
+- Use `context.CancelCauseFunc` (Go 1.20+) to stop all stages with a root cause.
+- For production orchestration, `errgroup` from `golang.org/x/sync` handles errors and cancellation.
+
+## Syntax and API
+
+| Stage type | Signature |
+| --- | --- |
+| Generator | `func gen(ctx context.Context, nums ...int) <-chan int` |
+| Transform | `func square(ctx context.Context, in <-chan int) <-chan int` |
+| Filter | `func onlyEven(ctx context.Context, in <-chan int) <-chan int` |
+| Sink | `for v := range ch { ... }` |
+
+## Practical examples
+
+### Complete pipeline: generate → square → filter
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func generate(ctx context.Context, nums ...int) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for _, n := range nums {
+			select {
+			case out <- n:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func square(ctx context.Context, in <-chan int) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for n := range in {
+			select {
+			case out <- n * n:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func onlyEven(ctx context.Context, in <-chan int) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for n := range in {
+			if n%2 != 0 {
+				continue
+			}
+			select {
+			case out <- n:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	nums := generate(ctx, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+	squares := square(ctx, nums)
+	evens := onlyEven(ctx, squares)
+
+	for v := range evens {
+		fmt.Println(v)
+	}
+}
+```
+
+Output: `4`, `16`, `36`, `64`, `100` — the squares of the even numbers, in order.
+
+### Early stop without leaking goroutines
+
+If the consumer stops early, the upstream stages must be cancelled; otherwise they block forever trying to send
+on an unbuffered channel.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func numbers(ctx context.Context) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for i := 1; ; i++ {
+			select {
+			case out <- i:
+			case <-ctx.Done():
+				fmt.Println("numbers stage stopped")
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ch := numbers(ctx)
+	for i := 0; i < 3; i++ {
+		fmt.Println("received", <-ch)
+	}
+	// Stop the generator; all blocked sends unblock via ctx.Done().
+	cancel()
+}
+```
+
+Calling `cancel` signals every stage that selects on `ctx.Done()` while sending or receiving. It is essential to
+call it even if the pipeline completes normally (`defer cancel()`), so no goroutine or timer is left behind.
+
+### Pipeline with error results
+
+When a stage can fail, send a struct containing both value and error, and cancel on the first error.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type parsed struct {
+	value int
+	err   error
+}
+
+func parseNumbers(ctx context.Context, input []string) <-chan parsed {
+	out := make(chan parsed)
+	go func() {
+		defer close(out)
+		for _, s := range input {
+			n, err := strconv.Atoi(strings.TrimSpace(s))
+			select {
+			case out <- parsed{value: n, err: err}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func main() {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	var sum int
+	var firstErr error
+
+	for r := range parseNumbers(ctx, []string{"10", "20", "oops", "40"}) {
+		if r.err != nil {
+			firstErr = fmt.Errorf("parse input: %w", r.err)
+			cancel(firstErr)
+			continue
+		}
+		sum += r.value
+	}
+
+	if firstErr != nil {
+		if errors.Is(context.Cause(ctx), firstErr) {
+			fmt.Println("pipeline cancelled:", firstErr)
+		}
+	}
+	fmt.Println("sum before error:", sum)
+}
+```
+
+The consumer keeps reading until the channel closes to avoid leaking the producer, while recording the first
+error and cancelling with a cause.
+
+## Real-world use cases
+
+- **ETL and log processing** — parse, enrich, filter, and batch records in stages.
+- **Image/media processing** — decode, resize, encode with stages on separate CPU budgets.
+- **Scraping and crawling** — fetch, parse, deduplicate, persist.
+- **Event streaming** — consume Kafka/RabbitMQ messages, transform, produce elsewhere.
+
+## Common mistakes
+
+- **Not closing output channels.** Downstream `range` loops never terminate.
+- **Closing an input channel from a downstream stage.** Only the producer of a channel should close it.
+- **Not selecting on `ctx.Done()` in sends.** A cancelled consumer leaves producers blocked forever.
+- **Ignoring errors to keep piping.** Send errors explicitly and cancel the whole pipeline on failure.
+- **Sharing one channel between multiple downstream stages without fan-out planning.** Values are distributed,
+  not broadcast; see [Fan-In and Fan-Out](/docs/concurrency/fan-in-fan-out).
+- **Forgetting `defer cancel()`.** Context timers and cancellation resources leak.
+
+## Best practices
+
+- Give every stage a `context.Context` as its first parameter.
+- Keep stages small and pure where possible; they become easy to unit test with buffered channels.
+- Use direction-typed channels (`<-chan T`, `chan<- T`) in signatures to document data flow.
+- Close channels only at the producing end, exactly once.
+- Prefer `context.WithCancelCause` when downstream needs the original error reason.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Channels', href: '/docs/concurrency/channels', description: 'Sending, receiving, and closing semantics.' }, { title: 'Fan-In and Fan-Out', href: '/docs/concurrency/fan-in-fan-out', description: 'Scale pipeline stages across multiple goroutines.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Reuse a fixed set of workers for queued jobs.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation, deadlines, and causes.' }, { title: 'Concurrency: Common Mistakes', href: '/docs/concurrency/common-mistakes', description: 'Leaks, deadlocks, and races to avoid.' }]} />
+
+## Official references
+
+- [Go Blog: Go Concurrency Patterns — Pipelines and Cancellation](https://go.dev/blog/pipelines)
+- [Go by Example: Channels](https://gobyexample.com/channels)
+- [Effective Go: Channels](https://go.dev/doc/effective_go#channels)
+- [Package context](https://pkg.go.dev/context)
+- [Go Concurrency Patterns (video)](https://go.dev/blog/concurrency-patterns)

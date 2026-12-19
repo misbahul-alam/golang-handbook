@@ -166,11 +166,11 @@ func (g Greeter) Greet() string {
 func main() {
 	g := Greeter{Name: "ada"}
 
-	greet := g.Greet            // method value: receiver bound
-	fmt.Println(greet())        // hello, ada
+	greet := g.Greet     // method value: receiver bound
+	fmt.Println(greet()) // hello, ada
 
-	expr := Greeter.Greet       // method expression: func(Greeter) string
-	fmt.Println(expr(g))        // hello, ada
+	expr := Greeter.Greet // method expression: func(Greeter) string
+	fmt.Println(expr(g))  // hello, ada
 
 	ptrExpr := (*Greeter).Greet // func(*Greeter) string
 	fmt.Println(ptrExpr(&g))    // hello, ada
@@ -198,7 +198,7 @@ func (p Point) String() string {
 
 func main() {
 	p := Point{X: 3, Y: 4}
-	fmt.Println(p)             // (3, 4) via Stringer
+	fmt.Println(p)              // (3, 4) via Stringer
 	fmt.Printf("%v %s\n", p, p) // (3, 4) (3, 4)
 }
 ```

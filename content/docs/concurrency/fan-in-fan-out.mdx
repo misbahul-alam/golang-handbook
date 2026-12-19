@@ -1,0 +1,327 @@
+---
+title: "Fan-In and Fan-Out"
+description: "Distribute work across multiple goroutines with fan-out, merge results with fan-in, and preserve safety and cancellation."
+---
+
+Fan-out and fan-in are complementary concurrency patterns. **Fan-out** distributes work from one source across
+multiple goroutines so it can be processed in parallel. **Fan-in** merges results from multiple goroutines back
+into a single channel. Together they form the backbone of many high-throughput Go programs.
+
+## Overview
+
+```text
+               ┌──▶ worker 1 ──┐
+producer ─▶ jobs├──▶ worker 2 ──┼──▶ merged results ──▶ consumer
+               └──▶ worker 3 ──┘
+     fan-out                    fan-in
+```
+
+- **Fan-out** — start N workers reading from the same channel. Each item is handled by exactly one worker.
+- **Fan-in** — start N producers and merge their outputs into one channel, usually with one goroutine per input
+  and a `sync.WaitGroup` that closes the merged channel when all inputs finish.
+
+Fan-in alone is useful when several independent producers generate data (for example, multiple API clients or
+sensors). Fan-out is useful when work is independent and can be parallelized.
+
+## Core concepts
+
+### Distribution semantics
+
+A channel delivers each value to **one** receiver. Fan-out therefore partitions work; it is not a broadcast. If
+every worker must see every value, each needs its own channel or you need a publish-subscribe mechanism.
+
+### Bounded fan-out
+
+Unbounded fan-out (one goroutine per item) can exhaust memory and file descriptors. Bound concurrency either by
+starting a fixed number of workers reading from a shared channel or by using a semaphore channel:
+
+```go
+sem := make(chan struct{}, 10)
+for _, item := range items {
+	sem <- struct{}{} // acquire
+	go func(item Item) {
+		defer func() { <-sem }() // release
+		process(item)
+	}(item)
+}
+```
+
+### Ownership and closing
+
+The fan-out source closes the shared input channel when no more work exists. Workers do not close it. For fan-in,
+each merge goroutine forwards from one input channel until it is closed; a coordinator waits for all forwarders
+and then closes the merged output channel.
+
+### Ordering
+
+Fan-in with multiple concurrent producers does not preserve global order. If order matters, attach sequence
+numbers and reorder downstream, or avoid concurrency for that stage.
+
+## Syntax and API
+
+| Operation | Pattern |
+| --- | --- |
+| Fan-out workers | `for range n { go worker(jobs, results) }` |
+| Fan-in merge | one goroutine per input `for v := range in { out <- v }` |
+| Close merged output | goroutine calls `wg.Wait(); close(out)` |
+| Cancel | `select` on `ctx.Done()` in every send/receive |
+
+## Practical examples
+
+### Fan-out: parallel processing with a fixed worker count
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync"
+)
+
+func fanOut(ctx context.Context, items []int, workers int, work func(int) int) <-chan int {
+	jobs := make(chan int)
+	results := make(chan int)
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				select {
+				case results <- work(item):
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for _, item := range items {
+			select {
+			case jobs <- item:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	return results
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	results := fanOut(ctx, []int{1, 2, 3, 4, 5, 6}, 3, func(n int) int {
+		return n * n
+	})
+
+	for r := range results {
+		fmt.Println(r)
+	}
+}
+```
+
+The output order is nondeterministic because workers race to send results. Each square appears exactly once.
+
+### Fan-in: merge multiple channels
+
+```go title="main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+// merge forwards all values from every input channel into one output channel.
+func merge[T any](inputs ...<-chan T) <-chan T {
+	out := make(chan T)
+
+	var wg sync.WaitGroup
+	wg.Add(len(inputs))
+	for _, in := range inputs {
+		go func(ch <-chan T) {
+			defer wg.Done()
+			for v := range ch {
+				out <- v
+			}
+		}(in)
+	}
+
+	go func() {
+		wg.Wait()
+		close(out)
+	}()
+
+	return out
+}
+
+func producer(name string, values ...string) <-chan string {
+	out := make(chan string)
+	go func() {
+		defer close(out)
+		for _, v := range values {
+			time.Sleep(10 * time.Millisecond)
+			out <- name + ":" + v
+		}
+	}()
+	return out
+}
+
+func main() {
+	a := producer("alpha", "one", "two", "three")
+	b := producer("beta", "four", "five")
+
+	for v := range merge(a, b) {
+		fmt.Println(v)
+	}
+}
+```
+
+`merge` accepts receive-only channels, starts one forwarder per input, and closes the output only after every
+input is exhausted and every forwarder has returned.
+
+### Combined fan-out/fan-in with context cancellation
+
+This example splits work across workers and merges their results, cancelling promptly when the caller stops
+reading. Error propagation is handled by a separate buffered channel.
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+)
+
+type result struct {
+	value int
+	err   error
+}
+
+func process(ctx context.Context, items []int, workers int) ([]int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	jobs := make(chan int)
+	merged := make(chan int)
+	errCh := make(chan error, workers)
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				if item < 0 {
+					select {
+					case errCh <- fmt.Errorf("negative item: %d", item):
+					default:
+					}
+					cancel()
+					return
+				}
+				select {
+				case merged <- item * 10:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for _, item := range items {
+			select {
+			case jobs <- item:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		wg.Wait()
+		close(merged)
+	}()
+
+	var out []int
+	for v := range merged {
+		out = append(out, v)
+	}
+
+	select {
+	case err := <-errCh:
+		return out, err
+	default:
+		return out, nil
+	}
+}
+
+func main() {
+	values, err := process(context.Background(), []int{1, 2, 3, 4}, 2)
+	fmt.Println("ok:", values, err)
+
+	values, err = process(context.Background(), []int{1, -2, 3}, 2)
+	fmt.Println("with bad input:", values, err)
+
+	if errors.Is(err, context.Canceled) {
+		fmt.Println("cancelled")
+	}
+}
+```
+
+Notice that the result channel is still drained until closed, even after cancellation. This lets every worker
+exit and avoids goroutine leaks; the final error is then read from the buffered error channel.
+
+## Real-world use cases
+
+- **Parallel HTTP requests** — fan out requests to N workers, fan in responses for aggregation.
+- **Search aggregation** — query multiple backends concurrently and merge ranked results.
+- **Map-reduce style processing** — distribute chunks to workers, merge partial counts.
+- **Log/metrics collection** — merge events from multiple producers into a single stream processor.
+- **Multi-source data ingestion** — combine files, queues, or feeds into one pipeline.
+
+## Common mistakes
+
+- **Assuming fan-out broadcasts.** Each value goes to one receiver only.
+- **Unbounded goroutines.** Always cap concurrency for I/O-bound work or protect memory.
+- **Forgetting to close merged output.** Consumers hang forever waiting for more values.
+- **Sharing a `sync.WaitGroup` incorrectly.** Pass a pointer or capture it; never copy after use.
+- **Returning early from a merge loop.** If you abandon reading before channels close, upstream goroutines block
+  on send. Cancel through a context and/or drain.
+- **Depending on output order.** Fan-in from concurrent producers is unordered by design.
+
+## Best practices
+
+- Pair fan-out with explicit cancellation and drain results until the merged channel closes.
+- Keep worker counts configurable and tuned to CPU or downstream limits.
+- Use `context.WithCancelCause` so cancellation reasons survive to the caller.
+- Prefer `golang.org/x/sync/errgroup` for simple parallel tasks with errors; use channels when streaming data.
+- Write tests with `go test -race` to catch shared-state bugs.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Channels', href: '/docs/concurrency/channels', description: 'Core channel semantics and closing rules.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Bounded job processing with a fixed worker set.' }, { title: 'Pipeline', href: '/docs/concurrency/pipeline', description: 'Chain stages that transform streams of values.' }, { title: 'Select', href: '/docs/concurrency/select', description: 'Multiplex channels and handle cancellation.' }, { title: 'WaitGroups', href: '/docs/concurrency/waitgroups', description: 'Wait for a collection of goroutines to finish.' }]} />
+
+## Official references
+
+- [Go Blog: Go Concurrency Patterns — Fan-out, Fan-in](https://go.dev/blog/pipelines)
+- [Go by Example: Channels](https://gobyexample.com/channels)
+- [Go Concurrency Patterns (video)](https://go.dev/blog/concurrency-patterns)
+- [Effective Go: Concurrency](https://go.dev/doc/effective_go#concurrency)
+- [Package sync](https://pkg.go.dev/sync)

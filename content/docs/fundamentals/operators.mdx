@@ -228,8 +228,9 @@ func main() {
 	var n uint = 3
 	fmt.Println(1 << n)
 
-	var count int = -1
-	// fmt.Println(1 << count) // panic: negative shift amount
+	// A negative runtime shift count panics:
+	// var neg int = -1
+	// fmt.Println(1 << neg)
 }
 ```
 
@@ -300,9 +301,9 @@ package main
 import "fmt"
 
 func main() {
-	fmt.Println(2 + 3*4)     // 14
-	fmt.Println((2 + 3) * 4) // 20
-	fmt.Println(1<<2 + 1)    // 5: (1 << 2) + 1
+	fmt.Println(2 + 3*4)      // 14
+	fmt.Println((2 + 3) * 4)  // 20
+	fmt.Println(1<<2 + 1)     // 5: (1 << 2) + 1
 	fmt.Println(1 << (2 + 1)) // 8
 }
 ```

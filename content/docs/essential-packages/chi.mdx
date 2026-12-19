@@ -319,7 +319,7 @@ func registerRoutes(r chi.Router) {
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
 	})
 
-	r.With(middleware.Timeout(2 * time.Second)).Post("/reports", func(w http.ResponseWriter, req *http.Request) {
+	r.With(middleware.Timeout(2*time.Second)).Post("/reports", func(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
 	})
 

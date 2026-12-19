@@ -8,11 +8,11 @@ A slice is a lightweight view into a contiguous array. It is Go's primary sequen
 ## Overview
 
 ```go
-var s []int                    // nil slice
-t := []int{1, 2, 3}            // literal, len=3 cap=3
-u := make([]int, 2, 8)         // len=2 cap=8, zeroed
-v := make([]int, 0)            // non-nil, len=0 cap=0
-w := t[1:]                     // shares t's backing array
+var s []int            // nil slice
+t := []int{1, 2, 3}    // literal, len=3 cap=3
+u := make([]int, 2, 8) // len=2 cap=8, zeroed
+v := make([]int, 0)    // non-nil, len=0 cap=0
+w := t[1:]             // shares t's backing array
 ```
 
 A slice value contains three words: a pointer to the first element, the length (number of visible elements), and the capacity (number of elements from that pointer to the end of the backing array). Copying a slice copies those three words; the data is shared.
@@ -70,11 +70,11 @@ func main() {
 	s = append(s, 1, 2)
 	fmt.Println(len(s), cap(s)) // 2 2
 
-	s = append(s, 3) // capacity exceeded, new array allocated
+	s = append(s, 3)            // capacity exceeded, new array allocated
 	fmt.Println(len(s), cap(s)) // 3 4 (in current implementations)
 
 	dst := make([]int, len(s))
-	n := copy(dst, s) // copies min(len(dst), len(src)) elements
+	n := copy(dst, s)   // copies min(len(dst), len(src)) elements
 	fmt.Println(n, dst) // 3 [1 2 3]
 }
 ```
@@ -126,7 +126,7 @@ import (
 func main() {
 	data := []int{1, 2, 3, 4, 5}
 
-	safe := data[0:2:2] // len=2 cap=2
+	safe := data[0:2:2]     // len=2 cap=2
 	safe = append(safe, 99) // must allocate, data untouched
 	fmt.Println(data)       // [1 2 3 4 5]
 	fmt.Println(safe)       // [1 2 99]

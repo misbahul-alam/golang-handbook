@@ -29,12 +29,12 @@ Tags control the key name and options:
 
 ```go
 type Account struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	Email     string `json:"email,omitempty"`
-	Password  string `json:"-"`
-	Balance   int64  `json:"balance,string"`
-	Internal  string `json:"internal,omitempty"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email,omitempty"`
+	Password string `json:"-"`
+	Balance  int64  `json:"balance,string"`
+	Internal string `json:"internal,omitempty"`
 }
 ```
 

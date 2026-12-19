@@ -30,9 +30,9 @@ import (
 
 func main() {
 	timeout := 1500 * time.Millisecond
-	fmt.Println(timeout)                 // 1.5s
-	fmt.Println(timeout.Milliseconds())  // 1500
-	fmt.Println(timeout.Seconds())       // 1.5
+	fmt.Println(timeout)                    // 1.5s
+	fmt.Println(timeout.Milliseconds())     // 1500
+	fmt.Println(timeout.Seconds())          // 1.5
 	fmt.Println(timeout.Round(time.Second)) // 2s
 
 	start := time.Now()

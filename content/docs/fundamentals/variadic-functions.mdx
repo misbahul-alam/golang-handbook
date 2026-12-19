@@ -50,8 +50,8 @@ func describe(names ...string) {
 }
 
 func main() {
-	describe()         // len=0 nil=true
-	describe("Ada")    // len=1 nil=false
+	describe()      // len=0 nil=true
+	describe("Ada") // len=1 nil=false
 	empty := []string{}
 	describe(empty...) // len=0 nil=false
 }
@@ -89,12 +89,12 @@ func maxOf(first int, rest ...int) int {
 }
 
 func main() {
-	fmt.Println(sum(1, 2, 3))        // 6
-	fmt.Println(sum())               // 0
-	fmt.Println(maxOf(4, 9, 2, 7))   // 9
+	fmt.Println(sum(1, 2, 3))      // 6
+	fmt.Println(sum())             // 0
+	fmt.Println(maxOf(4, 9, 2, 7)) // 9
 
 	values := []int{10, 20, 30}
-	fmt.Println(sum(values...))      // 60
+	fmt.Println(sum(values...)) // 60
 }
 ```
 

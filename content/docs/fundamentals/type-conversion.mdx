@@ -45,8 +45,12 @@ func main() {
 	fmt.Println(byte(i)) // 44: 300 mod 256
 
 	var f float64 = 3.99
-	fmt.Println(int(f))    // 3: truncates toward zero
-	fmt.Println(int(-3.99)) // -3
+	fmt.Println(int(f)) // 3: truncates toward zero
+
+	// Negative float constants cannot be converted directly to int;
+	// assign to a variable first.
+	neg := -3.99
+	fmt.Println(int(neg)) // -3
 
 	var u uint = 5
 	fmt.Println(int(u) - 10) // -5

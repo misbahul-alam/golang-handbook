@@ -224,7 +224,7 @@ func main() {
 
 	time.Sleep(25 * time.Millisecond)
 	close(done) // request shutdown while the producer is still working
-	<-finished // wait for the consumer to exit before returning
+	<-finished  // wait for the consumer to exit before returning
 }
 ```
 

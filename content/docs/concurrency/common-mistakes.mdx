@@ -1,0 +1,437 @@
+---
+title: "Concurrency Common Mistakes"
+description: "The most frequent Go concurrency bugs — loop capture, leaks, deadlocks, races, and misuse of channels, mutexes, WaitGroups, and context."
+---
+
+Most Go concurrency bugs fall into a small set of patterns. Learning to recognize them prevents data races,
+goroutine leaks, deadlocks, and panics. This page lists each mistake with a wrong example and the idiomatic fix.
+
+## Overview
+
+Go makes concurrency approachable, but it is not automatic. Goroutines are cheap and easy to start, which also
+makes it easy to leak them. Channels and mutexes are safe primitives, but misuse produces races and deadlocks.
+Use `go test -race`, `go vet`, and careful ownership rules to catch issues early.
+
+## 1. Loop variable capture
+
+Before Go 1.22, all iterations of a `for` loop shared one loop variable, so a closure or goroutine that captured
+it often saw the final value. Go 1.22 changed `for` loops (including `for range`) so each iteration gets its own
+variable.
+
+```go
+// Works correctly in Go 1.22+, buggy in older Go versions.
+for i := 0; i < 3; i++ {
+	go func() {
+		fmt.Println(i)
+	}()
+}
+```
+
+For code that must support older Go versions, or when capturing any variable that changes outside the loop,
+pass a copy explicitly:
+
+```go
+for i := 0; i < 3; i++ {
+	go func(n int) {
+		fmt.Println(n)
+	}(i)
+}
+```
+
+The same applies to `for range` over slices, maps, and channels.
+
+## 2. Goroutine leaks
+
+A goroutine never exits if it blocks forever on a channel send or receive. The runtime cannot garbage-collect a
+goroutine that is still blocked.
+
+```go
+// Bug: unbuffered channel with no receiver — this goroutine blocks forever.
+func doWork() {
+	result := make(chan int)
+	go func() {
+		result <- 42
+	}()
+	// Function returns without reading result.
+}
+```
+
+Fixes:
+
+- Receive from the channel before returning.
+- Use a buffered channel sized for the sends (only when all sends are guaranteed to fit).
+- Pass a `context.Context` and `select` on `ctx.Done()`.
+
+```go
+func doWork(ctx context.Context) (int, error) {
+	result := make(chan int)
+
+	go func() {
+		select {
+		case result <- compute():
+		case <-ctx.Done():
+		}
+	}()
+
+	select {
+	case v := <-result:
+		return v, nil
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
+}
+
+func compute() int { return 42 }
+```
+
+## 3. Deadlock with unbuffered channels
+
+An unbuffered channel send blocks until another goroutine receives, and vice versa. If the same goroutine tries
+to both send and receive sequentially, the program deadlocks.
+
+```go
+// Bug: main sends on an unbuffered channel with no receiver.
+func main() {
+	ch := make(chan int)
+	ch <- 1
+	fmt.Println(<-ch) // never reached
+}
+```
+
+Start the receiver first, use a goroutine, or use a buffered channel with capacity 1:
+
+```go
+func main() {
+	ch := make(chan int, 1) // buffer holds one value
+	ch <- 1
+	fmt.Println(<-ch)
+}
+```
+
+## 4. Closing channels from the wrong side
+
+Only the sender should close a channel. Closing from the receiver, or closing twice, panics; sending on a
+closed channel also panics.
+
+```go
+// Bug: receiver closes the channel while a sender may still send.
+func consume(ch chan int) {
+	for v := range ch {
+		if v > 10 {
+			close(ch) // panic if the producer sends again
+		}
+	}
+}
+```
+
+Instead, signal the producer to stop with a context or a `done` channel and let the producer close its own
+channel:
+
+```go
+func produce(ctx context.Context, ch chan<- int) {
+	defer close(ch)
+	for i := 0; ; i++ {
+		select {
+		case ch <- i:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+```
+
+Do not close a channel to signal "no more results" from a receiver; use a `done` channel or context
+cancellation instead. Also remember that `close` is only for signaling completion, not "poison pill" values.
+
+## 5. Nil channel operations block forever
+
+Sends and receives on a nil channel block indefinitely. This is useful intentionally in `select` to disable a
+case, but accidental nil channels cause deadlocks.
+
+```go
+var ch chan int // nil
+
+go func() {
+	ch <- 1 // blocks forever; leak
+}()
+```
+
+Initialize channels with `make`:
+
+```go
+ch := make(chan int)
+```
+
+## 6. Copying and double-locking a Mutex
+
+A `sync.Mutex` must not be copied after first use. Passing it by value, storing it in a slice, or returning it by
+value breaks mutual exclusion.
+
+```go
+// Bug: copying a mutex means each call locks a different mutex.
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c Counter) Add() {
+	c.mu.Lock() // locks a copy
+	c.n++
+}
+```
+
+Use pointer receivers and keep the mutex as an unexported named field (avoid embedding where callers could copy
+or misuse it):
+
+```go
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *Counter) Add() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+```
+
+`go vet` reports copying locks, which catches many of these bugs.
+
+## 7. Unprotected shared data races
+
+Maps and slices are not safe for concurrent writes. Even simple increments race without synchronization.
+
+```go
+// Bug: race on both the map and the WaitGroup-adjacent counter.
+func main() {
+	m := map[int]int{}
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			m[n] = n * 2 // concurrent map writes panic or corrupt data
+		}(i)
+	}
+	wg.Wait()
+}
+```
+
+Protect shared state with a mutex, use `sync.Map` for specific cache-like workloads, or communicate through
+channels:
+
+```go
+func main() {
+	m := map[int]int{}
+	var mu sync.Mutex
+
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			mu.Lock()
+			m[n] = n * 2
+			mu.Unlock()
+		}(i)
+	}
+	wg.Wait()
+}
+```
+
+Run `go test -race ./...` to detect races during tests.
+
+## 8. WaitGroup misuse
+
+- Call `wg.Add(n)` **before** starting the goroutines that call `wg.Done()`.
+- Do not call `Add` concurrently with `Wait` when the counter is zero.
+- Pass `*sync.WaitGroup` to helpers; copying is a bug.
+
+```go
+// Bug: Add happens inside the goroutine; Wait may return before the goroutine starts.
+var wg sync.WaitGroup
+for _, item := range items {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		process(item)
+	}()
+}
+wg.Wait()
+```
+
+In modern Go passing `item` directly is safe due to per-iteration variables; in older versions, pass it as an
+argument.
+
+## 9. Thundering defaults and busy loops in select
+
+A `select` with a `default` case never blocks. Inside a loop, it can burn CPU:
+
+```go
+// Bug: busy loop when no channel is ready.
+for {
+	select {
+	case v := <-ch:
+		fmt.Println(v)
+	default:
+		// spin at 100% CPU
+	}
+}
+```
+
+Use a blocking select with a timeout when polling is needed:
+
+```go
+for {
+	select {
+	case v := <-ch:
+		fmt.Println(v)
+	case <-time.After(100 * time.Millisecond):
+		// do periodic work
+	}
+}
+```
+
+Note: `time.After` in a hot loop creates lots of timers; prefer `time.NewTimer` and reset it, or `time.Tick`
+when the loop is long-lived and the ticker is stopped at exit.
+
+## 10. time.After in long-running loops
+
+`time.After(d)` allocates a timer that cannot be garbage-collected until it fires. In high-frequency loops,
+this leaks memory until timers expire.
+
+```go
+// Can allocate many timers under load.
+select {
+case <-work:
+case <-time.After(5 * time.Second):
+}
+```
+
+For repeated operations, create one timer and reset it:
+
+```go
+timer := time.NewTimer(5 * time.Second)
+defer timer.Stop()
+
+for {
+	select {
+	case <-work:
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(5 * time.Second)
+	case <-timer.C:
+		// timeout handling
+	}
+}
+```
+
+In Go 1.23+, `time.After` timers are collected even when their channel is not received, but explicit timers are
+still clearer and avoid surprising behavior across versions.
+
+## 11. Ignoring context cancellation
+
+Code that accepts a `context.Context` but uses blocking calls that ignore it will not stop when the caller
+cancels.
+
+```go
+func handler(ctx context.Context) error {
+	// Bug: neither the HTTP request nor the sleep observes ctx.
+	resp, err := http.Get("https://example.com/slow")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	time.Sleep(10 * time.Second)
+	return nil
+}
+```
+
+Use context-aware APIs:
+
+```go
+func handler(ctx context.Context, client *http.Client) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/slow", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+```
+
+## 12. Unbounded goroutine creation
+
+Launching a goroutine for every item works for small inputs and collapses under load: memory, open sockets, and
+scheduler pressure grow without bound.
+
+```go
+// Bug: 100,000 concurrent requests at once.
+for _, url := range urls {
+	go fetch(url)
+}
+```
+
+Use a worker pool or semaphore to bound concurrency. See [Worker Pool](/docs/concurrency/worker-pool).
+
+## 13. Mutex not unlocked on early return
+
+Missing `Unlock` on an error path leaves the lock held and causes deadlocks later.
+
+```go
+func (s *Store) Save(v Value) error {
+	s.mu.Lock()
+	if err := validate(v); err != nil {
+		return err // mutex still locked
+	}
+	s.data = append(s.data, v)
+	s.mu.Unlock()
+	return nil
+}
+```
+
+Use `defer s.mu.Unlock()` immediately after a successful `Lock`. Avoid holding a lock while performing I/O or
+calling untrusted code (callbacks) — that serializes the whole system and risks re-entrant deadlocks.
+
+## Quick reference
+
+| Mistake | Symptom | Tool / Fix |
+| --- | --- | --- |
+| Loop variable capture | All goroutines print same value | Go 1.22+ or pass as argument |
+| Goroutine leak | Memory grows, runtime.NumGoroutine rises | Context cancellation, drain channels |
+| Sending on closed channel | Panic | Only sender closes; once |
+| Concurrent map writes | Fatal error / race | Mutex, channels, or sync.Map |
+| Copying mutex | Race detector warns | Pointer receivers, `go vet` |
+| Wrong WaitGroup order | Premature exit or panic | `Add` before `go` |
+| Ignored context | Slow shutdown, request pile-up | Context-aware APIs |
+| Unbounded `go` | Resource exhaustion | Worker pool / semaphore |
+
+## Best practices
+
+- Run `go test -race ./...` and `go vet ./...` in CI on every concurrent package.
+- Document who closes each channel and who owns each shared value.
+- Every goroutine should have a clear exit condition tied to cancellation or channel closure.
+- Prefer the simplest primitive: a mutex is often clearer than a complex channel choreography.
+- Keep critical sections short; never block on I/O while holding a lock.
+
+## Related topics
+
+<RelatedTopics links={[{ title: 'Goroutines', href: '/docs/concurrency/goroutines', description: 'Lifecycle, leaks, and scheduling basics.' }, { title: 'Channels', href: '/docs/concurrency/channels', description: 'Closing semantics and ownership rules.' }, { title: 'Mutex', href: '/docs/concurrency/mutex', description: 'Protecting shared state correctly.' }, { title: 'WaitGroups', href: '/docs/concurrency/waitgroups', description: 'Correct Add/Done/Wait usage.' }, { title: 'Context', href: '/docs/concurrency/context', description: 'Cancellation and deadlines for concurrent work.' }, { title: 'Worker Pool', href: '/docs/concurrency/worker-pool', description: 'Bound concurrency with a fixed worker set.' }]} />
+
+## Official references
+
+- [Go Blog: Loopvar experiment (Go 1.22 loop semantics)](https://go.dev/blog/loopvar-preview)
+- [Go Memory Model](https://go.dev/ref/mem)
+- [Effective Go: Concurrency](https://go.dev/doc/effective_go#concurrency)
+- [Data Race Detector](https://go.dev/doc/articles/race_detector)
+- [Go by Example: Mutexes](https://gobyexample.com/mutexes)
+- [Go by Example: Worker Pools](https://gobyexample.com/worker-pools)

@@ -83,10 +83,10 @@ values explicitly is the clearest way to snapshot state, and it stays correct re
 Other valid forms:
 
 ```go
-go doWork()                 // direct function call
-go func() { /* ... */ }()   // anonymous function, invoked immediately
-go wg.Done()                // method value
-go obj.Refresh(ctx)         // method call with arguments
+go doWork()               // direct function call
+go func() { /* ... */ }() // anonymous function, invoked immediately
+go wg.Done()              // method value
+go obj.Refresh(ctx)       // method call with arguments
 ```
 
 A goroutine cannot return a value to the caller. If you need a result, send it over a channel or capture it into a

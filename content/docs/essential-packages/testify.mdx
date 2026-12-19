@@ -147,9 +147,9 @@ type Store struct {
 
 func NewStore() *Store { return &Store{data: map[string]string{}} }
 
-func (s *Store) Put(k, v string) { s.data[k] = v }
+func (s *Store) Put(k, v string)     { s.data[k] = v }
 func (s *Store) Get(k string) string { return s.data[k] }
-func (s *Store) Clear() { s.data = map[string]string{} }
+func (s *Store) Clear()              { s.data = map[string]string{} }
 
 type StoreSuite struct {
 	suite.Suite

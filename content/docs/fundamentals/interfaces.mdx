@@ -105,7 +105,7 @@ func main() {
 	s, ok := x.(string) // safe form: ok reports success
 	fmt.Println(s, ok)  // hello true
 
-	n, ok := x.(int) // n is the zero value, ok is false
+	n, ok := x.(int)   // n is the zero value, ok is false
 	fmt.Println(n, ok) // 0 false
 }
 ```

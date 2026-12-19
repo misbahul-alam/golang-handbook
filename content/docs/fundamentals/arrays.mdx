@@ -10,8 +10,8 @@ An array is a numbered sequence of elements of a single type with a length fixed
 The length is part of the type, so `[3]int` and `[4]int` are different types and cannot be assigned to each other. Arrays are declared with the length before the element type:
 
 ```go
-var a [3]int              // [0 0 0]
-var grid [2][3]float64    // 2 rows, 3 columns
+var a [3]int           // [0 0 0]
+var grid [2][3]float64 // 2 rows, 3 columns
 
 b := [3]string{"a", "b", "c"}
 c := [...]int{1, 2, 3, 4} // length inferred as 4
@@ -163,8 +163,8 @@ Slicing an array produces a slice that aliases the array's storage:
 
 ```go
 a := [4]int{1, 2, 3, 4}
-s := a[:]        // len=4 cap=4, shares memory with a
-s[0] = 100       // a[0] is now 100
+s := a[:]  // len=4 cap=4, shares memory with a
+s[0] = 100 // a[0] is now 100
 copyOf := append([]int(nil), a[:]...)
 ```
 

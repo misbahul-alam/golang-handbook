@@ -9,9 +9,9 @@ A pointer stores the memory address of a value. Go pointers are typed, garbage-c
 
 ```go
 x := 42
-p := &x    // p has type *int and points to x
+p := &x         // p has type *int and points to x
 fmt.Println(*p) // 42: dereference
-*p = 43    // modify x through p
+*p = 43         // modify x through p
 fmt.Println(x)  // 43
 ```
 

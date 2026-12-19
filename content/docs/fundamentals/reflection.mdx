@@ -13,8 +13,8 @@ The `reflect` package exposes two central types:
 - `reflect.Value` holds a value and allows reading or (when addressable) writing it.
 
 ```go
-t := reflect.TypeOf(x)   // dynamic type of x
-v := reflect.ValueOf(x)  // dynamic value of x
+t := reflect.TypeOf(x)  // dynamic type of x
+v := reflect.ValueOf(x) // dynamic value of x
 ```
 
 `TypeOf` and `ValueOf` take `any`, so passing a value boxes it into an interface. `ValueOf(nil)` returns an invalid `Value`; check with `IsValid()` before using it.
@@ -43,12 +43,12 @@ func main() {
 	t := reflect.TypeOf(u)
 	v := reflect.ValueOf(u)
 
-	fmt.Println(t.Name(), t.Kind())             // User struct
-	fmt.Println(v.Kind(), v.NumField())         // struct 2
+	fmt.Println(t.Name(), t.Kind())               // User struct
+	fmt.Println(v.Kind(), v.NumField())           // struct 2
 	fmt.Println(t.Field(0).Name, t.Field(0).Type) // Name string
 
 	c := Celsius(21.5)
-	fmt.Println(reflect.TypeOf(c))       // main.Celsius
+	fmt.Println(reflect.TypeOf(c))        // main.Celsius
 	fmt.Println(reflect.TypeOf(c).Kind()) // float64
 }
 ```
@@ -190,7 +190,7 @@ func main() {
 	p.Elem().FieldByName("Name").SetString("ada")
 	u := p.Interface().(*User)
 
-	fmt.Println(u.Name) // ada
+	fmt.Println(u.Name)   // ada
 	fmt.Printf("%T\n", u) // *main.User
 }
 ```
