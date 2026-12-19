@@ -225,9 +225,10 @@ The goroutine lifecycle is fully accounted for: three workers are added before l
 finish ranging. There is no race (channel operations and `WaitGroup` provide all ordering) and no deadlock because
 each unbuffered send has a receiver (main drains results concurrently).
 
-A subtle point: `wg.Wait()` is called in a separate goroutine here, not in `main`. That is deliberate; if `main` waited
-on `wg` before draining `results`, workers would block sending to `results`, `Done` would never run and `main` would
-block in `Wait`: a deadlock. Whoever waits must not be needed as a consumer by the goroutines it waits for.
+One detail to watch: `wg.Wait()` is called in a separate goroutine here, not in `main`. This is on purpose. If
+`main` waited on `wg` before draining `results`, workers would block sending to `results`, `Done` would never run and
+`main` would block in `Wait`, causing a deadlock. Whoever waits must not be needed as a consumer by the goroutines it
+waits for.
 
 ## Waiting with a timeout or cancellation
 

@@ -3,8 +3,8 @@ title: "Hello, World"
 description: "Write, run, build and understand your first Go program, step by step."
 ---
 
-This page builds a complete Go program from scratch, runs it, compiles it and explains every part. By the
-end you will understand how Go programs are structured and how to turn a file into a distributable binary.
+In this chapter you'll build a complete Go program from scratch, run it, compile it and go through every part.
+By the end you'll know how Go programs are structured and how to turn a file into a distributable binary.
 
 ## Overview
 
@@ -56,7 +56,7 @@ go run main.go
 Hello, World!
 ```
 
-`go run` compiles the program into a temporary binary and executes it. It is ideal during development.
+`go run` compiles the program into a temporary binary and executes it. It is great during development.
 
 ## Step 4: Initialize a module
 
@@ -192,7 +192,7 @@ func main() {
 
 Compiling this fails with `x declared and not used`, which catches dead code early.
 
-## Real-world use cases
+## Common uses
 
 - **CLI tools**: `main.go` parses flags and calls into internal packages.
 - **HTTP services**: `package main` wires dependencies and starts a server.
@@ -205,7 +205,7 @@ Compiling this fails with `x declared and not used`, which catches dead code ear
 | Naming the package something other than `main` | Executables require `package main` and `func main()` |
 | Using `go run main.go` with multiple files | Pass `go run .` or list all files; otherwise the other files are ignored |
 | Putting `package main` in a library folder | Libraries should use a descriptive package name |
-| Forgetting `go mod init` before adding imports | Creating a module enables dependency resolution |
+| Forgetting `go mod init` before adding imports | A module is needed for dependency resolution |
 | Calling `os.Exit` in a test or helper | It skips deferred cleanup; return errors instead |
 
 ## Best practices
@@ -216,7 +216,7 @@ Compiling this fails with `x declared and not used`, which catches dead code ear
 - Put the entry point in `cmd/<app>/main.go` once a repository contains multiple tools.
 - Run `go vet` and `go test` after every meaningful change.
 
-A slightly more production-friendly entry point:
+A simple entry point that works well in production:
 
 ```go
 package main

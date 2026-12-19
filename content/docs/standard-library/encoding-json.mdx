@@ -184,7 +184,7 @@ struct. `UnmarshalJSON` must handle `null` if the field can be null.
 
 ## Streaming with Encoder and Decoder
 
-`Encoder.Encode` writes one JSON value followed by a newline. `Decoder.Decode` reads one value at a time, which is ideal
+`Encoder.Encode` writes one JSON value followed by a newline. `Decoder.Decode` reads one value at a time, which works well
 for NDJSON logs, concatenated objects and HTTP bodies.
 
 ```go

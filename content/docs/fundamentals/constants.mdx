@@ -3,7 +3,7 @@ title: "Constants"
 description: "Use const declarations, untyped and typed constants, iota, constant expressions and compile-time evaluation in Go."
 ---
 
-Constants are immutable values known at compile time. Go's constant system is unusually expressive: untyped constants carry high precision until they are used in a typed context and `iota` makes it easy to define related enumerations. This page explains the rules and the idioms.
+Constants are immutable values known at compile time. Go's constant system is more flexible than most: untyped constants keep high precision until they are used in a typed context and `iota` makes it easy to define related enumerations. We'll go through the rules and the idioms.
 
 ## Overview
 
@@ -175,7 +175,7 @@ func main() {
 
 ## Constant expressions and compile-time evaluation
 
-Arithmetic, comparison, logical and bitwise operations between constants are evaluated at compile time. This enables array lengths, case labels and other places that require a constant.
+Arithmetic, comparison, logical and bitwise operations between constants are evaluated at compile time. This lets you use constants for array lengths, case labels and other places that need a constant value.
 
 ```go
 package main

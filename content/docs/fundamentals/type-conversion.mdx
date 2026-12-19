@@ -33,7 +33,7 @@ func main() {
 
 ## Numeric conversions
 
-Numeric conversions preserve the bit pattern as far as the destination width allows. Narrowing truncates the high bits, which for unsigned types means wrapping modulo a power of two and for signed types means two's complement reinterpretation.
+Numeric conversions preserve the bit pattern as far as the destination width can hold. Narrowing truncates the high bits, which for unsigned types means wrapping modulo a power of two and for signed types means two's complement reinterpretation.
 
 ```go
 package main

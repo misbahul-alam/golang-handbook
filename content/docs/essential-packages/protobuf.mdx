@@ -3,7 +3,7 @@ title: "Protocol Buffers"
 description: "Define proto3 messages and use the Go protobuf runtime for serialization, JSON mapping, well-known types and safe schema evolution."
 ---
 
-Protocol Buffers is a language-neutral, binary serialization format with a schema. In Go, the runtime lives in `google.golang.org/protobuf` and `protoc-gen-go` generates structs that implement `proto.Message`. This page covers proto3 syntax, the generated API, marshaling, JSON mapping, well-known types and the rules that keep a schema compatible as it evolves.
+Protocol Buffers is a language-neutral, binary serialization format with a schema. In Go, the runtime lives in `google.golang.org/protobuf` and `protoc-gen-go` generates structs that implement `proto.Message`. We'll cover proto3 syntax, the generated API, marshaling, JSON mapping, well-known types and the rules that keep a schema compatible as it evolves.
 
 <PackageCard
   name="Protocol Buffers for Go"
@@ -161,7 +161,7 @@ func decodeOrder(b []byte) (*orderv1.Order, error) {
 }
 ```
 
-`Deterministic` sorting matters when you hash or sign serialized bytes; it is slower, so do not enable it for ordinary transport. `DiscardUnknown` allows a reader to accept messages produced by a newer schema, at the cost of silently dropping data.
+`Deterministic` sorting matters when you hash or sign serialized bytes; it is slower, so do not enable it for ordinary transport. `DiscardUnknown` lets a reader accept messages produced by a newer schema, at the cost of silently dropping data.
 
 `proto.Marshal` returns bytes; the caller owns them. `proto.Unmarshal` reuses existing slices where possible, so do not retain a buffer after handing it to another message.
 

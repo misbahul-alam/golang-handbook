@@ -263,7 +263,7 @@ func main() {
 }
 ```
 
-A `Hook` runs when an event is emitted and can append fields or drop events. `zerolog.HookFunc` adapts a plain function to the interface. Sampling uses the same extension point: `logger.Sample(&zerolog.BasicSampler{N: 10})` keeps one in ten events and `BurstSampler` allows short bursts before sampling.
+A `Hook` runs when an event is emitted and can append fields or drop events. `zerolog.HookFunc` adapts a plain function to the interface. Sampling uses the same extension point: `logger.Sample(&zerolog.BasicSampler{N: 10})` keeps one in ten events and `BurstSampler` lets short bursts through before sampling.
 
 ## Production use cases
 
@@ -297,7 +297,7 @@ A `Hook` runs when an event is emitted and can append fields or drop events. `ze
 | Aspect | zerolog | zap | log/slog |
 | --- | --- | --- | --- |
 | API style | Chained event builder | Typed `zap.Field` arguments | `slog.Attr` and key-value pairs |
-| JSON performance | Excellent, low allocation | Excellent, low allocation | Good; depends on handler |
+| JSON performance | Great, low allocation | Great, low allocation | Good; depends on handler |
 | Console output | `ConsoleWriter` | `zapcore.ConsoleEncoder` | `slog.NewTextHandler` |
 | Test logger | `zerolog.New(&bytes.Buffer{})` | `go.uber.org/zap/zaptest/observer` | Custom handler |
 | Context coupling | `WithContext` / `Ctx` helper | None built in | Lightweight `*slog.Logger` helpers |

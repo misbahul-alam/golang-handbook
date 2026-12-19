@@ -242,7 +242,7 @@ func TestChangeEmailStopsOnStoreError(t *testing.T) {
 }
 ```
 
-The second test demonstrates strictness: because only `Get` is expected, calling `Save` would be an unexpected call and fail. That is often exactly what you want to assert: a failed lookup must not trigger a write.
+The second test shows strictness: because only `Get` is expected, calling `Save` would be an unexpected call and fail. That is often exactly what you want to assert: a failed lookup must not trigger a write.
 
 ### Ordering with InOrder
 

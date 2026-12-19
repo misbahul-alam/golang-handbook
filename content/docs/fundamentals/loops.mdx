@@ -1,9 +1,9 @@
 ---
 title: "Loops"
-description: "Master Go for loops, including three-clause, condition-only, infinite and range loops over slices, maps, strings, channels and integers."
+description: "Learn Go for loops: three-clause, condition-only, infinite and range loops over slices, maps, strings, channels and integers."
 ---
 
-Go has a single looping construct, `for`, which covers counting loops, while-style loops, infinite loops and iteration over collections. There is no `while` or `do-while`. This page covers every form, the label statements and the loop-variable semantics that changed in Go 1.22.
+Go has a single looping construct, `for`, which covers counting loops, while-style loops, infinite loops and iteration over collections. There is no `while` or `do-while`. We'll cover every form, the label statements and the loop-variable rules that changed in Go 1.22.
 
 ## Overview
 
@@ -239,7 +239,7 @@ This replaces the common `for i := 0; i < n; i++` when the index is the only thi
 
 ### Iterators
 
-Since Go 1.23, `range` also accepts certain functions with the signature `func(func(K) bool)` or `func(func(K, V) bool)`, known as range-over-func. The `iter` package provides `iter.Seq` and `iter.Seq2` types for this pattern.
+Since Go 1.23, `range` also accepts certain functions with the signature `func(func(K) bool)` or `func(func(K, V) bool)`, known as range-over-func. The `iter` package has `iter.Seq` and `iter.Seq2` types for this pattern.
 
 ## break, continue and labels
 

@@ -153,7 +153,7 @@ lock boundary unless you copy.
 | Single integer counter or flag | `sync/atomic` | Lock-free and simpler |
 | Read-mostly data that is replaced wholesale and rarely updated | `atomic.Pointer[T]` snapshot | Readers load a pointer without any lock |
 
-The performance argument for `RWMutex` is subtle. It maintains a reader count with atomic operations and wakes
+The performance case for `RWMutex` is not obvious. It keeps a reader count with atomic operations and wakes
 waiters in a more complex way than `Mutex`; under contention both forms suffer cache-line bouncing. On a single core or
 when critical sections are tiny, the extra overhead usually makes `RWMutex` slower even for read-heavy mixes. Whether
 it helps depends on critical-section duration, read/write ratio and core count, which is exactly what a benchmark

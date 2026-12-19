@@ -3,13 +3,13 @@ title: "Atomic Operations"
 description: "Lock-free synchronization with sync/atomic: typed counters, flags and pointers, CompareAndSwap loops, atomic.Value and when to prefer a mutex."
 ---
 
-The `sync/atomic` package provides low-level, lock-free operations on individual variables: load, store, add, swap and
+The `sync/atomic` package gives you low-level, lock-free operations on individual variables: load, store, add, swap and
 compare-and-swap. They are the right tool for a single counter, flag or immutable pointer that many goroutines access.
 For anything involving multiple fields or composite invariants, a mutex is clearer and safer.
 
 ## Overview
 
-Modern Go (1.19+) provides **typed atomic values** such as `atomic.Int64`, `atomic.Bool` and `atomic.Pointer[T]`.
+Modern Go (1.19+) has **typed atomic values** such as `atomic.Int64`, `atomic.Bool` and `atomic.Pointer[T]`.
 Their zero value is usable, the element is stored inside the struct and methods perform the atomic operations. Older
 free functions (`atomic.AddInt64`, `atomic.LoadUint32` and so on) still exist, but the typed forms are type-safe,
 handle alignment and read more cleanly.
@@ -203,7 +203,7 @@ fresh struct. If the writer mutated fields of an already published struct while 
 would flag those field accesses: the atomic pointer protects the pointer value, not the pointed-to memory. Readers
 must also treat the loaded `*Config` as read-only.
 
-This copy-on-write pattern is an excellent fit for configuration, feature flags, lookup tables and routing tables
+This copy-on-write pattern is a great fit for configuration, feature flags, lookup tables and routing tables
 that change rarely and are read by many goroutines. It also avoids the writer-priority blocking of an `RWMutex`:
 readers never block.
 

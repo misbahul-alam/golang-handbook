@@ -301,7 +301,7 @@ Gin exposes a `binding.Validator` interface. You can set `binding.Validator.Engi
 - **Create one validator at startup.** `New()` allocates internal caches; creating it per request wastes work. Register rules once before serving traffic.
 - **Use JSON tag names in errors.** `RegisterTagNameFunc` makes messages match the API contract.
 - **Prefer explicit custom rules over regex strings in tags.** Rules are testable, reusable and produce a stable tag name in errors.
-- **Remember zero values.** `required` rejects `0`, `false` and `""`, so an optional boolean or numeric field needs `omitempty` plus a pointer if "unset" matters.
+- **Watch the zero values.** `required` rejects `0`, `false` and `""`, so an optional boolean or numeric field needs `omitempty` plus a pointer if "unset" matters.
 - **Do not rely on validation for security.** Length and format checks complement escaping, authorisation and database constraints; they do not replace them.
 - **Translate at the edge.** For human-readable messages, use the `universal-translator` package with the bundled locale translations and map `FieldError` to those translations in one place.
 

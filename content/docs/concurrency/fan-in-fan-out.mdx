@@ -27,7 +27,7 @@ sensors). Fan-out is useful when work is independent and can be parallelized.
 
 ### Distribution semantics
 
-A channel delivers each value to **one** receiver. Fan-out therefore partitions work; it is not a broadcast. If
+A channel delivers each value to **one** receiver. So fan-out splits up the work. It is not a broadcast. If
 every worker must see every value, each needs its own channel or you need a publish-subscribe mechanism.
 
 ### Bounded fan-out
@@ -288,7 +288,7 @@ func main() {
 Notice that the result channel is still drained until closed, even after cancellation. This lets every worker
 exit and avoids goroutine leaks; the final error is then read from the buffered error channel.
 
-## Real-world use cases
+## Common uses
 
 - **Parallel HTTP requests**: fan out requests to N workers, fan in responses for aggregation.
 - **Search aggregation**: query multiple backends concurrently and merge ranked results.

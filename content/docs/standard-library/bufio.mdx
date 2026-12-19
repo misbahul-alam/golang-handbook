@@ -5,7 +5,7 @@ description: "Use buffered readers, writers and scanners to reduce syscalls and 
 
 `bufio` wraps an `io.Reader` or `io.Writer` with an in-memory buffer. Reads and writes hit the underlying resource in
 large chunks instead of one small call at a time, which matters for files, sockets and anything with per-call overhead.
-The package also provides `Scanner`, a convenient tokenizer for lines, words and custom delimiters.
+The package also has `Scanner`, a handy tokenizer for lines, words and custom delimiters.
 
 ## Overview
 

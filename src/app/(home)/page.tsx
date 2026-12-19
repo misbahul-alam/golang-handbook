@@ -6,7 +6,7 @@ export default function HomePage() {
     <div className="flex flex-1 flex-col justify-center px-4 py-24 text-center">
       <h1 className="text-3xl font-bold sm:text-4xl">GoLang Handbook</h1>
       <p className="mx-auto mt-4 max-w-xl text-fd-muted-foreground">
-        A practical guide to Go programming, standard library packages, and modern Go development.
+        Learn Go from the basics to real-world services, with runnable examples and clear explanations.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Link

@@ -3,11 +3,11 @@ title: "Command-Line Apps with Cobra"
 description: "Structure Go CLIs with Cobra: commands, subcommands, flags, argument validation, versioning, help output and shell completion."
 ---
 
-`github.com/spf13/cobra` is the command framework behind `kubectl`, `gh`, `hugo` and many other Go CLIs. It provides a tree of `cobra.Command` values, POSIX-style flags backed by `spf13/pflag`, generated help, argument validators and shell completion, while leaving `main` small.
+`github.com/spf13/cobra` is the command framework behind `kubectl`, `gh`, `hugo` and many other Go CLIs. It gives you a tree of `cobra.Command` values, POSIX-style flags backed by `spf13/pflag`, generated help, argument validators and shell completion, while leaving `main` small.
 
 <PackageCard
   name="Cobra"
-  description="A library for building modern CLI applications in Go with commands, flags and generated help."
+  description="A library for building CLI apps in Go with commands, flags and generated help."
   repo="https://github.com/spf13/cobra"
   docs="https://cobra.dev/"
   install="go get github.com/spf13/cobra"
@@ -49,7 +49,7 @@ A Cobra program is a tree:
 | `RunE` | Function that performs the work and returns an error. |
 | `SilenceUsage` | Do not print usage when `RunE` fails. |
 | `SilenceErrors` | Do not print the error; let `main` handle it. |
-| `Version` | Enables the `--version` flag when non-empty. |
+| `Version` | Turns on the `--version` flag when non-empty. |
 | `Hidden` | Hide the command from help output. |
 | `Deprecated` | Mark the command deprecated and print a warning. |
 
@@ -222,7 +222,7 @@ func newDeployCmd() *cobra.Command {
 }
 ```
 
-`MarkFlagRequired` makes Cobra fail when the flag is absent, but it does not reject `--env ""`. Combine it with explicit validation and remember that required flags are a poor fit for anything that should also be configurable from a file or environment variable.
+`MarkFlagRequired` makes Cobra fail when the flag is absent, but it does not reject `--env ""`. Combine it with explicit validation. Required flags are a poor fit for anything that should also be configurable from a file or environment variable.
 
 ### Shell completion
 
@@ -303,18 +303,18 @@ Keep `main.go` to argument wiring only: construct the root command, call `Execut
 
 ## Limitations
 
-- Generated help and completion are excellent, but the framework adds a dependency and some indirection for very small tools.
+- Generated help and completion are great, but the framework adds a dependency and some indirection for tiny tools.
 - Flag parsing is delegated to pflag; combining Cobra with the standard `flag` package in the same binary is confusing.
 - `MarkFlagRequired` does not validate empty values and required flags conflict with config-file-driven workflows.
 - There is no built-in config file, environment or secret handling. That is Viper's job.
 - Command trees with many persistent flags can become hard to reason about; inherited flags are easy to shadow accidentally.
-- Testing requires constructing commands and capturing output manually; there is no first-class test harness.
+- Testing requires constructing commands and capturing output manually; there is no built-in test harness.
 
 ## Comparison with flag and urfave/cli
 
 | Aspect | Cobra | standard `flag` | urfave/cli |
 | --- | --- | --- | --- |
-| Subcommands | First-class tree | Manual `FlagSet` per command | First-class |
+| Subcommands | Built-in tree | Manual `FlagSet` per command | Built-in |
 | Flag syntax | GNU (`--flag`, `-f`, `--flag=v`) | `-flag`, `-flag=v` | GNU-style |
 | Help output | Generated, rich | Minimal, automatic | Generated |
 | Shell completion | Built in | None | Limited |

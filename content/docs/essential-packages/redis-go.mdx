@@ -3,7 +3,7 @@ title: "go-redis"
 description: "Use go-redis v9 for typed Redis commands in Go, covering strings, hashes, sorted sets, pipelines, transactions, pub/sub, caching and locks."
 ---
 
-go-redis is the most widely used Redis client for Go. Version 9 requires a `context.Context` on every command, exposes typed command results, manages a connection pool and supports standalone Redis, Sentinel and Cluster deployments. This page covers connection setup, the command families you use most, pipelines and transactions, pub/sub, streams and two production patterns: cache-aside and distributed locks.
+go-redis is the most widely used Redis client for Go. Version 9 needs a `context.Context` on every command, exposes typed command results, manages a connection pool and works with standalone Redis, Sentinel and Cluster deployments. We'll cover connection setup, the command families you use most, pipelines and transactions, pub/sub, streams and two production patterns: cache-aside and distributed locks.
 
 <PackageCard
   name="go-redis"
@@ -509,7 +509,7 @@ This sketch is single-instance correct: only the owner deletes the key and a cra
 | Option | Notes |
 | --- | --- |
 | go-redis v9 | Feature-rich, context-first, Sentinel and Cluster, large ecosystem |
-| `github.com/valkey-io/valkey-go` | High-performance client for Valkey and Redis-compatible servers |
+| `github.com/valkey-io/valkey-go` | Fast client for Valkey and Redis-compatible servers |
 | `github.com/redis/rueidis` | Low-latency client with auto-pipelining, Redis-compatible |
 | `redigo` | Older, lower-level client; simple but lacks modern ergonomics |
 

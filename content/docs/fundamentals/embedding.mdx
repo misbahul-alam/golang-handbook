@@ -164,7 +164,7 @@ func main() {
 }
 ```
 
-The embedded `io.Reader` provides `Read`; the outer type overrides it to add logging while still delegating. If the embedded interface is nil and an unimplemented method is called, the program panics.
+The embedded `io.Reader` brings in `Read`; the outer type overrides it to add logging while still delegating. If the embedded interface is nil and an unimplemented method is called, the program panics.
 
 This pattern also appears in test fakes: embed the full interface, implement only the methods the test exercises and let the rest panic if unexpectedly called.
 

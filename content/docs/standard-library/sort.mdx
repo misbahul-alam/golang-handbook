@@ -4,8 +4,8 @@ description: "Sort slices with slices.SortFunc and cmp, use the classic sort.Int
 ---
 
 `sort` is the original sorting package, built around the `sort.Interface` methods `Len`, `Less` and `Swap`. Since Go
-1.21, the generic `slices` package offers `slices.Sort`, `slices.SortFunc` and `slices.SortStableFunc`, which are
-type-safe, faster and the preferred choice for new code. This page covers both and explains when the older API still
+1.21, the generic `slices` package has `slices.Sort`, `slices.SortFunc` and `slices.SortStableFunc`, which are
+type-safe, faster and the preferred choice for new code. We'll cover both and explain when the older API still
 makes sense.
 
 ## Overview

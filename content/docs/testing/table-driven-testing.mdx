@@ -188,7 +188,7 @@ func TestSlugifyMap(t *testing.T) {
 
 | Table type | Strengths | Weaknesses |
 |---|---|---|
-| Slice | Ordered, allows duplicate names, easy to generate | Names must be written by hand |
+| Slice | Ordered, permits duplicate names, easy to generate | Names must be written by hand |
 | Map | Keys are unique by construction, concise | Random iteration order, not suitable when order matters |
 
 Use a slice when cases must run in a defined order or when you generate them programmatically. Use a map when the case name is the natural key and order is irrelevant.

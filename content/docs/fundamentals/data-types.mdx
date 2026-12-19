@@ -3,7 +3,7 @@ title: "Data Types"
 description: "Tour Go's basic types, including booleans, integers, floats, complex numbers, strings, bytes, runes, aliases and composite types."
 ---
 
-Go is a statically typed language: every expression has a type known at compile time and values do not change type implicitly. The type system is small and regular. This page covers the predeclared basic types, how they are represented and where the composite types fit in.
+Go is a statically typed language: every expression has a type known at compile time and values do not change type implicitly. The type system is small and regular. We'll cover the predeclared basic types, how they are represented and where the composite types fit in.
 
 ## Overview
 
@@ -102,7 +102,7 @@ Store currency as integer minor units (`int64` cents) or use a dedicated decimal
 
 ## Complex types
 
-Go has first-class complex numbers. `complex64` uses two `float32` values; `complex128` uses two `float64` values and is the default.
+Go has built-in complex numbers. `complex64` uses two `float32` values; `complex128` uses two `float64` values and is the default.
 
 ```go
 c := complex(3, 4)
@@ -192,7 +192,7 @@ A string is a two-word header (pointer and length). A slice is a three-word head
 | Map | Hash table with key-value pairs | [Maps](/docs/fundamentals/maps) |
 | Struct | Named collection of fields | [Structs](/docs/fundamentals/structs) |
 | Pointer | Address of a value | [Pointers](/docs/fundamentals/pointers) |
-| Function | First-class callable value | [Functions](/docs/fundamentals/functions) |
+| Function | Callable value | [Functions](/docs/fundamentals/functions) |
 | Interface | Set of method signatures | [Interfaces](/docs/fundamentals/interfaces) |
 
 Composite types are built from basic types and from each other. A `map[string][]User` is a map whose keys are strings and whose values are slices of `User` structs.

@@ -3,9 +3,9 @@ title: "Concurrency in Go"
 description: "Concurrency versus parallelism, the CSP model, goroutines, channels, the G-M-P scheduler and the tooling you need to get started."
 ---
 
-Concurrency is Go's defining feature. The language gives you lightweight goroutines and typed channels as first-class
-constructs and the runtime schedules them across CPU cores without you managing threads. This page explains the mental
-model behind those tools, shows the smallest useful examples and maps out the rest of this section.
+Concurrency is Go's defining feature. The language gives you lightweight goroutines and typed channels as built-in
+tools, and the runtime schedules them across CPU cores without you managing threads. We'll walk through the mental
+model behind those tools, look at the smallest useful examples and map out the rest of this section.
 
 ## Overview
 
@@ -149,8 +149,8 @@ called **G**, **M** and **P**:
 - **M (machine)**: an OS thread that executes Go code.
 - **P (processor)**: a logical processor holding a run queue of goroutines and the resources needed to execute them.
 
-At any moment, a P must be attached to an M for Go code to run. `GOMAXPROCS` sets the number of Ps and therefore the
-maximum number of goroutines executing Go code simultaneously. Each P has a local run queue (bounded, currently 256
+At any moment, a P must be attached to an M for Go code to run. `GOMAXPROCS` sets the number of Ps, which caps how
+many goroutines can execute Go code at the same time. Each P has a local run queue (bounded, currently 256
 entries); there is also a global queue. When a P runs out of work it **steals** half the run queue of another P, which
 keeps cores busy without a central lock.
 
@@ -260,12 +260,12 @@ func main() {
 }
 ```
 
-Running this prints `fatal error: all goroutines are asleep - deadlock!`. Real programs rarely deadlock this obviously;
-typical causes are lock ordering, a missing `close` or a channel that nobody drains after a worker exits.
+Running this prints `fatal error: all goroutines are asleep - deadlock!`. Real programs rarely deadlock so obviously.
+The usual causes are lock ordering, a missing `close` or a channel that nobody drains after a worker exits.
 
 ## Tooling
 
-The race detector is the single most valuable tool in this section. It instruments memory accesses and reports races
+The race detector is the tool you'll reach for most in this section. It instruments memory accesses and reports races
 with the two conflicting stacks.
 
 ```bash

@@ -3,7 +3,7 @@ title: "slices"
 description: "Sort, search, clone and modify slices with Go's generic slices package, including cmp helpers and iterator functions from Go 1.23."
 ---
 
-The `slices` package (Go 1.21) provides generic helpers for the built-in slice type. It replaces the reflection-based `sort.Slice` with typed functions and adds operations that used to require hand-written loops: `Contains`, `Index`, `Insert`, `Delete`, `Compact`, `Clone`, `Equal`, `Compare` and the Go 1.23 iterator helpers.
+The `slices` package (Go 1.21) gives you generic helpers for the built-in slice type. It replaces the reflection-based `sort.Slice` with typed functions and adds operations that used to require hand-written loops: `Contains`, `Index`, `Insert`, `Delete`, `Compact`, `Clone`, `Equal`, `Compare` and the Go 1.23 iterator helpers.
 
 ## Overview
 
@@ -24,7 +24,7 @@ Everything in the package is generic over `[]E`, so the compiler emits type-spec
 
 ## Sorting with cmp
 
-`slices.SortFunc` takes a comparator that returns a negative number, zero or a positive number. The `cmp` package provides `cmp.Compare` for ordered types and `cmp.Or` to chain comparisons, which removes most hand-written comparator code.
+`slices.SortFunc` takes a comparator that returns a negative number, zero or a positive number. The `cmp` package has `cmp.Compare` for ordered types and `cmp.Or` to chain comparisons, which removes most hand-written comparator code.
 
 ```go title="main.go"
 package main

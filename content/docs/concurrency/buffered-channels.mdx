@@ -63,8 +63,8 @@ time**.
 
 That changes the happens-before guarantee in an important, precise way: in Go's memory model, the `k`-th receive on a
 channel with capacity `C` happens before the `k+C`-th send completes. For capacity 1, the first receive happens before
-the second send can complete; for capacity `C`, a send can get up to `C` positions ahead of receives. A sender may
-therefore immediately continue after a buffered send, while the value has not yet been read by anyone.
+the second send can complete; for capacity `C`, a send can get up to `C` positions ahead of receives. So a sender can
+keep going right after a buffered send, even if nobody has read the value yet.
 
 This is the core trade-off:
 
@@ -148,7 +148,7 @@ The runtime reports `fatal error: all goroutines are asleep - deadlock!`. The sa
 *and* receives on the same channel or when a producer sends `N+1` items into a buffer of size `N` and the consumer has
 already exited due to an error.
 
-Buffering introduces another subtle leak: a goroutine blocked on a full buffer waiting for a receiver that will never
+Buffering adds another easy-to-miss leak: a goroutine blocked on a full buffer waiting for a receiver that will never
 come. Unlike a panic, this is silent until memory grows.
 
 ### Sized results channel
@@ -251,7 +251,7 @@ pages show complete shutdown sequences.
 
 | Mistake | Consequence | Fix |
 |---|---|---|
-| Using a buffer to "fix" a deadlock | Deadlock returns when the buffer fills | Fix the protocol; ensure a receiver or a done path exists |
+| Using a buffer to "fix" a deadlock | Deadlock returns when the buffer fills | Fix the protocol; add a receiver or a done path |
 | Sending more than `cap` before receiving | Same-goroutine deadlock | Receive concurrently or size the buffer for the actual burst |
 | Assuming a buffered send means the value was processed | Premature reuse of shared state | Synchronize on an ack channel or a WaitGroup |
 | Recording `len(ch)` as durable state | Values change concurrently | Use `len` only for diagnostics and snapshots |

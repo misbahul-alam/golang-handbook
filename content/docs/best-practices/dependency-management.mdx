@@ -3,7 +3,7 @@ title: "Dependency Management"
 description: "Manage Go modules with go.mod and go.sum, semantic import versioning, MVS, tidy, vendoring, private modules and govulncheck."
 ---
 
-Go modules are the unit of dependency management: a module is a set of packages versioned together, described by a `go.mod` file and verified by a `go.sum` file. The toolchain resolves versions with minimal version selection, downloads them through a proxy and checks them against a checksum database. This page covers the workflow and the decisions around it.
+Go modules are the unit of dependency management: a module is a set of packages versioned together, described by a `go.mod` file and verified by a `go.sum` file. The toolchain resolves versions with minimal version selection, downloads them through a proxy and checks them against a checksum database. We'll go through the workflow and the decisions that come with it.
 
 ## Overview
 
@@ -281,7 +281,7 @@ go 1.24
 tool go.uber.org/mock/mockgen
 ```
 
-Older projects use a `tools.go` file with a `//go:build tools` constraint and blank imports. The `tool` directive avoids the separate file and ensures everyone runs the same version.
+Older projects use a `tools.go` file with a `//go:build tools` constraint and blank imports. The `tool` directive avoids the separate file and keeps everyone on the same version.
 
 ## Dependency hygiene
 

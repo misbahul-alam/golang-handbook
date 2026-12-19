@@ -1,13 +1,13 @@
 ---
 title: "pgx"
-description: "Use pgx v5 and pgxpool for high-performance PostgreSQL access in Go, including scanning, transactions, batching, COPY and pool tuning."
+description: "Use pgx v5 and pgxpool for fast PostgreSQL access in Go, including scanning, transactions, batching, COPY and pool tuning."
 ---
 
 pgx is a PostgreSQL driver and toolkit for Go that speaks the native wire protocol instead of going through `database/sql`. The v5 module ships a low-level connection type, a concurrency-safe connection pool (`pgxpool`), a `database/sql` adapter (`stdlib`) and rich PostgreSQL types. It is the choice when you want control, performance and PostgreSQL-specific features without an ORM.
 
 <PackageCard
   name="pgx"
-  description="Native PostgreSQL driver and toolkit for Go with pooling, rich types, batching, COPY and database/sql compatibility."
+  description="Native PostgreSQL driver and toolkit for Go with pooling, PostgreSQL types, batching, COPY and database/sql compatibility."
   repo="https://github.com/jackc/pgx"
   docs="https://pkg.go.dev/github.com/jackc/pgx/v5"
   install="go get github.com/jackc/pgx/v5"
@@ -22,9 +22,9 @@ pgx exposes two layers:
 - `pgx.Conn`: a single connection. Fast, but **not** safe for concurrent use.
 - `pgxpool.Pool`: a concurrency-safe pool of connections. This is what server code should use.
 
-The module also provides `pgtype` for PostgreSQL types, `pgconn` for connection-level errors and command tags and `stdlib` for `database/sql` compatibility.
+The module also includes `pgtype` for PostgreSQL types, `pgconn` for connection-level errors and command tags and `stdlib` for `database/sql` compatibility.
 
-Compared with `database/sql`, pgx avoids the driver abstraction overhead, supports PostgreSQL binary formats, exposes `COPY`, `LISTEN/NOTIFY` and batch queries and returns typed errors such as `*pgconn.PgError`.
+Compared with `database/sql`, pgx skips the driver abstraction overhead, handles PostgreSQL binary formats, exposes `COPY`, `LISTEN/NOTIFY` and batch queries and returns typed errors such as `*pgconn.PgError`.
 
 ## Installation
 
@@ -37,7 +37,7 @@ The module path includes `/v5`; imports use `github.com/jackc/pgx/v5`, `github.c
 
 ### Go version support
 
-Check the `go.mod` in the pgx repository for the minimum Go version of the release you use. pgx v5 uses generics in its collection helpers, so it requires a Go version that supports type parameters (Go 1.18 or newer) at minimum; confirm the exact floor from the module file.
+Check the `go.mod` in the pgx repository for the minimum Go version of the release you use. pgx v5 uses generics in its collection helpers, so it needs a Go version with type parameters (Go 1.18 or newer) at minimum. Check the exact minimum in the module file.
 
 ## Connecting
 

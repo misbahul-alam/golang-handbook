@@ -3,7 +3,7 @@ title: "Error Handling"
 description: "Go's error interface, sentinel and custom error types, wrapping with %w, errors.Is/As/Join and when panicking is appropriate."
 ---
 
-Errors are ordinary values in Go. A function returns an `error` as its last result, callers check it explicitly and the language provides no exceptions. This makes failure paths visible and composable, at the cost of more verbose call sites.
+Errors are ordinary values in Go. A function returns an `error` as its last result, callers check it directly and the language has no exceptions. This makes failure paths visible and easy to combine, at the cost of more verbose call sites.
 
 ## The error interface
 

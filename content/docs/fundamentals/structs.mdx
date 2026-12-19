@@ -163,7 +163,7 @@ A struct can embed another type by declaring it without a field name. The embedd
 
 ## Constructors
 
-Go has no constructors, but the `NewX` convention provides validation, default values and a stable initialization point. Return a pointer when the struct is large or must be shared; return a value when it is small and immutable.
+Go has no constructors, but the `NewX` convention lets you add validation, default values and one clear place to initialize a type. Return a pointer when the struct is large or must be shared; return a value when it is small and immutable.
 
 ```go
 package main

@@ -3,10 +3,10 @@ title: "Goroutines"
 description: "How to start goroutines with the go statement, how their lifecycle works and how to avoid leaks and premature exits."
 ---
 
-A goroutine is a function executing concurrently with other goroutines in the same address space. Goroutines are
-cheap, start with the `go` statement and are scheduled by the Go runtime onto a small pool of operating system threads.
-This page covers how to start them, what their lifecycle looks like, how their stacks behave and the two failures you
-must design against: exiting too early and leaking forever.
+A goroutine is a function that runs alongside other goroutines in the same address space. Goroutines are cheap:
+you start one with the `go` statement and the Go runtime schedules it onto a small pool of operating system threads.
+We'll look at how to start them, what their lifecycle looks like, how their stacks behave and the two failures to
+watch out for: exiting too early and leaking forever.
 
 ## What is a goroutine?
 
@@ -149,8 +149,8 @@ after first use is a bug. See [WaitGroups](/docs/concurrency/waitgroups) for the
 Goroutine stacks start small (about 2 KB) and grow and shrink on demand. A stack starts as a contiguous block; when a
 goroutine needs more space, the runtime allocates a larger block, copies the contents and frees the old one. The
 maximum stack size is controlled by the runtime (`runtime/debug.SetMaxStack`, default 1 GB on 64-bit systems). Deep or
-unbounded recursion therefore produces a `runtime: goroutine stack exceeds` fatal error rather than a crash of the whole
-OS process from thread stack exhaustion.
+unbounded recursion hits that limit and produces a `runtime: goroutine stack exceeds` fatal error instead of crashing
+the whole OS process from thread stack exhaustion.
 
 Practically this means you should not fear creating goroutines for short-lived work, but you should still avoid
 unbounded recursion and avoid keeping millions of goroutines blocked indefinitely: each still holds its stack and the

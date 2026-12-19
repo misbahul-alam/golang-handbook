@@ -3,11 +3,11 @@ title: "Echo"
 description: "Use Echo v4 for routing, middleware, request binding, validation and structured HTTP error handling in Go APIs."
 ---
 
-Echo is a focused HTTP framework for Go with an expressive router, a middleware pipeline and handlers that return errors instead of writing them inline. It keeps the standard library request and response types accessible through `echo.Context`, which makes it easy to integrate with `net/http`-based tooling while still getting binding, validation and centralized error handling.
+Echo is a focused HTTP framework for Go with a flexible router, a middleware pipeline and handlers that return errors instead of writing them inline. It keeps the standard library request and response types accessible through `echo.Context`, which makes it easy to integrate with `net/http`-based tooling while still getting binding, validation and centralized error handling.
 
 <PackageCard
   name="Echo"
-  description="High-performance, minimalist Go web framework with routing, middleware, binding and centralized error handling."
+  description="Fast, minimal Go web framework with routing, middleware, binding and centralized error handling."
   repo="https://github.com/labstack/echo"
   docs="https://echo.labstack.com/docs"
   install="go get github.com/labstack/echo/v4"
@@ -25,7 +25,7 @@ func(c echo.Context) error
 
 Returning an error moves failure handling into one place, the `HTTPErrorHandler`. A handler can `return echo.NewHTTPError(http.StatusNotFound, "user not found")` and Echo will serialize it or return any other error and let a custom handler decide the status code and body.
 
-The router supports static routes, `:param` path parameters and `*` wildcards. Route groups share a prefix and a middleware stack. Middleware is a function that wraps an `echo.HandlerFunc`:
+The router handles static routes, `:param` path parameters and `*` wildcards. Route groups share a prefix and a middleware stack. Middleware is a function that wraps an `echo.HandlerFunc`:
 
 ```go
 type MiddlewareFunc func(next HandlerFunc) HandlerFunc
@@ -62,7 +62,7 @@ Echo's minimum Go version is declared in the `go.mod` of the repository and can 
 | `c.NoContent(status)` | Write a status with no body |
 | `c.Set(key, val)` / `c.Get(key)` | Per-request values |
 
-Because `Context` is an interface, it is straightforward to substitute a test implementation, though most tests use `httptest` with the real engine.
+Because `Context` is an interface, it is easy to swap in a test implementation, though most tests use `httptest` with the real engine.
 
 ### Middleware
 
@@ -344,7 +344,7 @@ Static routes are matched before wildcard routes in most setups, but keep prefix
 ## Production use cases
 
 - JSON APIs where centralized error handling reduces duplication.
-- Services that need a mature middleware set (CORS, gzip, request IDs, JWT, rate limiting).
+- Services that need a full middleware set (CORS, gzip, request IDs, JWT, rate limiting).
 - Applications that serve both API endpoints and static assets from one binary.
 - Teams that prefer handlers returning `error` over manual response writing.
 

@@ -3,9 +3,9 @@ title: "Channels"
 description: "Typed channels in Go: send and receive, directionality, close semantics, ranging, nil channels and clear ownership rules."
 ---
 
-Channels are typed conduits through which goroutines exchange values and synchronize. A send hands a value to a
-channel; a matching receive takes it out. Unlike a shared variable, a channel carries both data and an ordering
-guarantee, which is why Go code can often avoid locks entirely. This page covers the channel operations, the three
+Channels are typed pipes that let goroutines pass values and stay in sync. A send hands a value to a
+channel; a matching receive takes it out. Unlike a shared variable, a channel carries both the data and the ordering
+guarantee, which is why Go code can often skip locks entirely. We'll cover the channel operations, the three
 channel types and the rules that keep communication safe.
 
 ## Overview
@@ -257,9 +257,9 @@ values and exits. There is no race and no possibility of a send on a closed chan
 
 ### Nil channels
 
-A nil channel blocks every operation forever: sending, receiving and closing (closing a nil channel panics). The
-zero value of a channel field or map entry is therefore dangerous if used accidentally, but nil channels are useful
-as a *disabled case* inside `select`, which is covered on the [Select](/docs/concurrency/select) page.
+A nil channel blocks every operation forever: sending, receiving and closing (closing a nil channel panics). A nil
+channel field or map entry is dangerous if you use it by accident, but nil channels are useful as a *disabled case*
+inside `select`, which is covered on the [Select](/docs/concurrency/select) page.
 
 ```go
 var ch chan int // nil channel
@@ -298,7 +298,7 @@ shutdown can unblock it even while no more data is coming. The next pages build 
 | Receiver calls `close(ch)` | Another sender may panic | Only senders close; receivers signal via a `done` channel |
 | Two senders both close | Second close panics | Single closer after `WaitGroup.Wait()` |
 | Sending after `close` | Runtime panic | Close after all sends finish, never concurrent with them |
-| Range without close | Consumer blocks forever | Ensure the sender closes when done |
+| Range without close | Consumer blocks forever | Have the sender close when done |
 | Using `len(ch)` as a synchronization check | Racy between goroutines | `len` is only a snapshot; synchronize via operations |
 | Assuming nil channel works | Blocks forever or panics on close | Initialize with `make` or use nil-case select deliberately |
 | Passing `chan T` when only sending | Weakens the contract | Use `chan<- T` or `<-chan T` in signatures |

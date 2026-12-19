@@ -5,7 +5,7 @@ description: "Discover what Go is, what makes it different and how to get the mo
 
 Go (often called **Golang** because of its website domain) is an open-source programming language designed at
 Google for building simple, reliable and efficient software. It combines a compiled, statically typed
-language with a garbage collector, fast builds and first-class support for concurrent programming.
+language with a garbage collector, fast builds and built-in support for concurrent programming.
 
 ## Overview
 
@@ -26,7 +26,7 @@ Go is a general-purpose programming language with a deliberately small specifica
 - **Concurrency built in**: goroutines and channels are language features, not libraries.
 - **Fast compilation**: large Go codebases build in seconds, making the edit-build-test loop tight.
 - **Simple dependency model**: modules are built into the `go` command.
-- **Strong tooling out of the box**: formatting (`gofmt`), testing (`go test`), documentation (`go doc`),
+- **Strong tooling built in**: formatting (`gofmt`), testing (`go test`), documentation (`go doc`),
   profiling (`pprof`) and more ship with the distribution.
 
 Go is not object-oriented in the classical sense: it has no classes or inheritance. Instead, it uses structs,
@@ -34,7 +34,7 @@ methods, interfaces and composition: a design that keeps abstractions small and 
 
 ## Why is it useful?
 
-1. **Readability over cleverness.** Go's small surface area means new teammates can understand a codebase
+1. **Readability over cleverness.** Go's small language means new teammates can understand a codebase
    quickly and code reviews focus on design instead of language tricks.
 2. **Productive concurrency.** Goroutines are cheap (a few kilobytes to start) and channels make
    communication between them explicit. Programs scale naturally across CPU cores.
@@ -121,7 +121,7 @@ Because Go 1.22 changed loop variables to be per-iteration, capturing `i` and `v
 goroutine is safe in modern Go. On older versions you would pass them as parameters or create local copies.
 We explore these rules in detail in the [Concurrency](/docs/concurrency/introduction) chapter.
 
-## Real-world use cases
+## Common uses
 
 - **Cloud and infrastructure tooling**: container runtimes, orchestrators, infrastructure-as-code.
 - **Web APIs and microservices**: high-throughput HTTP and gRPC services.
@@ -139,7 +139,7 @@ We explore these rules in detail in the [Concurrency](/docs/concurrency/introduc
 4. Use [Standard Library](/docs/standard-library/fmt) and [Essential Packages](/docs/essential-packages/gin)
    as reference chapters when building real projects.
 5. Finish with [Testing](/docs/testing/unit-testing) and [Best Practices](/docs/best-practices/idiomatic-go)
-   to make your code production-ready.
+   to get your code ready for production.
 
 ## Common mistakes for newcomers
 

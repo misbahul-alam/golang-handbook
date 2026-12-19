@@ -4,8 +4,8 @@ description: "Unbuffered channels synchronize sender and receiver in a rendezvou
 ---
 
 An unbuffered channel has no queue. A send completes only when another goroutine is ready to receive the same value,
-and a receive completes only when another goroutine is ready to send. That rendezvous is the strongest synchronization
-primitive Go offers through channels: it transfers data and proves both parties met at the same moment.
+and a receive completes only when another goroutine is ready to send. That rendezvous is the strongest sync tool
+channels give you: it passes data along and proves both sides were there at the same time.
 
 ## Overview
 
@@ -28,7 +28,7 @@ func main() {
 }
 ```
 
-Neither goroutine can get ahead of the other. This makes unbuffered channels ideal for three things:
+Neither goroutine can get ahead of the other. That makes unbuffered channels a great fit for three things:
 
 - **Handoff of a value** where the sender should not continue until the receiver has it.
 - **Signaling**: completing a rendezvous proves that a specific event has occurred.
@@ -61,8 +61,8 @@ that channel. That gives you a precise contract:
 
 - Every write made by a goroutine *before* sending is visible to the goroutine *after* it receives the value.
 - No mutex is needed around data that is published this way.
-- The sender must not modify the value after the send unless another synchronization edge allows it: the receiver
-  may read it immediately.
+- The sender must not modify the value after the send unless another synchronization point orders the access: the
+  receiver may read it right away.
 
 ```go title="main.go"
 package main

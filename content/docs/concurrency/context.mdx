@@ -272,7 +272,7 @@ func main() {
 }
 ```
 
-Using an unexported struct key ensures no other package can read or overwrite the value by accident. Built-in string
+An unexported struct key stops other packages from reading or overwriting the value by accident. Built-in string
 keys such as `"request-id"` collide easily and should be avoided. The value itself should be immutable or safe for
 concurrent use, because multiple goroutines receiving the same context can read it at the same time; a mutable map
 stored in a context is a race waiting to happen.
@@ -284,7 +284,7 @@ Why not use context values for business data?
 - **Type safety is lost.** `Value` returns `any`; every read is a type assertion with a fallback path.
 - **Lifecycle coupling.** Values live as long as the context. Large objects pinned to a request context stay in
   memory and may be shared across goroutines.
-- **Wrong key collisions** cause subtle cross-package bugs.
+- **Wrong key collisions** cause hard-to-find bugs across packages.
 
 Reserve `WithValue` for data that must cross API boundaries where adding a parameter is impossible or would pollute
 every layer: the "request metadata" case. Everything else belongs in structs and arguments.
@@ -349,7 +349,7 @@ on the client; the request context cancels in-flight dialing, header waits and b
 - **Storing a context in a struct**: the context's lifetime and the struct's lifetime diverge and the struct cannot
   be used with multiple requests. Pass `ctx` as the first parameter (`func Foo(ctx context.Context, ...)`) instead.
 - **Calling `cancel` too late** (after returning results) is fine, but calling it *before* the work that needs the
-  context obviously aborts it; call it when the operation is done, not before.
+  context cancels that work early. Call it when the operation is done, not before.
 - **Passing `nil` context**: panics in `context.With*` and breaks APIs. Use `context.TODO()` while wiring.
 - **Concurrent writes to values**: contexts are safe to share, but objects stored via `WithValue` must themselves be
   safe for concurrent reads. Store immutable copies.
@@ -370,7 +370,7 @@ then asserting the workers finish (for example with a `WaitGroup` and a test tim
 | Storing `Context` in a struct | Lifetime confusion, cross-request reuse | Pass as first argument |
 | Passing `nil` context | Panics / broken contracts | `context.Background()` or `TODO()` |
 | Starting goroutines without `ctx` | Shutdown hangs or leaks | Pass `ctx`, select on `Done()`, join the goroutine |
-| Implementing a custom `Context` | Subtle incorrect cancellation | Use `context.With*` constructors |
+| Implementing a custom `Context` | Hard-to-trace cancellation bugs | Use `context.With*` constructors |
 
 ## Best practices
 

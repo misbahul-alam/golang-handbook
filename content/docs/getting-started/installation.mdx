@@ -3,9 +3,8 @@ title: "Installation"
 description: "Install the Go toolchain on macOS, Linux or Windows and verify your development environment."
 ---
 
-This page walks through installing Go, verifying it works and setting up the editor tooling you need for a
-comfortable workflow. The official installers are the most reliable way to get started; package managers are
-convenient alternatives.
+Here's how to install Go, check that it works and set up the editor tools you need for a comfortable workflow.
+The official installers are the safest way to get started. Package managers are a handy alternative.
 
 ## Overview
 
@@ -100,7 +99,7 @@ go version go1.24.0 linux/amd64
 - `GOMODCACHE` stores downloaded modules.
 - `GOCACHE` stores build artifacts.
 
-Ensure `$(go env GOPATH)/bin` is on your `PATH` so tools installed with `go install` (such as `gopls` or
+Make sure `$(go env GOPATH)/bin` is on your `PATH` so tools installed with `go install` (such as `gopls` or
 `staticcheck`) can be run by name:
 
 ```bash
@@ -181,7 +180,7 @@ on the `toolchain` directive in your modules.
 | --- | --- |
 | `go: command not found` | `GOROOT/bin` is not on `PATH`; open a new terminal or update your shell profile |
 | Wrong version reported | An older Go installation appears earlier in `PATH`; check `which -a go` |
-| `permission denied` running `go install` | Ensure `$(go env GOPATH)/bin` exists and is writable (`mkdir -p $(go env GOPATH)/bin`) |
+| `permission denied` running `go install` | Make sure `$(go env GOPATH)/bin` exists and is writable (`mkdir -p $(go env GOPATH)/bin`) |
 | `go: module lookup disabled` in corporate networks | Configure `GOPROXY`/`GONOSUMDB` for your environment |
 | Editor doesn't autocomplete | Confirm `gopls` is installed and on `PATH`; restart the editor |
 

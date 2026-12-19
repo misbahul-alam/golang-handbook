@@ -251,7 +251,7 @@ func main() {
 The consumer keeps reading until the channel closes to avoid leaking the producer, while recording the first
 error and cancelling with a cause.
 
-## Real-world use cases
+## Common uses
 
 - **ETL and log processing**: parse, enrich, filter and batch records in stages.
 - **Image/media processing**: decode, resize, encode with stages on separate CPU budgets.

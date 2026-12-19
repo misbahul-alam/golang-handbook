@@ -3,7 +3,7 @@ title: "Gin"
 description: "Build HTTP APIs with Gin, from routing and middleware to JSON binding, validation and graceful production configuration."
 ---
 
-Gin is a high-performance HTTP web framework for Go built on top of `net/http`. It provides a radix-tree router, a request-scoped `*gin.Context`, middleware chaining, JSON binding with struct-tag validation and a large ecosystem of community middleware. This page covers the APIs you need for a typical JSON API service and the trade-offs you accept by using a custom context type.
+Gin is a fast HTTP web framework for Go built on top of `net/http`. It has a radix-tree router, a request-scoped `*gin.Context`, middleware chaining, JSON binding with struct-tag validation and a large ecosystem of community middleware. We'll cover the APIs you need for a typical JSON API service and what you give up by using a custom context type.
 
 <PackageCard
   name="Gin"
@@ -19,7 +19,7 @@ Gin is a high-performance HTTP web framework for Go built on top of `net/http`. 
 
 Gin wraps `net/http` with three ideas:
 
-1. A router that matches paths by segment and supports `:name` parameters and `*wildcard` catch-alls.
+1. A router that matches paths by segment and handles `:name` parameters and `*wildcard` catch-alls.
 2. A `*gin.Context` that carries the request, the response writer, path parameters, query values and a per-request key/value store.
 3. A middleware chain where each handler calls `c.Next()` to run the remaining handlers and then may inspect the result on the way back out.
 
@@ -36,7 +36,7 @@ Then import `github.com/gin-gonic/gin` in your code. Run `go mod tidy` after add
 
 ### Go version support
 
-Gin's minimum Go version changes over time as the project adopts new language and standard-library features. Check the `go.mod` file in the Gin repository and the release notes for the current minimum; do not assume a version based on this page. If you need a feature from a recent Go release, verify it against the `go` directive in Gin's `go.mod` before upgrading.
+Gin's minimum Go version changes over time as the project adopts new language and standard-library features. Check the `go.mod` file in the Gin repository and the release notes for the current minimum; do not assume a version. If you need a feature from a recent Go release, verify it against the `go` directive in Gin's `go.mod` before upgrading.
 
 ### Modes
 

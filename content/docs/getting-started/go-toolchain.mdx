@@ -176,7 +176,7 @@ Install these with `go install <path>@latest`:
 
 - **gopls**: the official language server (`golang.org/x/tools/gopls`).
 - **goimports**: formats code and manages import statements (`golang.org/x/tools/cmd/goimports`).
-- **staticcheck**: advanced static analysis (`honnef.co/go/tools/cmd/staticcheck`).
+- **staticcheck**: extra static analysis checks (`honnef.co/go/tools/cmd/staticcheck`).
 - **govulncheck**: reports known vulnerabilities in dependencies (`golang.org/x/vuln/cmd/govulncheck`).
 - **dlv**: the Delve debugger (`github.com/go-delve/delve/cmd/dlv`).
 
@@ -193,7 +193,7 @@ Install these with `go install <path>@latest`:
 ## Best practices
 
 - Use `go test -race ./...`, `go vet ./...` and `gofmt -l .` as standard CI checks.
-- Pin the `go` directive in `go.mod` to the minimum version your project supports.
+- Pin the `go` directive in `go.mod` to the minimum version your project needs.
 - Use `go install pkg@version` for reproducible tool installation.
 - Learn `go help <command>` instead of relying on memorized flags.
 - Keep build tags and generated files explicit and documented.

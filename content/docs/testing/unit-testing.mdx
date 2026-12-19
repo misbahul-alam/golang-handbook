@@ -3,7 +3,7 @@ title: "Unit Testing"
 description: "How to write Go unit tests with the testing package: test functions, helpers, cleanup, temp dirs, parallelism and examples."
 ---
 
-Go ships with a testing framework in the standard library, so you can start testing without adding a dependency. The `go test` command compiles your package together with files ending in `_test.go` and runs the functions that match the test naming convention. This page covers the mechanics of writing good unit tests; see [Table-Driven Testing](/docs/testing/table-driven-testing) for structuring many cases and [Mocking](/docs/testing/mocking) for isolating dependencies.
+Go ships with a testing framework in the standard library, so you can start testing without adding a dependency. The `go test` command compiles your package together with files ending in `_test.go` and runs the functions that match the test naming convention. We'll cover the mechanics of writing good unit tests. See [Table-Driven Testing](/docs/testing/table-driven-testing) for structuring many cases and [Mocking](/docs/testing/mocking) for isolating dependencies.
 
 ## Overview
 
@@ -154,7 +154,7 @@ Helpers receive `*testing.T` as the first parameter by convention. They should n
 
 ## Cleanup, temporary directories and environment variables
 
-Tests that touch the filesystem or environment need isolated state. The `testing` package provides helpers that clean up automatically, even when the test fails.
+Tests that touch the filesystem or environment need isolated state. The `testing` package has helpers that clean up automatically, even when the test fails.
 
 ```go title="config.go"
 package calc

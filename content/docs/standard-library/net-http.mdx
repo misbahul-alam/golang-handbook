@@ -3,8 +3,8 @@ title: "Net/HTTP"
 description: "Build HTTP servers and clients with the standard library, including Go 1.22 routing patterns, middleware, timeouts and graceful shutdown."
 ---
 
-`net/http` is the standard library's HTTP client and server. It is production-grade, HTTP/2 capable over TLS and the
-foundation that most Go frameworks wrap. This page covers explicit servers and clients, the routing syntax introduced in
+`net/http` is the standard library's HTTP client and server. It handles HTTP/2 over TLS and is the
+foundation that most Go frameworks wrap. We'll cover explicit servers and clients, the routing syntax introduced in
 Go 1.22, middleware, request parsing and the timeout and shutdown settings that separate a demo from a service.
 
 ## Overview
@@ -240,7 +240,7 @@ func main() {
 ```
 
 Prefer an explicit `http.NewServeMux` over the package-level default mux. The default is global state, which makes tests
-order-dependent and allows unrelated packages to register routes.
+order-dependent and lets unrelated packages register routes.
 
 ## Clients and timeouts
 
@@ -371,9 +371,9 @@ func main() {
 
 ## Testing handlers
 
-`net/http/httptest` provides `NewRecorder` for calling a handler without a network, `NewRequest` for building requests,
+`net/http/httptest` has `NewRecorder` for calling a handler without a network, `NewRequest` for building requests,
 and `NewServer` for a real listener on a random port. Handlers that depend only on `http.ResponseWriter` and
-`*http.Request` are straightforward to test with table-driven cases.
+`*http.Request` are easy to test with table-driven cases.
 
 <Callout type="warn" title="The default client has no timeout">
 `http.Get` uses `http.DefaultClient`, whose `Timeout` is zero. Production code should set a timeout or a context deadline

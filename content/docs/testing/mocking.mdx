@@ -10,7 +10,7 @@ A mock is a stand-in for a dependency that records or controls how it is used. I
 The flow is always the same:
 
 1. The code under test depends on an interface it defines (or a function value).
-2. The test provides an implementation of that interface.
+2. The test supplies an implementation of that interface.
 3. The test asserts on the observable result and optionally on how the dependency was called.
 
 | Technique | Cost | Best for |
@@ -311,7 +311,7 @@ func TestSendWelcomeWithTestify(t *testing.T) {
 }
 ```
 
-Strengths: no code generation, expressive argument matchers, easy to configure per test. Weaknesses: expectations are strings checked at runtime, so a renamed method fails at test time rather than compile time and mocks with many methods become noisy.
+Strengths: no code generation, flexible argument matchers, easy to configure per test. Weaknesses: expectations are strings checked at runtime, so a renamed method fails at test time rather than compile time and mocks with many methods become noisy.
 
 ## go.uber.org/mock (gomock)
 

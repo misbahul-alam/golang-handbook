@@ -1,20 +1,20 @@
 # GoLang Handbook
 
-A comprehensive, open-source Go documentation site built with [Next.js](https://nextjs.org) and
-[Fumadocs](https://fumadocs.dev). It covers Go fundamentals, concurrency, the standard library, essential
-third-party packages, testing, and best practices — with practical, runnable examples throughout.
+An open-source Go documentation site built with [Next.js](https://nextjs.org) and
+[Fumadocs](https://fumadocs.dev). It covers Go basics, concurrency, the standard library, widely used
+third-party packages, testing and best practices, with plenty of runnable examples.
 
 ## Features
 
 - **100+ documentation pages** organized into seven chapters:
-  Getting Started, Fundamentals, Concurrency, Standard Library, Essential Packages, Testing, and Best Practices.
-- **Built-in search** powered by Fumadocs (`createFromSource` + `zbsearch`), searching titles, descriptions, and
+  Getting Started, Fundamentals, Concurrency, Standard Library, Essential Packages, Testing and Best Practices.
+- **Built-in search** powered by Fumadocs (`createFromSource` + `zbsearch`), searching titles, descriptions and
   documentation content. Press `⌘K` / `Ctrl K`.
-- **Homepage** with a minimal landing page under the default Fumadocs home layout.
-- **Documentation UX** with Fumadocs sidebar navigation, table of contents, previous/next links, copy
-  markdown, view-on-GitHub, and default syntax highlighting.
+- **Homepage** with a simple landing page under the default Fumadocs home layout.
+- **Docs layout** with Fumadocs sidebar navigation, table of contents, previous/next links, copy
+  markdown, view-on-GitHub and default syntax highlighting.
 - **Light and dark themes**, responsive layout, accessible contrast.
-- **SEO** metadata, Open Graph and Twitter cards, generated OG images, `sitemap.xml`, and `robots.txt`.
+- **SEO** metadata, Open Graph and Twitter cards, generated OG images, `sitemap.xml` and `robots.txt`.
 - **LLM-friendly endpoints** (`/llms.txt`, `/llms-full.txt`, `/docs/<page>.md`) via Fumadocs.
 
 ## Tech stack
@@ -50,7 +50,7 @@ content/docs/                 Documentation content (MDX + meta.json navigation)
 ├── fundamentals/             Language basics: types, functions, slices, interfaces, generics, ...
 ├── concurrency/              Goroutines, channels, sync primitives, context, patterns
 ├── standard-library/         Practical guides to Go's standard library
-├── essential-packages/       Third-party packages for production Go
+├── essential-packages/       Third-party packages used in real Go projects
 ├── testing/                  Unit, integration, benchmark, fuzz, mocking, coverage
 └── best-practices/           Idiomatic Go, naming, performance, memory, code review
 

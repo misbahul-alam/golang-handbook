@@ -3,7 +3,7 @@ title: "kafka-go"
 description: "Produce and consume Kafka messages in Go with segmentio/kafka-go, covering writers, reader groups, commits, retries and operations."
 ---
 
-`segmentio/kafka-go` is a pure Go client for Apache Kafka with no C dependency. It offers a low-level `Conn` API for administrative work and two high-level abstractions: `kafka.Writer` for producing and `kafka.Reader` for consuming, including consumer groups with offsets committed by the broker. This page covers configuration, examples, delivery semantics and how it compares with other Go Kafka clients.
+`segmentio/kafka-go` is a pure Go client for Apache Kafka with no C dependency. It has a low-level `Conn` API for administrative work and two high-level abstractions: `kafka.Writer` for producing and `kafka.Reader` for consuming, including consumer groups with offsets committed by the broker. We'll look at configuration, examples, delivery semantics and how it compares with other Go Kafka clients.
 
 <PackageCard
   name="kafka-go"
@@ -21,7 +21,7 @@ Kafka organizes messages into **topics** split into **partitions**. Each message
 
 A **consumer group** distributes partitions among its members. Each partition is assigned to exactly one consumer in the group at a time and the group commits the last processed offset per partition. Configuration details differ by broker version but are out of scope here; see the Kafka documentation.
 
-kafka-go provides:
+kafka-go gives you:
 
 - `kafka.Writer`: buffered, concurrent-safe producer with pluggable partitioners and batching.
 - `kafka.Reader`: consumer over a topic or partition, with optional consumer group and auto-commit.
@@ -234,7 +234,7 @@ func commitWithRetry(ctx context.Context, r *kafka.Reader, msg kafka.Message) er
 | Field | Purpose |
 | --- | --- |
 | `Brokers` | Broker addresses |
-| `GroupID` | Consumer group name; enables group offset management |
+| `GroupID` | Consumer group name; tracks group offsets |
 | `Topic` | Topic to consume; use `GroupTopics` to consume several topics in one group |
 | `Partition` | Read a single partition directly (mutually exclusive with `GroupID`) |
 | `StartOffset` | `kafka.FirstOffset` or `kafka.LastOffset` when starting without a committed offset |
@@ -376,15 +376,15 @@ Idempotence patterns that work with kafka-go:
 
 | Aspect | kafka-go | IBM/sarama | franz-go |
 | --- | --- | --- | --- |
-| Style | High-level Writer/Reader, low-level Conn | Full-featured client and admin | Modern, complete protocol client |
+| Style | High-level Writer/Reader, low-level Conn | Full client and admin | Complete protocol client |
 | Consumer groups | Yes | Yes | Yes |
 | Transactions / EOS | No high-level support | Yes | Yes |
 | Idempotent producer | Not exposed in Writer | Yes | Yes |
 | Admin APIs | Limited | Broad | Broad |
 | API ergonomics | Simple, idiomatic | Verbose, lower level | Functional options, kgo |
-| Best for | Straightforward produce/consume | Teams needing mature admin features | High performance and full feature coverage |
+| Best for | Simple produce and consume | Teams that need broad admin features | Fast workloads with broad feature coverage |
 
-`github.com/segmentio/kafka-go` remains a good fit for services that need reliable produce and consume without advanced Kafka features. `github.com/IBM/sarama` is a long-standing alternative and `github.com/twmb/franz-go` is preferred when you need transactions, full protocol coverage or maximum throughput.
+`github.com/segmentio/kafka-go` remains a good fit for services that need dependable produce and consume without advanced Kafka features. `github.com/IBM/sarama` is a long-standing alternative and `github.com/twmb/franz-go` is preferred when you need transactions, full protocol coverage or maximum throughput.
 
 ## Related topics
 

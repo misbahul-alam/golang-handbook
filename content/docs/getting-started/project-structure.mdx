@@ -3,8 +3,8 @@ title: "Project Structure"
 description: "Practical guidance for organizing Go packages, commands and internal code as a project grows."
 ---
 
-Go does not mandate a project layout and the Go team advises starting simple. This page shows how to
-organize a module from a single `main.go` to a multi-command service while keeping packages cohesive and
+Go does not require a fixed project layout. The Go team advises starting simple. We'll look at how to
+organize a module from a single `main.go` up to a multi-command service while keeping packages cohesive and
 imports predictable.
 
 ## Overview
@@ -88,7 +88,7 @@ Here is what each directory is for.
 
 ### `cmd/`
 
-Each subdirectory of `cmd/` is a separate executable (`package main`). This allows one module to ship
+Each subdirectory of `cmd/` is a separate executable (`package main`). This lets one module ship
 multiple binaries (an API server, a migration tool, an admin CLI) that share internal packages.
 
 ```text title="cmd/api/main.go"

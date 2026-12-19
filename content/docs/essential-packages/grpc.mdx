@@ -3,7 +3,7 @@ title: "gRPC"
 description: "Define protobuf services and build typed gRPC servers and clients in Go with streaming, interceptors, deadlines and health checks."
 ---
 
-gRPC is a remote procedure call framework that runs over HTTP/2 and uses Protocol Buffers as its interface definition and wire format. In Go, `google.golang.org/grpc` provides the runtime, while `protoc` plugins generate strongly typed client and server stubs from a `.proto` file. This page covers the server and client lifecycle, status handling, metadata, interceptors, streaming and the operational pieces a production service needs.
+gRPC is a remote procedure call framework that runs over HTTP/2 and uses Protocol Buffers as its interface definition and wire format. In Go, `google.golang.org/grpc` is the runtime, while `protoc` plugins generate typed client and server stubs from a `.proto` file. We'll cover the server and client lifecycle, status handling, metadata, interceptors, streaming and the operational pieces a service needs in production.
 
 <PackageCard
   name="gRPC-Go"
@@ -406,7 +406,7 @@ func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*gr
 - Debugging raw traffic needs tooling; `curl` does not speak gRPC without `grpcurl`.
 - Code generation adds a build step and generated files to review.
 - Protobuf schemas evolve safely only if field numbers and types are managed carefully.
-- Error messages are less expressive than HTTP problem documents unless you use `google.rpc.Status` details.
+- Error messages are less descriptive than HTTP problem documents unless you use `google.rpc.Status` details.
 - Load balancing and retries need explicit configuration; defaults are conservative.
 
 ## Comparison with REST over HTTP/JSON
@@ -416,7 +416,7 @@ func (s *greeterServer) Slow(ctx context.Context, req *greetv1.SlowRequest) (*gr
 | Contract | `.proto`, generated stubs | OpenAPI or ad hoc |
 | Payload | Binary protobuf | Text JSON |
 | Transport | HTTP/2, multiplexed streams | HTTP/1.1 or HTTP/2 |
-| Streaming | First-class, bidirectional | Limited, usually SSE or WebSocket |
+| Streaming | Built in, bidirectional | Limited, usually SSE or WebSocket |
 | Browser support | Needs gRPC-Web/proxy | Native |
 | Tooling | Strong typing, codegen | Universal, human-readable |
 | Caching | Not HTTP-cache friendly | Standard HTTP caching |

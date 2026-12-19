@@ -25,7 +25,7 @@ Viper itself has no CLI, no code generation and no schema. It is a lookup and me
 
 ## Go version support
 
-Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. Viper is pure Go and builds on all platforms that Go supports.
+Check the module's `go.mod` for its current minimum Go version and read the release notes before upgrading. Viper is pure Go and works on every platform Go supports.
 
 ## Configuration precedence
 
@@ -98,7 +98,7 @@ log:
 debug: false
 ```
 
-Durations such as `5s` are decoded by `mapstructure` through its `StringToTimeDurationHookFunc`, which Viper enables by default.
+Durations such as `5s` are decoded by `mapstructure` through its `StringToTimeDurationHookFunc`, which Viper uses by default.
 
 ### A complete config loader
 
@@ -274,7 +274,7 @@ Nested keys become underscore-separated uppercase names because of the prefix an
 - **Weak typing on decode.** `"25"` can decode into an `int` and `"true"` into a bool, which hides configuration mistakes.
 - **Precedence surprises.** A bound flag that was never set does not override, but `v.Set` always does, including in tests that forgot to reset the instance.
 - **No schema, no secrets management, no validation tags.** Pair with `go-playground/validator` or hand-written checks.
-- **Watch mode needs `fsnotify`** and does not work on every filesystem, notably some network mounts.
+- **Watch mode needs `fsnotify`** and does not work on every filesystem, including some network mounts.
 
 ## Comparison with envconfig and koanf
 
@@ -287,7 +287,7 @@ Nested keys become underscore-separated uppercase names because of the prefix an
 | Live reload | Built in | No | Via file provider |
 | Best fit | Apps already using Cobra | Twelve-factor services | Teams wanting explicit layering |
 
-If you only read environment variables, `envconfig` is simpler and has fewer moving parts. If Viper's precedence rules feel opaque, `koanf` exposes the merge order explicitly. Viper remains the pragmatic default for Cobra-based tools.
+If you only read environment variables, `envconfig` is simpler and has fewer pieces to manage. If Viper's precedence rules feel hard to follow, `koanf` makes the merge order explicit. Viper remains the practical default for Cobra-based tools.
 
 ## Related topics
 

@@ -10,7 +10,7 @@ Reflection lets a program examine and manipulate values whose types are not know
 The `reflect` package exposes two central types:
 
 - `reflect.Type` describes a type: its name, kind, fields, methods and element types.
-- `reflect.Value` holds a value and allows reading or (when addressable) writing it.
+- `reflect.Value` holds a value and lets you read it or write it when it is addressable.
 
 ```go
 t := reflect.TypeOf(x)  // dynamic type of x
@@ -82,7 +82,7 @@ func main() {
 }
 ```
 
-`StructField` also provides `Anonymous` (embedded), `Index` and `Offset`. `Tag.Get` returns an empty string for a missing key; `Tag.Lookup` distinguishes missing from empty.
+`StructField` also has `Anonymous` (embedded), `Index` and `Offset`. `Tag.Get` returns an empty string for a missing key; `Tag.Lookup` distinguishes missing from empty.
 
 ## Reading and modifying values
 
@@ -241,7 +241,7 @@ func main() {
 }
 ```
 
-`IsZero` handles every kind consistently, which is why it is preferable to comparing against `reflect.Zero` manually.
+`IsZero` handles every kind consistently, which is why it's better than comparing against `reflect.Zero` manually.
 
 ## When reflection is appropriate
 
@@ -257,7 +257,7 @@ These are all boundary concerns where the set of types is open-ended. Inside a s
 
 - **Panics at runtime.** Wrong kinds, missing fields, nil values and mismatched call arguments all panic. Every access must be validated.
 - **Lost compile-time safety.** Renaming a field breaks string-based lookups silently.
-- **Performance.** Reflection is significantly slower than direct access and `Call` allocates. Avoid it in hot paths; cache `reflect.Type` and `StructField` lookups.
+- **Performance.** Reflection is much slower than direct access and `Call` allocates. Avoid it in hot paths; cache `reflect.Type` and `StructField` lookups.
 - **Unexported fields.** They cannot be set and `Interface()` on them panics.
 - **No method overloading.** `MethodByName` returns one method; ambiguous names are impossible but signature checks are manual.
 - **Obscured data flow.** Code that writes fields by name is harder to trace than direct assignments.

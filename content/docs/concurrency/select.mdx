@@ -338,7 +338,7 @@ cannot be cancelled and will leak. Use `<-done` or `<-ctx.Done()` when a gorouti
 
 ## Best practices
 
-- Make cancellation a first-class case in every long-lived `select`; a goroutine that only waits on data cannot be
+- Make cancellation a normal case in every long-lived `select`. A goroutine that only waits on data cannot be
   shut down.
 - Prefer `context.Context` over ad-hoc `done` channels in code that crosses package or API boundaries; use `done` for
   self-contained goroutines.

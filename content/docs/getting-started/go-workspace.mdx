@@ -3,14 +3,14 @@ title: "Go Workspace"
 description: "Understand GOPATH, modules and go.work multi-module workspaces so you know where Go code and caches live."
 ---
 
-The word "workspace" means different things depending on the era of Go you are reading about. Modern Go uses
-**modules** for dependency management and an optional **workspace file** (`go.work`) to develop multiple
-modules together. This page clarifies the landscape and shows how to use workspaces effectively.
+The word "workspace" means different things depending on which era of Go you're reading about. Modern Go uses
+**modules** for dependency management and an optional **workspace file** (`go.work`) when you need to work on
+several modules together. Here's how the modes differ and when you need a workspace file.
 
 ## Overview
 
 - **GOPATH mode** (historical, pre-Go 1.11): all Go code lived under `$GOPATH/src` and dependencies were
-  fetched there. This mode is effectively obsolete for new projects.
+  fetched there. This mode is obsolete for new projects.
 - **Module mode** (Go 1.11+, default since Go 1.16): each project is a module with a `go.mod` file and can
   live anywhere on disk. Dependencies are versioned and cached in `GOMODCACHE`.
 - **Workspace mode** (Go 1.18+): a `go.work` file at a parent directory lists multiple modules so they can

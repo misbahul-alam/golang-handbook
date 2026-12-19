@@ -21,7 +21,7 @@ the same `*sql.DB` API whether the driver talks to PostgreSQL, MySQL or SQLite.
 | `sql.NullString`, `sql.NullInt64`, `sql.NullTime`, … | Scan nullable columns |
 
 A driver registers itself with `sql.Register` in an `init` function, which is why it is imported for side effects only.
-This page uses the pgx standard-library driver:
+The examples here use the pgx standard-library driver:
 
 ```go
 import (

@@ -3,21 +3,21 @@ title: "Why Go?"
 description: "Understand Go's design goals, strengths, trade-offs and when it is the right language for your project."
 ---
 
-Choosing a language is a design decision. Go optimizes for **engineering productivity at scale**: simple
-syntax, fast builds, built-in concurrency, strong standard library and a deployment story that fits modern
-cloud-native infrastructure. This page explains what Go is good at and where other languages may fit better.
+Choosing a language is a design decision. Go is built to keep large codebases productive: simple syntax, fast
+builds, built-in concurrency, a strong standard library and a simple deployment story that fits cloud-native
+infrastructure. You'll see what Go does well and where another language might be a better fit.
 
 ## Overview
 
 Go was designed to solve problems Google engineers faced building large distributed systems: slow builds,
 complex dependency management and hard-to-reason-about concurrency. The result is a language with a small
-feature set, opinionated tooling and a strict emphasis on readability and maintainability.
+feature set, a strong set of built-in tools and a focus on readability and maintainability.
 
 ## Design goals
 
 - **Clarity.** There is usually one idiomatic way to write something. Formatting is standardized with `gofmt`.
 - **Fast iteration.** Compilation is fast enough to feel interactive, even in large repositories.
-- **Concurrency as a first-class feature.** Goroutines and channels make concurrent code approachable.
+- **Concurrency built in.** Goroutines and channels make concurrent code approachable.
 - **Batteries included.** Testing, formatting, profiling, HTTP, JSON and cryptography ship with Go.
 - **Long-term compatibility.** The Go 1 compatibility promise protects existing code.
 
@@ -141,7 +141,7 @@ func main() {
 
 ### Tooling and deployment
 
-The `go` command provides building, testing, benchmarking, fuzzing, coverage, profiling, dependency
+The `go` command handles building, testing, benchmarking, fuzzing, coverage, profiling, dependency
 management, documentation and code generation. Deployment is a static binary, which makes container images
 tiny (often based on `scratch` or `distroless`) and eliminates runtime version mismatches.
 
@@ -166,7 +166,7 @@ No language is perfect. Be aware of these considerations:
 
 ## When to choose Go
 
-Go is an excellent fit when you need:
+Go is a great fit when you need:
 
 - Networked services and APIs with predictable latency and easy deployment.
 - CLI tools distributed as a single binary.
@@ -179,7 +179,7 @@ Consider another language when you need:
 - Heavy numerical computing or machine learning (Python, C++, Rust).
 - Fine-grained memory control without a garbage collector (Rust, C++).
 - Rich cross-platform desktop or mobile UIs (TypeScript/Swift/Kotlin/Dart ecosystems).
-- Very high-level metaprogramming or expressive type-level programming (Rust, Haskell, TypeScript).
+- Heavy metaprogramming or type-level programming (Rust, Haskell, TypeScript).
 
 ## A quick comparison
 

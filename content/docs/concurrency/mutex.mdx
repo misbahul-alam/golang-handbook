@@ -3,9 +3,9 @@ title: "Mutex"
 description: "Protect shared state with sync.Mutex: critical sections, defer Unlock, lock ordering and the pitfalls of copying a mutex."
 ---
 
-`sync.Mutex` provides mutual exclusion: only one goroutine at a time can hold the lock. Every read and write of the
+`sync.Mutex` gives you mutual exclusion: only one goroutine at a time can hold the lock. Every read and write of the
 protected state happens inside a **critical section** bracketed by `Lock` and `Unlock`, which turns unsynchronized
-accesses into a happens-before chain and eliminates data races on that state.
+accesses into a happens-before chain and removes data races on that state.
 
 ## Overview
 
@@ -248,8 +248,8 @@ reverse order, which is conventional. What prevents the deadlock is consistent a
 also checked and debited inside the same critical section: checking outside would race.
 
 Deadlocks with mutexes do not always involve two locks: a goroutine holding a lock may wait on a channel whose sender
-needs the same lock. Avoid channel operations inside critical sections or ensure the channel protocol never calls
-back into the guarded type.
+needs the same lock. Avoid channel operations inside critical sections, or make sure the channel protocol never
+calls back into the guarded type.
 
 ## Copying a mutex
 

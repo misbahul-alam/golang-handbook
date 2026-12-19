@@ -1,13 +1,13 @@
 ---
 title: "chi"
-description: "Build idiomatic Go HTTP services with chi, a lightweight router that stays fully compatible with net/http handlers and middleware."
+description: "Build idiomatic Go HTTP services with chi, a small router that stays fully compatible with net/http handlers and middleware."
 ---
 
-chi is a lightweight, idiomatic router for Go that composes directly with `net/http`. Handlers keep the `func(http.ResponseWriter, *http.Request)` signature, middleware is plain `func(http.Handler) http.Handler` and subrouters can be mounted anywhere an `http.Handler` is accepted. If you want routing features without adopting a framework-specific context, chi is the closest thing to "stdlib plus routing".
+chi is a small, idiomatic router for Go that composes directly with `net/http`. Handlers keep the `func(http.ResponseWriter, *http.Request)` signature, middleware is plain `func(http.Handler) http.Handler` and subrouters can be mounted anywhere an `http.Handler` is accepted. If you want routing features without adopting a framework-specific context, chi is the closest thing to "stdlib plus routing".
 
 <PackageCard
   name="chi"
-  description="Lightweight, idiomatic router for Go with net/http-compatible handlers, middleware, groups and subrouter mounting."
+  description="Small, idiomatic router for Go with net/http-compatible handlers, middleware, groups and subrouter mounting."
   repo="https://github.com/go-chi/chi"
   docs="https://go-chi.io/"
   install="go get github.com/go-chi/chi/v5"
@@ -91,7 +91,7 @@ Middleware attached with `r.Use` must be registered before routes are declared o
 
 ## Middleware
 
-chi ships a middleware package with production-ready components:
+chi ships a middleware package with a set of ready-to-use components:
 
 | Middleware | Effect |
 | --- | --- |
@@ -400,7 +400,7 @@ func TestCreateOrderRejectsBadJSON(t *testing.T) {
 | Dependencies | None | Several | Several | None |
 | Learning curve | Low if you know net/http | Framework concepts | Framework concepts | Lowest |
 
-Since Go 1.22 the standard library router supports method and wildcard patterns, so a small service can avoid chi entirely. chi still adds groups, middleware helpers and subrouter composition that the stdlib does not provide.
+Since Go 1.22 the standard library router handles method and wildcard patterns, so a small service can skip chi entirely. chi still adds groups, middleware helpers and subrouter composition that the standard library does not have.
 
 ## Related topics
 

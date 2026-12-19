@@ -51,7 +51,7 @@ An interface value holds two things: a dynamic type and a dynamic value. Calling
 
 ## Implicit implementation
 
-Because satisfaction is implicit, a type can satisfy an interface defined later, in another package, without knowing it exists. This enables the standard library pattern where a consumer defines a narrow interface and any producer's type fits. A `type ID int` with `func (id ID) String() string` satisfies `fmt.Stringer` without importing or mentioning it.
+Because satisfaction is implicit, a type can satisfy an interface defined later, in another package, without knowing it exists. This is what makes the standard library pattern work: a consumer defines a narrow interface and any producer's type fits. A `type ID int` with `func (id ID) String() string` satisfies `fmt.Stringer` without importing or mentioning it.
 
 The `var _ Interface = (*Type)(nil)` idiom asserts satisfaction at compile time. It is especially useful when the interface is used only through reflection or dependency injection, where a missing method would otherwise surface late. Note the pointer form: `(*Type)(nil)` checks that `*Type` implements the interface. For a value receiver method, `Type` does too, but a pointer receiver method is only in the method set of `*Type`.
 

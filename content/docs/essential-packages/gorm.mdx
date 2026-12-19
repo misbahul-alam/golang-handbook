@@ -3,7 +3,7 @@ title: "GORM"
 description: "Model tables and run CRUD, associations, transactions, hooks and safe migrations with GORM and the PostgreSQL driver in Go."
 ---
 
-GORM is a full-featured ORM for Go. You define Go structs and GORM maps them to tables, generates SQL, handles associations and soft deletes and runs callbacks around create, update and delete operations. It trades some transparency and performance for a significant reduction in boilerplate on CRUD-heavy applications.
+GORM is an ORM for Go. You define Go structs and GORM maps them to tables, generates SQL, handles associations and soft deletes and runs callbacks around create, update and delete operations. It trades some transparency and performance for much less boilerplate in CRUD-heavy applications.
 
 <PackageCard
   name="GORM"
@@ -17,7 +17,7 @@ GORM is a full-featured ORM for Go. You define Go structs and GORM maps them to 
 
 ## Overview
 
-GORM lives in `gorm.io/gorm`, with database drivers in separate modules. This page uses the PostgreSQL driver:
+GORM lives in `gorm.io/gorm`, with database drivers in separate modules. The examples here use the PostgreSQL driver:
 
 ```go
 import (
@@ -140,7 +140,7 @@ func (u *User) BeforeCreate(tx *gorm.DB) error {
 | `ID` field | Primary key by default; auto-incremented for integer types |
 | Struct name `User` | Table name `users` (plural snake_case) |
 | `CreatedAt`, `UpdatedAt` | Set automatically on create and update |
-| `DeletedAt gorm.DeletedAt` | Enables soft delete; queries add `deleted_at IS NULL` |
+| `DeletedAt gorm.DeletedAt` | Turns on soft delete; queries add `deleted_at IS NULL` |
 | Embedded `gorm.Model` | Adds `ID`, `CreatedAt`, `UpdatedAt`, `DeletedAt` |
 
 Rename a table with `func (User) TableName() string { return "app_users" }` or configure `gorm.Config{NamingStrategy: schema.NamingStrategy{SingularTable: true}}`.

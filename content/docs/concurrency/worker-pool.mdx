@@ -321,7 +321,7 @@ func main() {
 
 `errCh` is buffered with capacity one so the first failing worker never blocks while cancelling.
 
-## Real-world use cases
+## Common uses
 
 - **HTTP clients**: fetching many URLs while limiting open connections.
 - **Image or file processing**: CPU-heavy conversion with `GOMAXPROCS` workers.

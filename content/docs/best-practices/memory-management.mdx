@@ -3,7 +3,7 @@ title: "Memory Management"
 description: "Understand stack and heap allocation, escape analysis, Go's concurrent garbage collector, GOGC and GOMEMLIMIT tuning and common memory leaks."
 ---
 
-Go manages memory for you, but it does not make memory behavior invisible. Whether a value lives on the stack or the heap affects allocation cost and retention bugs (slices pinning large arrays, goroutines blocked forever, maps that only grow) keep memory alive long after it is no longer needed. This page explains the allocation model, the garbage collector and how to find and fix retention problems.
+Go manages memory for you, but it does not make every memory cost obvious. Whether a value lives on the stack or the heap affects allocation cost. Retention bugs (slices pinning large arrays, goroutines blocked forever, maps that only grow) keep memory alive long after it is no longer needed. We'll look at the allocation model, the garbage collector and how to find and fix retention problems.
 
 ## Overview
 
@@ -104,7 +104,7 @@ Go uses a concurrent tri-color mark-sweep collector:
 3. **Mark termination** (brief stop-the-world): finish remaining work and disable the barrier.
 4. **Sweep**: free unmarked objects, largely lazily and concurrently.
 
-The collector is non-generational and non-compacting. It targets a heap size derived from live data and `GOGC`, while `GOMEMLIMIT` provides a soft upper bound when live data grows unexpectedly.
+The collector is non-generational and non-compacting. It targets a heap size derived from live data and `GOGC`, while `GOMEMLIMIT` sets a soft upper bound when live data grows unexpectedly.
 
 | Knob | Meaning | Default |
 |---|---|---|

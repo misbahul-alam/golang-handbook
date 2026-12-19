@@ -3,11 +3,11 @@ title: "Functions"
 description: "Declare Go functions with multiple and named returns, defer, value and pointer parameters, recursion and functions as values."
 ---
 
-Functions are the primary unit of code organization in Go. They support multiple return values, deferred cleanup, first-class function values and value or pointer parameters. Go has no default arguments, no overloading and no optional parameters; the language favors explicit, simple signatures.
+Functions are the main building block in Go. They support multiple return values, deferred cleanup, function values you can pass around and value or pointer parameters. Go has no default arguments, no overloading and no optional parameters; the language favors clear, simple signatures.
 
 ## Overview
 
-A function declaration names the function, lists its parameters and results and provides a body.
+A function declaration names the function, lists its parameters and results and has a body.
 
 ```go
 package main
@@ -263,7 +263,7 @@ Use pointers when the function must mutate the value, when the struct is large e
 
 ## Functions as values
 
-Functions are first-class values. They can be assigned to variables, passed as arguments, returned and stored in maps.
+Functions are values in Go. They can be assigned to variables, passed as arguments, returned and stored in maps.
 
 ```go
 package main

@@ -165,7 +165,7 @@ func main() {
 
 `MustCurryWith` pre-binds the `route` label so the middleware helper only has to supply `code` and `method` (for counters) or the observed duration (for histograms). Route labels should come from the route template (`/products/{id}`), not the raw URL path or every product ID creates a new time series.
 
-If you format with `promhttp.InstrumentHandlerDuration` directly rather than through a route variable, remember it expects an `ObserverVec`; both `*prometheus.HistogramVec` and `*prometheus.SummaryVec` satisfy that interface.
+If you call `promhttp.InstrumentHandlerDuration` directly instead of using a route variable, it expects an `ObserverVec`. Both `*prometheus.HistogramVec` and `*prometheus.SummaryVec` satisfy that interface.
 
 ### Custom registry and handler
 
@@ -293,7 +293,7 @@ Prefer a custom collector over a `Gauge` updated in the background when the valu
 - The default registry is global state and easy to collide with, especially in tests or when many libraries self-register.
 - Label names and values have no schema; typos in `With(prometheus.Labels{"methd": ...})` create new series or fail at runtime.
 - No built-in tracing or logging; it covers metrics only.
-- The OpenMetrics/exemplar workflow requires compatible exposition and a backend that supports exemplars.
+- The OpenMetrics/exemplar workflow needs compatible exposition and a backend that can store exemplars.
 - Process collector metrics are platform-dependent; not every `process_*` metric exists on every OS.
 
 ## Comparison with OpenTelemetry metrics
@@ -305,7 +305,7 @@ Prefer a custom collector over a `Gauge` updated in the background when the valu
 | Backends | Prometheus and compatible systems | Any OTLP-compatible backend |
 | Metric kinds | Counter, Gauge, Histogram, Summary | Counter, UpDownCounter, Histogram, Gauge, async instruments |
 | Traces | None | Unified traces, metrics and logs, context propagation |
-| Exemplars | Supported with OpenMetrics | First-class in OTLP |
+| Exemplars | Supported with OpenMetrics | Native in OTLP |
 | Best fit | Services already scraped by Prometheus | New systems standardising on OpenTelemetry |
 
 Many teams run OpenTelemetry for traces and use the OpenTelemetry Prometheus exporter to keep existing Prometheus scraping and dashboards. Running both client_golang and the OpenTelemetry SDK directly for the same metrics duplicates work; choose one primary instrumentation path.

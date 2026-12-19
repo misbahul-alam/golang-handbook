@@ -5,7 +5,7 @@ description: "Inspect and tune the Go runtime with GOMAXPROCS, memory statistics
 
 The `runtime` package exposes the scheduler, garbage collector, goroutine state and call-stack information of a running
 Go program. Its sibling `runtime/debug` holds tuning knobs for the collector and build metadata, while `runtime/metrics`
-offers low-overhead numbers for production monitoring and `runtime/pprof` produces profiles. Most programs never need to
+gives you low-overhead numbers for production monitoring and `runtime/pprof` produces profiles. Most programs never need to
 call these APIs directly; knowing them helps when diagnosing latency, memory growth and version questions.
 
 ## Overview
@@ -98,7 +98,7 @@ func main() {
 exposes named samples such as heap bytes, GC cycles and goroutine counts or rely on `runtime/pprof` for profiles. The
 allocation profile in `pprof` answers "who allocated?" far better than global counters.
 
-`runtime.GC` runs a garbage collection synchronously. The `runtime/debug` package provides the tuning controls that
+`runtime.GC` runs a garbage collection synchronously. The `runtime/debug` package has the tuning controls that
 production programs actually use:
 
 | Function | Environment | Purpose |

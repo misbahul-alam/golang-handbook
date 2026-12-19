@@ -235,7 +235,7 @@ func main() {
 }
 ```
 
-`SugaredLogger` offers `Debugw/Infow/Warnw/Errorw` with loosely typed key-value pairs and `Debugf/Infof/...` formatting. It is ergonomic for application code but allocates more and cannot verify key/value pairing at compile time. Library code should expose `*zap.Logger` and let callers decide.
+`SugaredLogger` has `Debugw/Infow/Warnw/Errorw` with loosely typed key-value pairs and `Debugf/Infof/...` formatting. It is convenient for application code but allocates more and cannot verify key/value pairing at compile time. Library code should expose `*zap.Logger` and let callers decide.
 
 ## Global logger
 
@@ -245,7 +245,7 @@ Globals are convenient in `main` but make tests order-dependent. Prefer injectin
 
 ## Sampling and stacktraces
 
-Production config enables sampling by default: it drops repeated identical messages beyond a threshold per second. Build it explicitly with `zapcore.NewSamplerWithOptions(core, time.Second, 100, 100)`, which logs the first 100 entries per second and then 1 in 100.
+The production config turns on sampling by default: it drops repeated identical messages past a threshold each second. Build it explicitly with `zapcore.NewSamplerWithOptions(core, time.Second, 100, 100)`, which logs the first 100 entries per second and then 1 in 100.
 
 Stacktraces are controlled per core with `zap.AddStacktrace(zapcore.ErrorLevel)`. Attaching stacktraces to every info line inflates log volume and cost.
 
@@ -263,7 +263,7 @@ Stacktraces are controlled per core with `zap.AddStacktrace(zapcore.ErrorLevel)`
 - **Use typed fields, not formatted strings.** `zap.String("user_id", id)` is queryable; `zap.String("msg", fmt.Sprintf(...))` is not.
 - **Keep a stable field vocabulary.** Consistent keys like `request_id`, `user_id`, `trace_id` make dashboards possible.
 - **Never log secrets or full request bodies.** Redact tokens, cookies, passwords and personal data.
-- **Add `zap.AddCaller()` in services**, skip it in extremely hot loops where the cost matters.
+- **Add `zap.AddCaller()` in services**, skip it in the busiest loops where the cost matters.
 - **Sync before exit.** Call `logger.Sync()` in `main`'s defer or in your shutdown path.
 - **Prefer one logger per process**, derived with `Named`/`With`, instead of many independent cores.
 

@@ -63,7 +63,7 @@ func main() {
 }
 ```
 
-For a nil error, `errors.Is(nil, anything)` is false and `errors.Unwrap(nil)` is nil. `errors.Is` uses `==` only for comparable targets; for a target that defines `Is(error) bool`, it calls that method instead, which allows custom matching logic.
+For a nil error, `errors.Is(nil, anything)` is false and `errors.Unwrap(nil)` is nil. `errors.Is` uses `==` only for comparable targets; for a target that defines `Is(error) bool`, it calls that method instead, which lets you add custom matching logic.
 
 ## Typed errors with errors.As
 
