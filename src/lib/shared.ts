@@ -1,6 +1,6 @@
 import { createGetUrl } from "fumadocs-core/source";
 
-export const appName = "GoLang Handbook";
+export const appName = "Golang Handbook";
 export const appDescription =
   "A comprehensive guide to Go programming, standard library packages, and modern Go development.";
 export const docsRoute = "/docs";

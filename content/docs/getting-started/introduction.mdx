@@ -47,15 +47,15 @@ methods, interfaces and composition: a design that keeps abstractions small and 
 
 ## Core concepts at a glance
 
-| Concept | What it means in Go |
-| --- | --- |
-| Packages | Every file belongs to a package; packages are the unit of code organization and reuse |
-| Goroutines | Lightweight threads scheduled by the Go runtime (`go f()` starts one) |
-| Channels | Typed conduits for communication and synchronization between goroutines |
-| Interfaces | Implicit contracts: a type satisfies an interface by implementing its methods |
-| Errors | Errors are ordinary values returned from functions, not exceptions |
-| Modules | The versioned dependency and package management system (`go.mod`) |
-| Zero values | Every variable has a useful default value (for example `0`, `""`, `false`, `nil`) |
+| Concept     | What it means in Go                                                                   |
+| ----------- | ------------------------------------------------------------------------------------- |
+| Packages    | Every file belongs to a package; packages are the unit of code organization and reuse |
+| Goroutines  | Lightweight threads scheduled by the Go runtime (`go f()` starts one)                 |
+| Channels    | Typed conduits for communication and synchronization between goroutines               |
+| Interfaces  | Implicit contracts: a type satisfies an interface by implementing its methods         |
+| Errors      | Errors are ordinary values returned from functions, not exceptions                    |
+| Modules     | The versioned dependency and package management system (`go.mod`)                     |
+| Zero values | Every variable has a useful default value (for example `0`, `""`, `false`, `nil`)     |
 
 ## Your first Go program
 
@@ -67,7 +67,7 @@ package main
 import "fmt"
 
 func main() {
-	fmt.Println("Hello, GoLang Handbook!")
+	fmt.Println("Hello, Golang Handbook!")
 }
 ```
 
@@ -78,7 +78,7 @@ go run main.go
 ```
 
 ```text
-Hello, GoLang Handbook!
+Hello, Golang Handbook!
 ```
 
 Every executable Go program defines a `package main` with a `func main()` entry point. `import "fmt"`
@@ -156,8 +156,31 @@ We explore these rules in detail in the [Concurrency](/docs/concurrency/introduc
 - Keep programs small and focused; a package should have a clear responsibility.
 - Learn the standard library before reaching for third-party packages.
 - Run `go vet` and `go test ./...` early and often.
-- Prefer clarity over cleverness and write comments that explain *why*, not *what*.
+- Prefer clarity over cleverness and write comments that explain _why_, not _what_.
 
 ## Related topics
 
-<RelatedTopics links={[{ title: 'Why Go?', href: '/docs/getting-started/why-go', description: 'Strengths, trade-offs and when Go is the right choice.' }, { title: 'Installation', href: '/docs/getting-started/installation', description: 'Install the Go toolchain on macOS, Linux and Windows.' }, { title: 'Hello, World', href: '/docs/getting-started/hello-world', description: 'Build and run your first Go program.' }, { title: 'Go Toolchain', href: '/docs/getting-started/go-toolchain', description: 'The go command and its subcommands.' }]} />
+<RelatedTopics
+  links={[
+    {
+      title: "Why Go?",
+      href: "/docs/getting-started/why-go",
+      description: "Strengths, trade-offs and when Go is the right choice.",
+    },
+    {
+      title: "Installation",
+      href: "/docs/getting-started/installation",
+      description: "Install the Go toolchain on macOS, Linux and Windows.",
+    },
+    {
+      title: "Hello, World",
+      href: "/docs/getting-started/hello-world",
+      description: "Build and run your first Go program.",
+    },
+    {
+      title: "Go Toolchain",
+      href: "/docs/getting-started/go-toolchain",
+      description: "The go command and its subcommands.",
+    },
+  ]}
+/>

@@ -1,4 +1,4 @@
-# GoLang Handbook
+# Golang Handbook
 
 An open-source Go documentation site built with [Next.js](https://nextjs.org) and
 [Fumadocs](https://fumadocs.dev). It covers Go basics, concurrency, the standard library, widely used

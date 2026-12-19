@@ -1,9 +1,9 @@
 ---
-title: "GoLang Handbook"
+title: "Golang Handbook"
 description: "A practical guide to Go programming, standard library packages and modern Go development."
 ---
 
-GoLang Handbook is a free, open-source guide to learning Go. It takes you from your first `go run` to
+Golang Handbook is a free, open-source guide to learning Go. It takes you from your first `go run` to
 concurrent services you can run in production, with runnable examples and plain explanations of how the
 language works.
 
@@ -14,22 +14,34 @@ write your first program. Then move through Fundamentals and Concurrency before 
 library and third-party packages.
 
 <Cards>
-  <Card title="Getting Started" href="/docs/getting-started/introduction" description="Install Go, learn the toolchain, modules and build your first program." />
-  <Card title="Fundamentals" href="/docs/fundamentals/variables" description="Variables, types, functions, collections, interfaces, errors and generics." />
-  <Card title="Concurrency" href="/docs/concurrency/introduction" description="Goroutines, channels, select, synchronization, context and patterns." />
+  <Card
+    title="Getting Started"
+    href="/docs/getting-started/introduction"
+    description="Install Go, learn the toolchain, modules and build your first program."
+  />
+  <Card
+    title="Fundamentals"
+    href="/docs/fundamentals/variables"
+    description="Variables, types, functions, collections, interfaces, errors and generics."
+  />
+  <Card
+    title="Concurrency"
+    href="/docs/concurrency/introduction"
+    description="Goroutines, channels, select, synchronization, context and patterns."
+  />
 </Cards>
 
 ## Explore the chapters
 
-| Chapter | What you'll learn |
-| --- | --- |
-| [Getting Started](/docs/getting-started/introduction) | Installation, toolchain, workspaces, modules, project structure |
-| [Fundamentals](/docs/fundamentals/variables) | Core language syntax, types, slices, maps, structs, interfaces, generics, reflection |
-| [Concurrency](/docs/concurrency/introduction) | Goroutines, channels, `select`, mutexes, atomics, context, worker pools, pipelines |
-| [Standard Library](/docs/standard-library/fmt) | `fmt`, `strings`, `io`, `net/http`, `encoding/json`, `database/sql`, `log/slog` and more |
-| [Essential Packages](/docs/essential-packages/gin) | Gin, Echo, chi, gRPC, pgx, GORM, sqlc, Redis, Kafka, observability and CLI tools |
-| [Testing](/docs/testing/unit-testing) | Unit and table-driven tests, integration tests, benchmarks, fuzzing, mocking, coverage |
-| [Best Practices](/docs/best-practices/idiomatic-go) | Naming, project layout, error design, dependencies, performance, memory, code review |
+| Chapter                                               | What you'll learn                                                                        |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [Getting Started](/docs/getting-started/introduction) | Installation, toolchain, workspaces, modules, project structure                          |
+| [Fundamentals](/docs/fundamentals/variables)          | Core language syntax, types, slices, maps, structs, interfaces, generics, reflection     |
+| [Concurrency](/docs/concurrency/introduction)         | Goroutines, channels, `select`, mutexes, atomics, context, worker pools, pipelines       |
+| [Standard Library](/docs/standard-library/fmt)        | `fmt`, `strings`, `io`, `net/http`, `encoding/json`, `database/sql`, `log/slog` and more |
+| [Essential Packages](/docs/essential-packages/gin)    | Gin, Echo, chi, gRPC, pgx, GORM, sqlc, Redis, Kafka, observability and CLI tools         |
+| [Testing](/docs/testing/unit-testing)                 | Unit and table-driven tests, integration tests, benchmarks, fuzzing, mocking, coverage   |
+| [Best Practices](/docs/best-practices/idiomatic-go)   | Naming, project layout, error design, dependencies, performance, memory, code review     |
 
 ## How the handbook is organized
 
@@ -68,6 +80,7 @@ Hello, Go!
 ```
 
 <InfoCard title="Prerequisites" tone="tip">
-All examples target modern Go (Go 1.22 and newer language semantics). Install the latest stable Go release
-from [go.dev/dl](https://go.dev/dl/) before starting. Most examples need no third-party dependencies.
+  All examples target modern Go (Go 1.22 and newer language semantics). Install
+  the latest stable Go release from [go.dev/dl](https://go.dev/dl/) before
+  starting. Most examples need no third-party dependencies.
 </InfoCard>

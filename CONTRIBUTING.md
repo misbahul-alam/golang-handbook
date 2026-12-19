@@ -1,6 +1,6 @@
-# Contributing to GoLang Handbook
+# Contributing to Golang Handbook
 
-Thanks for your interest in improving GoLang Handbook! This site is a community-maintained, open-source
+Thanks for your interest in improving Golang Handbook! This site is a community-maintained, open-source
 reference for Go programming. Contributions of all sizes are welcome — fixing a typo, correcting a code
 example, or writing a new guide.
 

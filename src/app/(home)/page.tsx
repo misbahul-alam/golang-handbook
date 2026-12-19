@@ -1,12 +1,13 @@
-import Link from 'next/link';
-import { githubRepoUrl } from '@/lib/shared';
+import Link from "next/link";
+import { githubRepoUrl } from "@/lib/shared";
 
 export default function HomePage() {
   return (
     <div className="flex flex-1 flex-col justify-center px-4 py-24 text-center">
-      <h1 className="text-3xl font-bold sm:text-4xl">GoLang Handbook</h1>
+      <h1 className="text-3xl font-bold sm:text-4xl">Golang Handbook</h1>
       <p className="mx-auto mt-4 max-w-xl text-fd-muted-foreground">
-        Learn Go from the basics to real-world services, with runnable examples and clear explanations.
+        Learn Go from the basics to real-world services, with runnable examples
+        and clear explanations.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Link
