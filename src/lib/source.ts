@@ -1,6 +1,6 @@
 import { llms, loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/plugins/lucide-icons';
-import { docsRoute } from './shared';
+import { docsRoute, siteUrl } from './shared';
 import { defineDocs } from 'fumadocs-mdx/macro';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
 
@@ -21,7 +21,10 @@ export const source = loader(docs.toFumadocsSource(), {
 });
 
 export const docsLlms = llms(source, {
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
+  renderPage: async (page) => {
+    const url = new URL(page.url, siteUrl).toString();
+    const description = page.data.description ? `\n\n> ${page.data.description}` : '';
 
-${await page.data.getText('processed')}`,
+    return `# ${page.data.title}${description}\n\nCanonical URL: ${url}\n\n${await page.data.getText('processed')}`;
+  },
 });

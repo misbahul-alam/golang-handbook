@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  CheckCircle2,
   FlaskConical,
   GitBranch,
   Heart,
@@ -19,31 +18,31 @@ const heroChapters = [
     number: '01',
     title: 'Getting Started',
     href: '/docs/getting-started/introduction',
-    icon: Rocket,
+    description: 'Install Go and run your first program.',
   },
   {
     number: '02',
     title: 'Fundamentals',
     href: '/docs/fundamentals/variables',
-    icon: BookOpen,
+    description: 'Types, functions, slices, maps and interfaces.',
   },
   {
     number: '03',
     title: 'Concurrency',
     href: '/docs/concurrency/introduction',
-    icon: GitBranch,
+    description: 'Goroutines, channels and context.',
   },
   {
     number: '04',
     title: 'Standard Library',
     href: '/docs/standard-library/fmt',
-    icon: Library,
+    description: 'fmt, strings, io, net/http and more.',
   },
   {
     number: '05',
     title: 'Essential Packages',
     href: '/docs/essential-packages/gin',
-    icon: Package,
+    description: 'Web services, databases and CLI tools.',
   },
 ];
 
@@ -100,42 +99,22 @@ const goDeeper = [
 export default function HomePage() {
   return (
     <div className="flex-1">
-      <section className="relative overflow-hidden border-b">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-60"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle, var(--color-fd-border) 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
-            maskImage: 'radial-gradient(ellipse at center, black, transparent 78%)',
-            WebkitMaskImage: 'radial-gradient(ellipse at center, black, transparent 78%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-24 top-1/4 size-80 rounded-full bg-fd-primary/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 top-10 size-96 rounded-full bg-fd-primary/10 blur-3xl"
-        />
-
-        <div className="relative mx-auto grid max-w-(--fd-layout-width) items-center gap-14 px-4 py-16 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:py-28">
+      <section className="border-b">
+        <div className="mx-auto grid max-w-(--fd-layout-width) items-center gap-14 px-4 py-16 sm:py-20 lg:grid-cols-[1.1fr_0.9fr] lg:py-28">
           <div className="text-center lg:text-left">
             <span className="inline-flex items-center gap-1.5 rounded-full border bg-fd-card px-3 py-1 text-xs font-medium text-fd-muted-foreground">
               <Heart className="size-3.5 text-fd-primary" aria-hidden="true" />
               Free and open source
             </span>
 
-            <h1 className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
-              Learn Go without wading through a{' '}
-              <span className="text-fd-primary">textbook</span>
+            <h1 className="mt-6 text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl">
+              Learn Go one page at a time
             </h1>
 
             <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-fd-muted-foreground sm:text-lg lg:mx-0">
-              Start with your first program, then move on to packages, concurrency and tests. Every
-              page is short, includes Go examples and explains why things work the way they do.
+              Start with your first program and work up to packages, concurrency and tests. The
+              pages are short and focused, with Go examples and plain explanations of why things
+              work the way they do.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
@@ -143,14 +122,14 @@ export default function HomePage() {
                 href="/docs/getting-started/introduction"
                 className="inline-flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
               >
-                Start from the top
+                Start with the basics
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <Link
                 href="/docs"
                 className="inline-flex items-center gap-2 rounded-lg border bg-fd-card px-5 py-2.5 text-sm font-medium transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
               >
-                See all chapters
+                Browse chapters
               </Link>
             </div>
 
@@ -163,75 +142,67 @@ export default function HomePage() {
                 className="font-medium text-fd-foreground underline underline-offset-4 hover:text-fd-primary"
               >
                 GitHub
-              </Link>{' '}
-              if you want to fix a typo or add a page.
+              </Link>
+              . Fix a typo, improve an explanation or add a page.
             </p>
           </div>
 
-          <div className="relative mx-auto w-full max-w-md lg:max-w-none">
-            <div
-              aria-hidden="true"
-              className="absolute -inset-3 rounded-3xl bg-fd-primary/10 blur-2xl"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute -right-4 -top-4 hidden h-full w-full rotate-2 rounded-2xl border bg-fd-card/60 sm:block"
-            />
-
-            <div className="relative rounded-2xl border bg-fd-card p-2 shadow-xl shadow-black/5">
-              <div className="rounded-xl border bg-fd-background/70 p-4">
-                <div className="flex items-center gap-2 border-b pb-3">
-                  <span className="inline-flex size-7 items-center justify-center rounded-md bg-fd-primary/10 text-fd-primary">
-                    <BookOpen className="size-4" aria-hidden="true" />
+          <div className="mx-auto w-full max-w-md lg:max-w-none">
+            <div className="overflow-hidden rounded-2xl border bg-fd-card">
+              <div className="border-b bg-fd-muted/30 px-5 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex size-8 items-center justify-center rounded-lg bg-fd-primary/10 text-fd-primary">
+                      <BookOpen className="size-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold">A path through Go</p>
+                      <p className="text-xs text-fd-muted-foreground">
+                        Start with the basics, then go deeper.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full border bg-fd-card px-2.5 py-0.5 text-[11px] text-fd-muted-foreground">
+                    5 chapters
                   </span>
-                  <span className="text-sm font-semibold">Where to start</span>
                 </div>
+              </div>
 
-                <ul className="mt-3 space-y-1.5">
-                  {heroChapters.map((item, index) => (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={`group flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
-                          index === 0
-                            ? 'border-fd-primary/40 bg-fd-primary/5'
-                            : 'border-transparent hover:border-fd-border hover:bg-fd-accent/40'
-                        }`}
-                      >
+              <ol className="px-3 py-2">
+                {heroChapters.map((item, index) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="group flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-fd-accent/40"
+                    >
+                      <span className="flex flex-col items-center">
                         <span
-                          className={`inline-flex size-8 shrink-0 items-center justify-center rounded-md ${
+                          className={`flex size-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium ${
                             index === 0
-                              ? 'bg-fd-primary text-fd-primary-foreground'
-                              : 'bg-fd-muted text-fd-muted-foreground'
+                              ? 'border-fd-primary bg-fd-primary text-fd-primary-foreground'
+                              : 'bg-fd-card text-fd-muted-foreground'
                           }`}
                         >
-                          <item.icon className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="flex-1 text-sm font-medium">{item.title}</span>
-                        <span className="font-mono text-[11px] text-fd-muted-foreground">
                           {item.number}
                         </span>
-                        <ArrowRight
-                          className="size-3.5 text-fd-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="absolute -bottom-5 -left-3 hidden items-center gap-2.5 rounded-xl border bg-fd-card px-3.5 py-2.5 shadow-lg shadow-black/5 sm:flex">
-              <span className="inline-flex size-8 items-center justify-center rounded-full bg-fd-primary/10 text-fd-primary">
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-              </span>
-              <span>
-                <span className="block text-xs font-semibold">Code with context</span>
-                <span className="block text-[11px] text-fd-muted-foreground">
-                  Short examples, clear reasoning
-                </span>
-              </span>
+                        {index < heroChapters.length - 1 && (
+                          <span className="mt-1 h-6 w-px bg-fd-border" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="flex-1 pt-0.5">
+                        <span className="block text-sm font-medium">{item.title}</span>
+                        <span className="mt-0.5 block text-xs text-fd-muted-foreground">
+                          {item.description}
+                        </span>
+                      </span>
+                      <ArrowRight
+                        className="mt-1.5 size-4 shrink-0 text-fd-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-fd-primary"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
         </div>
