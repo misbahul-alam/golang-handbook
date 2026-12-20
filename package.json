@@ -2,6 +2,7 @@
   "name": "golang-handbook",
   "version": "0.0.83",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "next build",
     "dev": "next dev",

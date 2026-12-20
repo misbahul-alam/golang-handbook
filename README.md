@@ -42,3 +42,8 @@ before reaching for an external dependency.
 The site is open source. If you spot a mistake or want to improve an explanation, you can open an
 issue or send a pull request. See [CONTRIBUTING.md](./CONTRIBUTING.md) for writing guidelines and
 the checks to run before submitting a change.
+
+## License
+
+Golang Handbook is released under the [MIT License](./LICENSE). You can use, modify and share the
+code and documentation as long as you keep the copyright notice.

@@ -83,4 +83,4 @@ the code, never the person. Contributors of all experience levels are welcome.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the same license as this repository.
+By contributing, you agree that your contributions are licensed under the [MIT License](./LICENSE).
